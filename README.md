@@ -9,7 +9,7 @@
 
 | ID | System / Sistema | Focus / Enfoque | Live Preview (9:16) | Formats / Formatos |
 | :--- | :--- | :--- | :--- | :--- |
-| **LAB-001-01** | McLaren P1 Active Rear Wing | Watt II 6-Bar Linkage Kinematics | [EN](https://jfpr07.github.io/kine-lab-simulations/LAB-001_mclaren-p1-active-wing/01_watt2-kinematics/LAB-001-01_9x16_en.html) · [ES](https://jfpr07.github.io/kine-lab-simulations/LAB-001_mclaren-p1-active-wing/01_watt2-kinematics/LAB-001-01_9x16_es.html) | `9:16` · `16:9` |
+| **LAB-001-01** | McLaren P1 Active Rear Wing | Watt II 6-Bar Linkage Kinematics | [EN](https://jfpr07.github.io/kine-lab-videos/LAB-001_mclaren-p1-active-wing/01_watt2-kinematics/LAB-001-01_9x16_en.html) · [ES](https://jfpr07.github.io/kine-lab-videos/LAB-001_mclaren-p1-active-wing/01_watt2-kinematics/LAB-001-01_9x16_es.html) | `9:16` · `16:9` |
 | **LAB-001-02** | McLaren P1 Active Rear Wing | Electro-Hydraulic Actuation Circuit | *In production / En producción* | `9:16` · `16:9` |
 
 ---
