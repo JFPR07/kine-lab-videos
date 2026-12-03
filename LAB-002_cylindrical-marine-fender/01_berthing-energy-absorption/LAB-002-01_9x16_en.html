@@ -1,0 +1,2342 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>LAB-002-01_9x16_en — KINE lab | by KINETIA</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=STIX+Two+Text:ital,wght@0,400;0,600;0,700;1,400&family=Space+Grotesk:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    width: 100%;
+    height: 100%;
+    background: #111315;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+  }
+  canvas {
+    width: auto;
+    height: auto;
+    max-width: 100vw;
+    max-height: min(100dvh, 1920px);
+    aspect-ratio: 9 / 16;
+    display: block;
+    background: #FFFFFF;
+    box-shadow: 0 24px 64px rgba(0, 0, 0, 0.7);
+  }
+</style>
+</head>
+<body>
+<canvas id="scene" width="1080" height="1920"></canvas>
+
+<script>
+(() => {
+  const canvas = document.getElementById("scene");
+  const ctx = canvas.getContext("2d");
+
+  const SERIF = "'STIX Two Text', 'Latin Modern Roman', 'CMU Serif', 'Times New Roman', Georgia, serif";
+  const BRAND_FONT = "'Space Grotesk', system-ui, -apple-system, sans-serif";
+
+  // KINETIA & Editorial Technical Palette
+  const BG = "#FFFFFF";
+  const INK = "#16181A";
+  const MUTED = "#555A60";
+  const FAINT = "#D8DADF";
+  const BLUE = "#246BCE";
+  const RED = "#C83228";
+  const HATCH_BG = "#F1EFE9";
+
+  const KINETIA_DARK = "#1F3A34";
+  const KINETIA_MID = "#4D7C71";
+  const KINETIA_LIGHT = "#6BA395";
+
+  // =========================================================================
+  // 0. PROCEDURAL FOLEY SOUND ENGINE (HARBOR + TUG THRUST + CELL BUCKLING)
+  // =========================================================================
+  const soundEngine = {
+    ctx: null,
+    masterGain: null,
+    mediaDest: null,
+    enabled: false,
+    waterGain: null,
+    waterFilter: null,
+    tugGain: null,
+    tugOsc: null,
+    tugHarmOsc: null,
+    rubberGain: null,
+    rubberOsc: null,
+    rubberSubOsc: null,
+    prevSimTime: 0,
+    lastDetentId: ""
+  };
+
+  function initAudioEngine() {
+    if (!soundEngine.ctx) {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      const ac = new AudioCtx();
+      soundEngine.ctx = ac;
+
+      const master = ac.createGain();
+      master.gain.value = 0.78;
+      master.connect(ac.destination);
+
+      const mediaDest = ac.createMediaStreamDestination();
+      master.connect(mediaDest);
+
+      soundEngine.masterGain = master;
+      soundEngine.mediaDest = mediaDest;
+
+      // 1. Ambient Harbor Surge & Tug Propeller Wash
+      const bufSize = ac.sampleRate * 2;
+      const noiseBuf = ac.createBuffer(1, bufSize, ac.sampleRate);
+      const data = noiseBuf.getChannelData(0);
+      let b0 = 0, b1 = 0, b2 = 0;
+      for (let i = 0; i < bufSize; i++) {
+        const white = Math.random() * 2 - 1;
+        b0 = 0.997 * b0 + white * 0.025;
+        b1 = 0.985 * b1 + white * 0.032;
+        b2 = 0.950 * b2 + white * 0.045;
+        data[i] = (b0 + b1 + b2 + white * 0.02) * 0.85;
+      }
+
+      const noiseSrc = ac.createBufferSource();
+      noiseSrc.buffer = noiseBuf;
+      noiseSrc.loop = true;
+
+      const waterFilter = ac.createBiquadFilter();
+      waterFilter.type = "bandpass";
+      waterFilter.frequency.value = 240;
+      waterFilter.Q.value = 0.9;
+
+      const waterGain = ac.createGain();
+      waterGain.gain.value = 0.0;
+
+      noiseSrc.connect(waterFilter);
+      waterFilter.connect(waterGain);
+      waterGain.connect(master);
+      noiseSrc.start();
+
+      soundEngine.waterFilter = waterFilter;
+      soundEngine.waterGain = waterGain;
+
+      // 2. Muffled Harbor Tugboat Diesel Propulsion Thrum
+      const tugOsc = ac.createOscillator();
+      tugOsc.type = "sawtooth";
+      tugOsc.frequency.value = 54;
+
+      const tugHarmOsc = ac.createOscillator();
+      tugHarmOsc.type = "triangle";
+      tugHarmOsc.frequency.value = 108;
+
+      const tugFilter = ac.createBiquadFilter();
+      tugFilter.type = "lowpass";
+      tugFilter.frequency.value = 145;
+      tugFilter.Q.value = 1.6;
+
+      const tugGain = ac.createGain();
+      tugGain.gain.value = 0.0;
+
+      tugOsc.connect(tugFilter);
+      tugHarmOsc.connect(tugFilter);
+      tugFilter.connect(tugGain);
+      tugGain.connect(master);
+
+      tugOsc.start();
+      tugHarmOsc.start();
+
+      soundEngine.tugOsc = tugOsc;
+      soundEngine.tugHarmOsc = tugHarmOsc;
+      soundEngine.tugGain = tugGain;
+
+      // 3. Low-Frequency Elastomeric Cell Compression & Buckling Resonance
+      const rubberOsc = ac.createOscillator();
+      rubberOsc.type = "triangle";
+      rubberOsc.frequency.value = 78;
+
+      const rubberSubOsc = ac.createOscillator();
+      rubberSubOsc.type = "sine";
+      rubberSubOsc.frequency.value = 116;
+
+      const rubberFilter = ac.createBiquadFilter();
+      rubberFilter.type = "lowpass";
+      rubberFilter.frequency.value = 260;
+      rubberFilter.Q.value = 2.2;
+
+      const rubberGain = ac.createGain();
+      rubberGain.gain.value = 0.0;
+
+      rubberOsc.connect(rubberFilter);
+      rubberSubOsc.connect(rubberFilter);
+      rubberFilter.connect(rubberGain);
+      rubberGain.connect(master);
+
+      rubberOsc.start();
+      rubberSubOsc.start();
+
+      soundEngine.rubberOsc = rubberOsc;
+      soundEngine.rubberSubOsc = rubberSubOsc;
+      soundEngine.rubberGain = rubberGain;
+    }
+
+    if (soundEngine.ctx.state === "suspended") {
+      soundEngine.ctx.resume();
+    }
+    soundEngine.enabled = true;
+  }
+
+  function playStructuralDetent(freq = 640, bodyFreq = 135, gainLevel = 0.16) {
+    if (!soundEngine.enabled || !soundEngine.ctx) return;
+    const ac = soundEngine.ctx;
+    const now = ac.currentTime;
+
+    const osc = ac.createOscillator();
+    const g = ac.createGain();
+    osc.type = "sine";
+    osc.frequency.setValueAtTime(freq, now);
+    osc.frequency.exponentialRampToValueAtTime(freq * 0.25, now + 0.036);
+
+    g.gain.setValueAtTime(gainLevel, now);
+    g.gain.exponentialRampToValueAtTime(0.0008, now + 0.042);
+
+    osc.connect(g);
+    g.connect(soundEngine.masterGain);
+    osc.start(now);
+    osc.stop(now + 0.045);
+
+    const bodyOsc = ac.createOscillator();
+    const bodyG = ac.createGain();
+    bodyOsc.type = "triangle";
+    bodyOsc.frequency.setValueAtTime(bodyFreq, now);
+    bodyOsc.frequency.exponentialRampToValueAtTime(52, now + 0.068);
+
+    bodyG.gain.setValueAtTime(gainLevel * 0.9, now);
+    bodyG.gain.exponentialRampToValueAtTime(0.0008, now + 0.072);
+
+    bodyOsc.connect(bodyG);
+    bodyG.connect(soundEngine.masterGain);
+    bodyOsc.start(now);
+    bodyOsc.stop(now + 0.076);
+  }
+
+  function playOpticalFocusPing(isBucklePeak = false) {
+    if (!soundEngine.enabled || !soundEngine.ctx) return;
+    const ac = soundEngine.ctx;
+    const now = ac.currentTime;
+
+    const baseFreq = isBucklePeak ? 840 : 700;
+    const osc = ac.createOscillator();
+    const g = ac.createGain();
+    osc.type = "sine";
+    osc.frequency.setValueAtTime(baseFreq, now);
+    osc.frequency.exponentialRampToValueAtTime(baseFreq * 1.20, now + 0.16);
+
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(0.048, now + 0.02);
+    g.gain.exponentialRampToValueAtTime(0.0005, now + 0.22);
+
+    osc.connect(g);
+    g.connect(soundEngine.masterGain);
+    osc.start(now);
+    osc.stop(now + 0.24);
+  }
+
+  function updateSoundEffects(state) {
+    if (!soundEngine.enabled || !soundEngine.ctx) return;
+    if (soundEngine.ctx.state === "suspended") return;
+
+    const ac = soundEngine.ctx;
+    const now = ac.currentTime;
+    const isPlaying = !paused && manualHold === null;
+
+    const speedRatio = Math.min(1, state.approachSpeedMs / 0.16);
+    const tugActive = isPlaying && state.tugPushing;
+    const targetWaterGain = isPlaying ? (0.024 + speedRatio * 0.055 + (tugActive ? 0.022 : 0)) : 0.0;
+    const targetWaterFreq = 210 + speedRatio * 180 + (tugActive ? 45 : 0);
+
+    soundEngine.waterGain.gain.setTargetAtTime(targetWaterGain, now, 0.07);
+    soundEngine.waterFilter.frequency.setTargetAtTime(targetWaterFreq, now, 0.07);
+
+    // Tugboat low-end engine thrum when pushing hull
+    const targetTugGain = tugActive ? (0.028 + speedRatio * 0.022) : (isPlaying ? 0.008 : 0.0);
+    const tugHz = tugActive ? (52 + speedRatio * 10) : 44;
+    soundEngine.tugGain.gain.setTargetAtTime(targetTugGain, now, 0.08);
+    soundEngine.tugOsc.frequency.setTargetAtTime(tugHz, now, 0.08);
+    soundEngine.tugHarmOsc.frequency.setTargetAtTime(tugHz * 2.0, now, 0.08);
+
+    const defRate = Math.abs(state.deflectionRate);
+    const isCompressing = isPlaying && defRate > 0.004;
+    const targetRubberGain = isCompressing
+      ? Math.min(0.11, 0.025 + defRate * 0.52)
+      : 0.0;
+    const loadRatio = state.strain / STRAIN_RATED;
+    const baseHz = state.loading ? (68 + loadRatio * 44) : (60 + loadRatio * 28);
+
+    soundEngine.rubberGain.gain.setTargetAtTime(targetRubberGain, now, 0.04);
+    soundEngine.rubberOsc.frequency.setTargetAtTime(baseHz, now, 0.045);
+    soundEngine.rubberSubOsc.frequency.setTargetAtTime(baseHz * 1.5, now, 0.045);
+
+    const t = state.t;
+    const prevT = soundEngine.prevSimTime;
+    if (isPlaying) {
+      if (prevT > t) {
+        soundEngine.lastDetentId = "";
+      }
+      const events = [
+        { id: "focus1",  mark: 1.75, fn: () => playOpticalFocusPing(false) },
+        { id: "contact", mark: 1.90, fn: () => playStructuralDetent(580, 125, 0.16) },
+        { id: "buckle",  mark: 4.95, fn: () => playOpticalFocusPing(true) },
+        { id: "plateau", mark: 5.20, fn: () => playStructuralDetent(720, 155, 0.15) },
+        { id: "rated",   mark: 9.20, fn: () => playStructuralDetent(640, 140, 0.18) },
+        { id: "rebound", mark: 10.30, fn: () => playStructuralDetent(520, 115, 0.12) }
+      ];
+      for (const ev of events) {
+        if (prevT < ev.mark && t >= ev.mark && soundEngine.lastDetentId !== ev.id) {
+          soundEngine.lastDetentId = ev.id;
+          ev.fn();
+        }
+      }
+    }
+    soundEngine.prevSimTime = t;
+  }
+
+  // =========================================================================
+  // 1. MARITIME MCS 1600 G2.0 CELL FENDER + 3000×3000 MM SQUARE PANEL PHYSICS
+  // =========================================================================
+  const H0_MM = 1600.0;          // Uncompressed MCS 1600 fender height (1,600 mm)
+  const FLANGE_OD_MM = 2000.0;   // Mounting flange outer diameter (2,000 mm)
+  const BORE_ID_MM = 920.0;      // Hollow inner bore diameter (920 mm)
+  const PANEL_SIDE_MM = 3000.0;  // Symmetric square frontal panel (3,000 × 3,000 mm)
+  const PANEL_AREA_M2 = 9.00;    // 3.00 m × 3.00 m = 9.00 m²
+  const R_NOM_KN = 1453.0;       // Nominal rated reaction at 52.5% deflection (1,453 kN)
+  const E_NOM_KNM = 1020.0;      // Nominal rated energy absorption at 52.5% (1,020 kN·m)
+  const STRAIN_BUCKLE = 0.270;   // 27.0% radial wall-buckling onset (432 mm)
+  const STRAIN_RATED = 0.525;    // 52.5% nominal rated deflection (840 mm)
+  const HYSTERESIS_RATIO = 0.60; // 40% viscoelastic damping -> 60% unloading recovery curve
+
+  function rawReactionShape(strain) {
+    if (strain <= 0) return 0;
+    const u = Math.min(1.05, strain / STRAIN_RATED);
+    return (1 - Math.exp(-4.8 * u)) * (1 + 0.155 * Math.sin(1.88 * Math.PI * u));
+  }
+  const NORM_R_FACTOR = rawReactionShape(STRAIN_RATED);
+
+  function getLoadingReactionKn(strain) {
+    if (strain <= 0) return 0;
+    return R_NOM_KN * (rawReactionShape(strain) / NORM_R_FACTOR);
+  }
+
+  function computeRawEnergyIntegral(strain) {
+    if (strain <= 0) return 0;
+    const steps = 64;
+    const dEps = strain / steps;
+    let sum = 0;
+    for (let i = 0; i < steps; i++) {
+      const e0 = i * dEps;
+      const e1 = (i + 1) * dEps;
+      const rMid = getLoadingReactionKn(0.5 * (e0 + e1));
+      sum += rMid * (dEps * (H0_MM / 1000.0));
+    }
+    return sum;
+  }
+  const RAW_E_AT_RATED = computeRawEnergyIntegral(STRAIN_RATED);
+  const ENERGY_CALIB = E_NOM_KNM / RAW_E_AT_RATED;
+
+  function getLoadingEnergyKnm(strain) {
+    return computeRawEnergyIntegral(strain) * ENERGY_CALIB;
+  }
+
+  // =========================================================================
+  // 2. 14-SECOND DETERMINISTIC BERTHING CYCLE (KEYS 1, 2, 3 = POS 1, 2, 3)
+  // =========================================================================
+  const DURATION = 14.0;
+  let simTime = 0;
+  let paused = false;
+  let manualHold = null;
+  let lastTs = null;
+
+  function clamp(v, min, max) {
+    return Math.max(min, Math.min(max, v));
+  }
+
+  function lerp(a, b, t) {
+    return a + (b - a) * t;
+  }
+
+  function smoothstep(t0, t1, t) {
+    const u = clamp((t - t0) / (t1 - t0), 0, 1);
+    return u * u * (3 - 2 * u);
+  }
+
+  function smoothstepDeriv(t0, t1, t) {
+    if (t <= t0 || t >= t1) return 0;
+    const span = t1 - t0;
+    const u = (t - t0) / span;
+    return (6 * u * (1 - u)) / span;
+  }
+
+  function transitionPulse(t, tStart, span = 1.45) {
+    if (t < tStart || t > tStart + span) return 0;
+    const p = (t - tStart) / span;
+    return Math.sin(p * Math.PI);
+  }
+
+  function getStateAtTime(t) {
+    let strain = 0;
+    let deflectionRate = 0;
+    let approachGapPx = 0;
+    let approachSpeedMs = 0.16;
+    let loading = true;
+    let phase = "Pos 1: initial contact";
+    let mode = "neutral";
+
+    // Tugboat pushes until t = 1.30 s, then detaches cleanly just before hull contacts panel at t = 1.90 s
+    let tugGapPx = 0;
+    let tugPushing = false;
+    if (t < 1.30) {
+      tugGapPx = 0;
+      tugPushing = true;
+    } else if (t < 1.95) {
+      tugGapPx = 46 * smoothstep(1.30, 1.95, t);
+      tugPushing = false;
+    } else if (t < 13.0) {
+      tugGapPx = 46;
+      tugPushing = false;
+    } else {
+      tugGapPx = 46 * (1 - smoothstep(13.0, 14.0, t));
+      tugPushing = false;
+    }
+
+    if (t < 1.9) {
+      // KEY 1 (t = 1.0 s): Tugboat pushes bulk carrier across final gap at 0.16 m/s (0.31 kn)
+      const u = smoothstep(0.0, 1.9, t);
+      approachGapPx = 42 * (1 - u);
+      strain = 0;
+      approachSpeedMs = 0.16;
+      loading = true;
+      phase = "Pos 1: initial contact";
+      mode = "neutral";
+    } else if (t < 5.6) {
+      // KEY 2 (t = 5.2 s): Radial wall buckling onset (0% -> 27% = 432 mm)
+      const k = smoothstep(1.9, 5.6, t);
+      strain = STRAIN_BUCKLE * k;
+      deflectionRate = STRAIN_BUCKLE * smoothstepDeriv(1.9, 5.6, t);
+      approachSpeedMs = lerp(0.16, 0.11, k);
+      loading = true;
+      phase = "Pos 2: buckling onset";
+      mode = "blue";
+    } else if (t < 10.2) {
+      // KEY 3 (t = 9.4 s): Constant-reaction energy absorption plateau (27% -> 52.5% = 840 mm)
+      const k = smoothstep(5.6, 9.6, t);
+      strain = STRAIN_BUCKLE + (STRAIN_RATED - STRAIN_BUCKLE) * k;
+      deflectionRate = (STRAIN_RATED - STRAIN_BUCKLE) * smoothstepDeriv(5.6, 9.6, t);
+      approachSpeedMs = lerp(0.11, 0.0, smoothstep(5.6, 9.4, t));
+      loading = true;
+      phase = "Pos 3: 52.5% rated load";
+      mode = "red";
+    } else {
+      // t = 10.2 .. 14.0 s: Viscoelastic hysteresis recovery (40% energy dissipated)
+      const k = smoothstep(10.2, 13.6, t);
+      strain = STRAIN_RATED * (1 - k);
+      deflectionRate = -STRAIN_RATED * smoothstepDeriv(10.2, 13.6, t);
+      approachGapPx = 28 * smoothstep(13.2, 14.0, t);
+      approachSpeedMs = 0.04 * Math.sin(k * Math.PI);
+      loading = false;
+      phase = "Viscoelastic recovery";
+      mode = strain > 0.22 ? "red" : (strain > 0.03 ? "blue" : "neutral");
+    }
+
+    const deflectionMm = strain * H0_MM;
+    const deflectionPct = strain * 100.0;
+
+    const loadR = getLoadingReactionKn(strain);
+    const reactionKn = loading ? loadR : loadR * HYSTERESIS_RATIO;
+
+    const peakEnergy = E_NOM_KNM;
+    const energyKnm = loading
+      ? getLoadingEnergyKnm(strain)
+      : peakEnergy * (0.40 + 0.60 * (strain / STRAIN_RATED));
+
+    const pressureKpa = reactionKn / PANEL_AREA_M2;
+
+    const focusEmphasis = Math.max(
+      transitionPulse(t, 1.75, 1.45),
+      transitionPulse(t, 5.05, 1.45)
+    );
+
+    return {
+      t,
+      strain,
+      deflectionMm,
+      deflectionPct,
+      deflectionRate,
+      approachGapPx,
+      approachSpeedMs,
+      loading,
+      tugGapPx,
+      tugPushing,
+      reactionKn,
+      energyKnm,
+      pressureKpa,
+      phase,
+      mode,
+      focusEmphasis
+    };
+  }
+
+  // =========================================================================
+  // 3. OFFICIAL BRAND LOCKUP & FOOTER EPISODE CODE
+  // =========================================================================
+  function traceExactKinetiaTriangle(cx, cy, apothem, cornerR, rotDeg, ccw = false) {
+    const rotRad = (rotDeg * Math.PI) / 180;
+    const dc = 2 * apothem - 2 * cornerR;
+    const indices = ccw ? [0, 2, 1] : [0, 1, 2];
+
+    for (let idx = 0; idx < 3; idx++) {
+      const k = indices[idx];
+      const theta = rotRad + (k * Math.PI * 2) / 3;
+      const fcx = cx + dc * Math.cos(theta);
+      const fcy = cy + dc * Math.sin(theta);
+
+      if (!ccw) {
+        const aStart = theta - Math.PI / 3;
+        const aEnd = theta + Math.PI / 3;
+        if (idx === 0) {
+          ctx.moveTo(fcx + cornerR * Math.cos(aStart), fcy + cornerR * Math.sin(aStart));
+        }
+        ctx.arc(fcx, fcy, cornerR, aStart, aEnd, false);
+      } else {
+        const aStart = theta + Math.PI / 3;
+        const aEnd = theta - Math.PI / 3;
+        if (idx === 0) {
+          ctx.moveTo(fcx + cornerR * Math.cos(aStart), fcy + cornerR * Math.sin(aStart));
+        }
+        ctx.arc(fcx, fcy, cornerR, aStart, aEnd, true);
+      }
+    }
+    ctx.closePath();
+  }
+
+  function drawKinetiaIsotype(cx, cy, aOut, color = KINETIA_DARK) {
+    const rcOut = 0.5692 * aOut;
+    const aIn = 0.4833 * aOut;
+    const rcIn = 0.2343 * aOut;
+
+    ctx.save();
+    ctx.beginPath();
+    traceExactKinetiaTriangle(cx, cy, aOut, rcOut, -90.0, false);
+    traceExactKinetiaTriangle(cx, cy, aIn, rcIn, -49.84, true);
+    ctx.fillStyle = color;
+    ctx.fill("evenodd");
+    ctx.restore();
+  }
+
+  function renderHeaderBrandLockup(x, y) {
+    ctx.save();
+    ctx.textAlign = "left";
+
+    ctx.fillStyle = KINETIA_DARK;
+    ctx.font = `700 26px ${BRAND_FONT}`;
+    ctx.fillText("KINE", x, y);
+    const wKine = ctx.measureText("KINE").width;
+
+    ctx.fillStyle = KINETIA_MID;
+    ctx.font = `400 26px ${BRAND_FONT}`;
+    ctx.fillText(" lab", x + wKine, y);
+    const wLab = ctx.measureText(" lab").width;
+
+    const sepX = x + wKine + wLab + 14;
+    ctx.strokeStyle = KINETIA_LIGHT;
+    ctx.lineWidth = 1.9;
+    ctx.beginPath();
+    ctx.moveTo(sepX, y - 21);
+    ctx.lineTo(sepX, y + 4);
+    ctx.stroke();
+
+    const byX = sepX + 14;
+    ctx.fillStyle = KINETIA_MID;
+    ctx.font = `400 20px ${BRAND_FONT}`;
+    ctx.fillText("by", byX, y - 1.5);
+    const wBy = ctx.measureText("by").width;
+
+    const aOut = 12.6;
+    const isoCx = byX + wBy + 12 + aOut * 1.25;
+    const isoCy = y - 8.5;
+    drawKinetiaIsotype(isoCx, isoCy, aOut, KINETIA_DARK);
+
+    const kinetiaX = isoCx + aOut * 1.25 + 9;
+    ctx.fillStyle = KINETIA_DARK;
+    ctx.font = `700 26px ${BRAND_FONT}`;
+    ctx.fillText("KINETIA", kinetiaX, y);
+
+    ctx.restore();
+  }
+
+  function renderFooterEpisodeCode(leftX, baselineY, codeText = "LAB-002-01") {
+    ctx.save();
+    ctx.textAlign = "left";
+    ctx.fillStyle = KINETIA_MID;
+    ctx.font = `700 13.5px ${BRAND_FONT}`;
+    ctx.fillText(codeText, leftX, baselineY);
+    ctx.restore();
+  }
+
+  function renderFooterBrandStamp(rightX, baselineY) {
+    ctx.save();
+
+    ctx.font = `700 13.5px ${BRAND_FONT}`;
+    const wKinetia = ctx.measureText("KINETIA").width;
+
+    const aOut = 6.4;
+    const isoHalfW = aOut * 1.25;
+
+    ctx.font = `400 11.5px ${BRAND_FONT}`;
+    const wBy = ctx.measureText("by").width;
+
+    ctx.font = `700 13.5px ${BRAND_FONT}`;
+    const wKine = ctx.measureText("KINE").width;
+    ctx.font = `400 13.5px ${BRAND_FONT}`;
+    const wLab = ctx.measureText(" lab").width;
+
+    const kinetiaX = rightX - wKinetia;
+    const isoCx = kinetiaX - 5 - isoHalfW;
+    const byX = isoCx - isoHalfW - 6 - wBy;
+    const sepX = byX - 8;
+    const labX = sepX - 8 - wLab;
+    const kineX = labX - wKine;
+
+    ctx.textAlign = "left";
+    ctx.fillStyle = KINETIA_DARK;
+    ctx.font = `700 13.5px ${BRAND_FONT}`;
+    ctx.fillText("KINE", kineX, baselineY);
+
+    ctx.fillStyle = KINETIA_MID;
+    ctx.font = `400 13.5px ${BRAND_FONT}`;
+    ctx.fillText(" lab", labX, baselineY);
+
+    ctx.strokeStyle = KINETIA_LIGHT;
+    ctx.lineWidth = 1.3;
+    ctx.beginPath();
+    ctx.moveTo(sepX, baselineY - 11);
+    ctx.lineTo(sepX, baselineY + 2);
+    ctx.stroke();
+
+    ctx.fillStyle = KINETIA_MID;
+    ctx.font = `400 11.5px ${BRAND_FONT}`;
+    ctx.fillText("by", byX, baselineY - 0.5);
+
+    drawKinetiaIsotype(isoCx, baselineY - 4.5, aOut, KINETIA_DARK);
+
+    ctx.fillStyle = KINETIA_DARK;
+    ctx.font = `700 13.5px ${BRAND_FONT}`;
+    ctx.fillText("KINETIA", kinetiaX, baselineY);
+
+    ctx.restore();
+  }
+
+  // =========================================================================
+  // 4. CAD PRIMITIVES & GEOMETRIC HELPERS
+  // =========================================================================
+  function drawArrow(x1, y1, x2, y2, color, lw = 2.6, head = 9.0) {
+    const ang = Math.atan2(y2 - y1, x2 - x1);
+    ctx.save();
+    ctx.strokeStyle = color;
+    ctx.fillStyle = color;
+    ctx.lineWidth = lw;
+    ctx.beginPath();
+    ctx.moveTo(x1, y1);
+    ctx.lineTo(x2, y2);
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.moveTo(x2, y2);
+    ctx.lineTo(x2 - head * Math.cos(ang - 0.38), y2 - head * Math.sin(ang - 0.38));
+    ctx.lineTo(x2 - head * Math.cos(ang + 0.38), y2 - head * Math.sin(ang + 0.38));
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function getExternalTangents(x1, y1, r1, x2, y2, r2) {
+    const dx = x2 - x1;
+    const dy = y2 - y1;
+    const D = Math.hypot(dx, dy);
+    const theta = Math.atan2(dy, dx);
+    const cosAlpha = Math.max(-1, Math.min(1, (r1 - r2) / D));
+    const alpha = Math.acos(cosAlpha);
+
+    const phi1 = theta + alpha;
+    const phi2 = theta - alpha;
+
+    return [
+      {
+        a: { x: x1 + r1 * Math.cos(phi1), y: y1 + r1 * Math.sin(phi1) },
+        b: { x: x2 + r2 * Math.cos(phi1), y: y2 + r2 * Math.sin(phi1) }
+      },
+      {
+        a: { x: x1 + r1 * Math.cos(phi2), y: y1 + r1 * Math.sin(phi2) },
+        b: { x: x2 + r2 * Math.cos(phi2), y: y2 + r2 * Math.sin(phi2) }
+      }
+    ];
+  }
+
+  // =========================================================================
+  // 5. BAND 1: HEADER & BRAND LOCKUP
+  // =========================================================================
+  function renderHeader() {
+    ctx.textAlign = "center";
+    ctx.fillStyle = INK;
+    ctx.font = `400 41px ${SERIF}`;
+    ctx.fillText("Stopping a 50,000-ton ship at the dock:", 540, 74);
+    ctx.fillText("rigid concrete wall, or progressive hollow-cylinder buckling?", 540, 122);
+
+    ctx.fillStyle = MUTED;
+    ctx.font = `400 22px ${SERIF}`;
+    ctx.fillText("MCS 1600 G2.0 cell fender (H₀ = 1,600 mm), 3,000 × 3,000 mm square panel; shown 4× slower.", 540, 162);
+
+    renderHeaderBrandLockup(96, 214);
+
+    ctx.textAlign = "right";
+    ctx.fillStyle = INK;
+    ctx.font = `700 28px ${SERIF}`;
+    ctx.fillText("Marine Cell Fender", 984, 214);
+    ctx.textAlign = "left";
+  }
+
+  // =========================================================================
+  // 6. BAND 2: BREASTING DOLPHIN + HEAD-ON BULK CARRIER + ASD HARBOR TUGBOAT
+  // =========================================================================
+  function renderFrontBulkCarrier(portSideX, seaY) {
+    const beam = 196;                 // Hull breadth B = 196 px (32.2 m Panamax beam scale)
+    const halfB = beam * 0.5;         // 98 px
+    const cx = portSideX + halfB;     // Ship centerline
+
+    const keelY = seaY + 22;          // 468 (draft below waterline)
+    const bilgeR = 12;                // Rounded bilge radius
+    const mainDeckY = seaY - 54;      // 392 (main deck sheer at side -> mid-hull at y = 418)
+    const fcSideY = seaY - 62;        // 384 (forecastle bulwark height at sides)
+    const fcCenterY = seaY - 68;      // 378 (forecastle stem sheer at centerline)
+
+    ctx.save();
+
+    // -----------------------------------------------------------------------
+    // A. AFT ACCOMMODATION SUPERSTRUCTURE, BRIDGE WINGS & RADAR MAST
+    // -----------------------------------------------------------------------
+    const supBaseY = seaY - 82;       // 364 (above hatch coamings)
+    const tierH = 13.0;
+
+    // 1. Centerline Exhaust Funnel (rising behind accommodation)
+    const funTopY = supBaseY - tierH * 4 - 24; // 288
+    ctx.fillStyle = "#E8ECF0";
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(cx - 12, supBaseY - tierH * 3);
+    ctx.lineTo(cx - 10, funTopY);
+    ctx.lineTo(cx + 10, funTopY);
+    ctx.lineTo(cx + 12, supBaseY - tierH * 3);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Funnel red band & dark exhaust cap
+    ctx.fillStyle = RED;
+    ctx.fillRect(cx - 10.2, funTopY + 5, 20.4, 6.5);
+    ctx.fillStyle = "#1E2228";
+    ctx.fillRect(cx - 10, funTopY, 20, 4.5);
+
+    // 2. Three Lower Accommodation Tiers (with porthole/window rows)
+    const tierWidths = [122, 114, 106];
+    tierWidths.forEach((tw, idx) => {
+      const ty = supBaseY - (idx + 1) * tierH;
+      const supGrad = ctx.createLinearGradient(cx - tw * 0.5, 0, cx + tw * 0.5, 0);
+      supGrad.addColorStop(0, "#DFE4EA");
+      supGrad.addColorStop(0.5, "#F7F9FB");
+      supGrad.addColorStop(1, "#D2D8E0");
+
+      ctx.fillStyle = supGrad;
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 1.45;
+      ctx.fillRect(cx - tw * 0.5, ty, tw, tierH);
+      ctx.strokeRect(cx - tw * 0.5, ty, tw, tierH);
+
+      // Deck ledge overhang line
+      ctx.strokeStyle = "#8C95A0";
+      ctx.lineWidth = 1.1;
+      ctx.beginPath();
+      ctx.moveTo(cx - tw * 0.5 - 2.5, ty);
+      ctx.lineTo(cx + tw * 0.5 + 2.5, ty);
+      ctx.stroke();
+
+      // Cabin windows row
+      const cols = 6;
+      const spanW = tw - 22;
+      ctx.fillStyle = "#2A323D";
+      for (let c = 0; c < cols; c++) {
+        const wx = cx - spanW * 0.5 + (c / (cols - 1)) * spanW - 2.2;
+        ctx.fillRect(wx, ty + 4.0, 4.4, 4.0);
+      }
+    });
+
+    // Outboard Enclosed Lifeboats & Davits on Boat Deck (port & starboard)
+    [-1, 1].forEach(sign => {
+      const bx = cx + sign * 63;
+      const by = supBaseY - 12;
+      ctx.strokeStyle = "#5A626D";
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(cx + sign * 56, by - 6);
+      ctx.lineTo(bx + sign * 3, by - 4);
+      ctx.lineTo(bx + sign * 3, by + 2);
+      ctx.stroke();
+
+      ctx.fillStyle = "#E05A2B";
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.ellipse(bx, by + 3, 5.2, 7.0, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    });
+
+    // 3. Full-Breadth Navigation Bridge Wings & Wheelhouse Tier
+    const bridgeY = supBaseY - tierH * 4; // 312
+    const bridgeH = 12.0;
+    const wingHalfW = halfB + 8;          // 106 px
+
+    ctx.strokeStyle = "#7D8692";
+    ctx.lineWidth = 1.4;
+    [-1, 1].forEach(sign => {
+      ctx.beginPath();
+      ctx.moveTo(cx + sign * 53, bridgeY + bridgeH + 9);
+      ctx.lineTo(cx + sign * (wingHalfW - 4), bridgeY + bridgeH);
+      ctx.stroke();
+    });
+
+    ctx.fillStyle = "#EFF2F6";
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.5;
+    ctx.fillRect(cx - wingHalfW, bridgeY + 4, wingHalfW * 2, bridgeH - 4);
+    ctx.strokeRect(cx - wingHalfW, bridgeY + 4, wingHalfW * 2, bridgeH - 4);
+
+    ctx.strokeStyle = "#7B8490";
+    ctx.lineWidth = 1.1;
+    ctx.beginPath();
+    ctx.moveTo(cx - wingHalfW, bridgeY + 1);
+    ctx.lineTo(cx + wingHalfW, bridgeY + 1);
+    ctx.stroke();
+
+    const whHalfW = 48;
+    ctx.fillStyle = "#F7F9FB";
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(cx - whHalfW - 3, bridgeY + bridgeH);
+    ctx.lineTo(cx - whHalfW, bridgeY);
+    ctx.lineTo(cx + whHalfW, bridgeY);
+    ctx.lineTo(cx + whHalfW + 3, bridgeY + bridgeH);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = "#1D242E";
+    ctx.fillRect(cx - whHalfW + 4, bridgeY + 2.4, (whHalfW - 4) * 2, 4.6);
+
+    // 4. Compass Deck, Twin SATCOM Radomes & Radar Mast
+    const compY = bridgeY - 4;
+    ctx.fillStyle = "#DCE1E8";
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.2;
+    ctx.fillRect(cx - 42, compY, 84, 4);
+    ctx.strokeRect(cx - 42, compY, 84, 4);
+
+    [-31, 31].forEach(dx => {
+      ctx.fillStyle = "#8C95A0";
+      ctx.fillRect(cx + dx - 1.5, compY - 4, 3, 4);
+      ctx.fillStyle = "#FFFFFF";
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.arc(cx + dx, compY - 7, 4.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    });
+
+    const mastTopY = compY - 36; // 272
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 2.0;
+    ctx.beginPath();
+    ctx.moveTo(cx, compY);
+    ctx.lineTo(cx, mastTopY + 8);
+    ctx.stroke();
+
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(cx, mastTopY + 8);
+    ctx.lineTo(cx, mastTopY);
+    ctx.stroke();
+
+    ctx.strokeStyle = "#4A525D";
+    ctx.lineWidth = 1.3;
+    ctx.beginPath();
+    ctx.moveTo(cx - 17, mastTopY + 17);
+    ctx.lineTo(cx + 17, mastTopY + 17);
+    ctx.stroke();
+
+    ctx.strokeStyle = "rgba(22, 24, 26, 0.35)";
+    ctx.lineWidth = 0.9;
+    ctx.beginPath();
+    ctx.moveTo(cx - 16, mastTopY + 17);
+    ctx.lineTo(cx - 24, compY);
+    ctx.moveTo(cx + 16, mastTopY + 17);
+    ctx.lineTo(cx + 24, compY);
+    ctx.stroke();
+
+    ctx.fillStyle = "#FFFFFF";
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.3;
+    ctx.fillRect(cx - 13, mastTopY + 10.5, 26, 3.2);
+    ctx.strokeRect(cx - 13, mastTopY + 10.5, 26, 3.2);
+
+    ctx.fillRect(cx - 9, mastTopY + 4.8, 18, 2.8);
+    ctx.strokeRect(cx - 9, mastTopY + 4.8, 18, 2.8);
+
+    // -----------------------------------------------------------------------
+    // B. CARGO HOLD HATCH COAMING & TWIN ELECTRO-HYDRAULIC DECK CRANES
+    // -----------------------------------------------------------------------
+    const hatchY = seaY - 80; // 366
+    ctx.fillStyle = "#8C95A2";
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(cx - 72, seaY - 64);
+    ctx.lineTo(cx - 66, hatchY);
+    ctx.lineTo(cx + 66, hatchY);
+    ctx.lineTo(cx + 72, seaY - 64);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.strokeStyle = "#4E5661";
+    ctx.lineWidth = 1.1;
+    for (let hx = cx - 54; hx <= cx + 54; hx += 18) {
+      ctx.beginPath();
+      ctx.moveTo(hx, hatchY);
+      ctx.lineTo(hx, seaY - 66);
+      ctx.stroke();
+    }
+
+    [-16, 16].forEach((craneDx, idx) => {
+      const crX = cx + craneDx;
+      const crTopY = hatchY - 38; // 328
+
+      const pedGrad = ctx.createLinearGradient(crX - 5, 0, crX + 5, 0);
+      pedGrad.addColorStop(0, "#DCE1E8");
+      pedGrad.addColorStop(0.5, "#B0B8C4");
+      pedGrad.addColorStop(1, "#7E8794");
+      ctx.fillStyle = pedGrad;
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 1.4;
+      ctx.fillRect(crX - 4.5, crTopY + 10, 9, hatchY - (crTopY + 10));
+      ctx.strokeRect(crX - 4.5, crTopY + 10, 9, hatchY - (crTopY + 10));
+
+      ctx.fillStyle = "#C8D0DA";
+      ctx.beginPath();
+      ctx.roundRect(crX - 6, crTopY, 12, 11, 2);
+      ctx.fill();
+      ctx.stroke();
+
+      const cabDir = idx === 0 ? -1 : 1;
+      ctx.fillStyle = "#EFF2F6";
+      ctx.fillRect(crX + cabDir * 6 - (cabDir < 0 ? 5 : 0), crTopY + 2, 5, 8);
+      ctx.strokeRect(crX + cabDir * 6 - (cabDir < 0 ? 5 : 0), crTopY + 2, 5, 8);
+      ctx.fillStyle = "#232A34";
+      ctx.fillRect(crX + cabDir * 6 - (cabDir < 0 ? 4 : -1), crTopY + 3.2, 3, 3.5);
+
+      const jibTipX = crX + cabDir * 22;
+      const jibTipY = crTopY - 21;
+      ctx.strokeStyle = "#3A414A";
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.moveTo(crX, crTopY + 4);
+      ctx.lineTo(jibTipX, jibTipY);
+      ctx.stroke();
+
+      ctx.strokeStyle = "#5A626D";
+      ctx.lineWidth = 1.0;
+      ctx.beginPath();
+      ctx.moveTo(crX, crTopY);
+      ctx.lineTo(jibTipX, jibTipY);
+      ctx.stroke();
+    });
+
+    // -----------------------------------------------------------------------
+    // C. UNDERWATER HULL (OBRA VIVA), BILGES & BULBOUS BOW CONTOUR
+    // -----------------------------------------------------------------------
+    ctx.beginPath();
+    ctx.moveTo(cx - halfB, seaY);
+    ctx.lineTo(cx - halfB, keelY - bilgeR);
+    ctx.quadraticCurveTo(cx - halfB, keelY, cx - halfB + bilgeR, keelY);
+    ctx.lineTo(cx + halfB - bilgeR, keelY);
+    ctx.quadraticCurveTo(cx + halfB, keelY, cx + halfB, keelY - bilgeR);
+    ctx.lineTo(cx + halfB, seaY);
+    ctx.closePath();
+
+    const lowerGrad = ctx.createLinearGradient(cx - halfB, 0, cx + halfB, 0);
+    lowerGrad.addColorStop(0, "#7C2019");
+    lowerGrad.addColorStop(0.5, "#A82E25");
+    lowerGrad.addColorStop(1, "#721C16");
+    ctx.fillStyle = lowerGrad;
+    ctx.fill();
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.9;
+    ctx.stroke();
+
+    // Centerline Bulbous Bow section contour
+    ctx.beginPath();
+    ctx.ellipse(cx, seaY + 11, 10.0, 10.5, 0, 0, Math.PI * 2);
+    ctx.fillStyle = "#86221B";
+    ctx.fill();
+    ctx.strokeStyle = "rgba(22, 24, 26, 0.65)";
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+
+    // Translucent water sheet over submerged hull + white boot-topping
+    ctx.fillStyle = "rgba(36, 107, 206, 0.24)";
+    ctx.fillRect(cx - halfB - 1, seaY, beam + 2, keelY - seaY + 2);
+
+    ctx.fillStyle = "#ECEFF3";
+    ctx.fillRect(cx - halfB + 1, seaY - 3, beam - 2, 3);
+
+    // -----------------------------------------------------------------------
+    // D. TOPSIDES HULL (OBRA MUERTA), FORECASTLE BOW & BOWER ANCHORS
+    // -----------------------------------------------------------------------
+    const flare = 3.5;
+
+    ctx.beginPath();
+    ctx.moveTo(cx - halfB, seaY - 3);
+    ctx.lineTo(cx - halfB, mainDeckY + 14);
+    ctx.quadraticCurveTo(cx - halfB, mainDeckY, cx - halfB - flare, fcSideY);
+    ctx.quadraticCurveTo(cx - halfB * 0.45, fcCenterY + 1, cx, fcCenterY);
+    ctx.quadraticCurveTo(cx + halfB * 0.45, fcCenterY + 1, cx + halfB + flare, fcSideY);
+    ctx.quadraticCurveTo(cx + halfB, mainDeckY, cx + halfB, mainDeckY + 14);
+    ctx.lineTo(cx + halfB, seaY - 3);
+    ctx.closePath();
+
+    const hullGrad = ctx.createLinearGradient(cx - halfB, 0, cx + halfB, 0);
+    hullGrad.addColorStop(0, "#1C2026");
+    hullGrad.addColorStop(0.28, "#2C323B");
+    hullGrad.addColorStop(0.5, "#3A424E");
+    hullGrad.addColorStop(0.72, "#2C323B");
+    hullGrad.addColorStop(1, "#181B20");
+    ctx.fillStyle = hullGrad;
+    ctx.fill();
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 2.0;
+    ctx.stroke();
+
+    // Centerline V-bow stem ridge highlight
+    ctx.strokeStyle = "rgba(255, 255, 255, 0.24)";
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(cx, fcCenterY + 2);
+    ctx.lineTo(cx, seaY - 4);
+    ctx.stroke();
+
+    // Forecastle Bulwark Cap Rail (tapa de regala)
+    ctx.strokeStyle = "#CBD2DC";
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.moveTo(cx - halfB - flare + 1, fcSideY);
+    ctx.quadraticCurveTo(cx - halfB * 0.45, fcCenterY + 1, cx, fcCenterY);
+    ctx.quadraticCurveTo(cx + halfB * 0.45, fcCenterY + 1, cx + halfB + flare - 1, fcSideY);
+    ctx.stroke();
+
+    // Forecastle Centerline Foremast / Jackstaff & Mooring Windlasses
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.moveTo(cx, fcCenterY);
+    ctx.lineTo(cx, fcCenterY - 25);
+    ctx.stroke();
+
+    ctx.lineWidth = 1.3;
+    ctx.beginPath();
+    ctx.moveTo(cx - 8, fcCenterY - 18);
+    ctx.lineTo(cx + 8, fcCenterY - 18);
+    ctx.stroke();
+
+    [-22, 22].forEach(wx => {
+      ctx.fillStyle = "#8E96A2";
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 1.2;
+      ctx.fillRect(cx + wx - 5, fcCenterY - 3, 10, 5);
+      ctx.strokeRect(cx + wx - 5, fcCenterY - 3, 10, 5);
+    });
+
+    // Symmetrical Bow Anchor Pockets & Bower Anchors (Escobenes y Anclas)
+    [-54, 54].forEach(axOff => {
+      const ax = cx + axOff;
+      const ay = seaY - 36; // 410
+
+      ctx.fillStyle = "#121519";
+      ctx.strokeStyle = "#7D8692";
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.roundRect(ax - 7, ay - 9, 14, 18, 3);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.strokeStyle = "#D4DAE2";
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.moveTo(ax, ay - 7);
+      ctx.lineTo(ax, ay + 5);
+      ctx.stroke();
+
+      ctx.strokeStyle = "#E6EBF2";
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(ax - 5, ay + 2);
+      ctx.quadraticCurveTo(ax, ay + 8, ax + 5, ay + 2);
+      ctx.stroke();
+    });
+
+    ctx.restore();
+  }
+
+  function renderPushingTugboat(tugBowX, seaY, fMidY, state) {
+    const isPushing = state.tugPushing;
+    const thrustNorm = isPushing ? clamp(state.approachSpeedMs / 0.16, 0.35, 1.0) : 0;
+
+    // Subtle bow fender squash only while actively pushing hull
+    const bowFenderSquash = isPushing ? 1.6 * thrustNorm : 0.0;
+    const fenderRx = 5.4 - bowFenderSquash;
+    const bowStemX = tugBowX + fenderRx * 2 - 1.0;
+    const hullLen = 104;
+    const sternX = bowStemX + hullLen;
+    const draftY = seaY + 12; // 458
+
+    ctx.save();
+
+    // -----------------------------------------------------------------------
+    // 1. STERN PROPULSION WASH & HYDRODYNAMIC FOAM WAKE (SYNCHRONIZED)
+    // -----------------------------------------------------------------------
+    if (isPushing) {
+      const wakeLen = 36 + thrustNorm * 32;
+      const wakeGrad = ctx.createLinearGradient(sternX, seaY, sternX + wakeLen, seaY);
+      wakeGrad.addColorStop(0, "rgba(36, 107, 206, 0.34)");
+      wakeGrad.addColorStop(0.55, "rgba(36, 107, 206, 0.14)");
+      wakeGrad.addColorStop(1, "rgba(36, 107, 206, 0.0)");
+
+      ctx.fillStyle = wakeGrad;
+      ctx.beginPath();
+      ctx.moveTo(sternX - 2, seaY - 1);
+      ctx.lineTo(sternX + wakeLen, seaY - 4);
+      ctx.lineTo(sternX + wakeLen, seaY + 11);
+      ctx.lineTo(sternX - 4, seaY + 10);
+      ctx.closePath();
+      ctx.fill();
+
+      // Animated prop-wash foam crests streaming astern
+      const washShift = (state.t * 95) % 24;
+      ctx.strokeStyle = "rgba(255, 255, 255, 0.85)";
+      ctx.lineWidth = 1.6;
+      for (let i = 0; i < 3; i++) {
+        const fx = sternX + 6 + washShift + i * 16;
+        if (fx < sternX + wakeLen - 6) {
+          ctx.beginPath();
+          ctx.moveTo(fx, seaY + 1 + (i % 2) * 3);
+          ctx.lineTo(fx + 9, seaY + 1 + (i % 2) * 3);
+          ctx.stroke();
+        }
+      }
+    }
+
+    // -----------------------------------------------------------------------
+    // 2. UNDERWATER HULL (OBRA VIVA) & AZIMUTH THRUSTER (KORT NOZZLE)
+    // -----------------------------------------------------------------------
+    ctx.beginPath();
+    ctx.moveTo(bowStemX + 1, seaY);
+    ctx.quadraticCurveTo(bowStemX + 6, draftY, bowStemX + 20, draftY);
+    ctx.lineTo(sternX - 18, draftY);
+    ctx.lineTo(sternX - 6, seaY + 4);
+    ctx.lineTo(sternX - 2, seaY);
+    ctx.closePath();
+    ctx.fillStyle = "#88221B";
+    ctx.fill();
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+
+    // Azimuth Stern Drive (ASD) Kort Nozzle & Skeg
+    ctx.fillStyle = "#2A3038";
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.2;
+    ctx.fillRect(sternX - 16, seaY + 3, 7, 8);
+    ctx.strokeRect(sternX - 16, seaY + 3, 7, 8);
+
+    // Translucent water sheet over submerged tug hull + white boot-topping
+    ctx.fillStyle = "rgba(36, 107, 206, 0.24)";
+    ctx.fillRect(bowStemX, seaY, hullLen, draftY - seaY + 1);
+
+    ctx.fillStyle = "#ECEFF3";
+    ctx.fillRect(bowStemX + 1, seaY - 2.2, hullLen - 3, 2.2);
+
+    // -----------------------------------------------------------------------
+    // 3. TUGBOAT TOPSIDES HULL (HIGH FORECASTLE + LOW AFT WORKING DECK)
+    // -----------------------------------------------------------------------
+    const bowTopY = seaY - 30;     // 416 (high-shear bow for pushing tall ships)
+    const midDeckY = seaY - 21;    // 425
+    const aftDeckY = seaY - 19;    // 427
+
+    ctx.beginPath();
+    ctx.moveTo(bowStemX, seaY - 2);
+    ctx.quadraticCurveTo(bowStemX - 1, bowTopY + 8, bowStemX + 2, bowTopY);
+    ctx.lineTo(bowStemX + 28, bowTopY + 1);
+    ctx.quadraticCurveTo(bowStemX + 42, midDeckY, bowStemX + 54, midDeckY);
+    ctx.lineTo(sternX - 4, aftDeckY);
+    ctx.quadraticCurveTo(sternX, aftDeckY + 2, sternX - 2, seaY - 2);
+    ctx.closePath();
+
+    const tugHullGrad = ctx.createLinearGradient(0, bowTopY, 0, seaY);
+    tugHullGrad.addColorStop(0, "#2E3540");
+    tugHullGrad.addColorStop(0.55, "#1E232A");
+    tugHullGrad.addColorStop(1, "#14171C");
+    ctx.fillStyle = tugHullGrad;
+    ctx.fill();
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.7;
+    ctx.stroke();
+
+    // High-visibility white & KINETIA teal sheer stripe + bulwark cap
+    ctx.strokeStyle = "#DCE2EA";
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(bowStemX + 2, bowTopY + 4);
+    ctx.lineTo(bowStemX + 28, bowTopY + 5);
+    ctx.quadraticCurveTo(bowStemX + 42, midDeckY + 4, bowStemX + 54, midDeckY + 4);
+    ctx.lineTo(sternX - 3, aftDeckY + 4);
+    ctx.stroke();
+
+    // Side Rubber Tire Fenders & D-Fender Belting along Tug Hull
+    ctx.fillStyle = "#14161A";
+    ctx.strokeStyle = "#49505A";
+    ctx.lineWidth = 1.0;
+    [22, 42, 62, 82].forEach(dx => {
+      const ty = dx < 32 ? bowTopY + 9 : midDeckY + 7;
+      ctx.beginPath();
+      ctx.ellipse(bowStemX + dx, ty, 3.2, 5.2, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    });
+
+    // -----------------------------------------------------------------------
+    // 4. CYLINDRICAL BOW PUSHING FENDER (CENTERED AT fMidY = 418)
+    // -----------------------------------------------------------------------
+    ctx.fillStyle = "#22262C";
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.roundRect(tugBowX, fMidY - 13, fenderRx * 2 + 1, 26, 4.5);
+    ctx.fill();
+    ctx.stroke();
+
+    // Retaining chain / steel straps on bow fender
+    ctx.strokeStyle = "#8C95A2";
+    ctx.lineWidth = 1.2;
+    [-6, 6].forEach(dy => {
+      ctx.beginPath();
+      ctx.moveTo(tugBowX + 1, fMidY + dy);
+      ctx.lineTo(bowStemX + 4, fMidY + dy);
+      ctx.stroke();
+    });
+
+    // -----------------------------------------------------------------------
+    // 5. SUPERSTRUCTURE, TWIN EXHAUST STACKS & 360° ELEVATED WHEELHOUSE
+    // -----------------------------------------------------------------------
+    const houseX = bowStemX + 28;
+    const houseW = 42;
+    const houseTopY = midDeckY - 15; // 410
+
+    // Main deckhouse cabin
+    const houseGrad = ctx.createLinearGradient(houseX, houseTopY, houseX, midDeckY);
+    houseGrad.addColorStop(0, "#F5F7FA");
+    houseGrad.addColorStop(1, "#D6DCE4");
+    ctx.fillStyle = houseGrad;
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.45;
+    ctx.fillRect(houseX, houseTopY, houseW, midDeckY - houseTopY);
+    ctx.strokeRect(houseX, houseTopY, houseW, midDeckY - houseTopY);
+
+    // Cabin windows
+    ctx.fillStyle = "#232A34";
+    [houseX + 7, houseX + 17, houseX + 27].forEach(wx => {
+      ctx.fillRect(wx, houseTopY + 4, 6.5, 4.5);
+    });
+
+    // Twin Slanted Aft Exhaust Funnels
+    const funX = houseX + houseW - 9;
+    const funTopY = houseTopY - 16; // 394
+    ctx.fillStyle = "#2B313A";
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.3;
+    ctx.beginPath();
+    ctx.moveTo(funX, houseTopY);
+    ctx.lineTo(funX + 2.5, funTopY);
+    ctx.lineTo(funX + 9.5, funTopY);
+    ctx.lineTo(funX + 8.5, houseTopY);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // KINETIA teal funnel band
+    ctx.fillStyle = KINETIA_MID;
+    ctx.fillRect(funX + 1.8, funTopY + 4, 6.6, 3.5);
+
+    // Elevated 360°-Vision ASD Wheelhouse (Bridge)
+    const whX = houseX + 5;
+    const whW = 24;
+    const whBotY = houseTopY;
+    const whTopY = whBotY - 15; // 395
+
+    ctx.fillStyle = "#F7F9FB";
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.45;
+    ctx.beginPath();
+    ctx.moveTo(whX + 1, whBotY);
+    ctx.lineTo(whX - 2, whTopY);     // Reverse-raked forward bridge glass
+    ctx.lineTo(whX + whW + 2, whTopY);
+    ctx.lineTo(whX + whW - 1, whBotY);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Wrap-around wheelhouse windows
+    ctx.fillStyle = "#1D242E";
+    ctx.fillRect(whX, whTopY + 2.5, whW, 5.2);
+
+    // Wheelhouse roof visor, radar mast & fire-fighting monitor (FiFi)
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(whX - 4, whTopY);
+    ctx.lineTo(whX + whW + 4, whTopY);
+    ctx.stroke();
+
+    // Radar mast & scanner
+    const mastX = whX + whW * 0.5 + 1;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(mastX, whTopY);
+    ctx.lineTo(mastX, whTopY - 12);
+    ctx.moveTo(mastX - 6, whTopY - 8);
+    ctx.lineTo(mastX + 6, whTopY - 8);
+    ctx.stroke();
+
+    // Aft Hydraulic Towing Winch & Tow Staple on Working Deck
+    const winchX = houseX + houseW + 7;
+    ctx.fillStyle = "#7D8590";
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.2;
+    ctx.fillRect(winchX, aftDeckY - 7, 11, 7);
+    ctx.strokeRect(winchX, aftDeckY - 7, 11, 7);
+
+    // Aft tow bitt / staple
+    ctx.strokeStyle = "#3A4048";
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.moveTo(winchX + 17, aftDeckY);
+    ctx.lineTo(winchX + 17, aftDeckY - 8);
+    ctx.lineTo(winchX + 21, aftDeckY - 8);
+    ctx.lineTo(winchX + 21, aftDeckY);
+    ctx.stroke();
+
+    // -----------------------------------------------------------------------
+    // 6. TRANSVERSE PUSHING THRUST ARROW (BLUE = ACTIVE BERTHING PUSH)
+    // -----------------------------------------------------------------------
+    if (isPushing) {
+      const arrowY = whTopY + 5; // 400 (cleanly above aft deck, clear of wheelhouse)
+      const arrowStartX = sternX + 14;
+      const arrowEndX = houseX + houseW + 12;
+      drawArrow(arrowStartX, arrowY, arrowEndX, arrowY, BLUE, 2.5, 8.5);
+    }
+
+    ctx.restore();
+  }
+
+  function renderMacroAndLoupeCallout(state, lensCx, lensCy, lensR) {
+    const accent = state.mode === "red" ? RED : (state.mode === "blue" ? BLUE : INK);
+    const seaY = 446;
+
+    // 1. Sea Surface & Subtle Ripples
+    ctx.fillStyle = "rgba(36, 107, 206, 0.07)";
+    ctx.fillRect(96, seaY, 888, 24);
+
+    ctx.strokeStyle = "#3E6B9C";
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.moveTo(96, seaY);
+    ctx.lineTo(984, seaY);
+    ctx.stroke();
+
+    const waveShift = (state.t * 28) % 64;
+    ctx.strokeStyle = "rgba(62, 107, 156, 0.42)";
+    ctx.lineWidth = 1.6;
+    for (let wx = 110 + waveShift; wx < 940; wx += 64) {
+      ctx.beginPath();
+      ctx.moveTo(wx, seaY + 10);
+      ctx.quadraticCurveTo(wx + 14, seaY + 7, wx + 28, seaY + 10);
+      ctx.stroke();
+    }
+
+    // 2. Concrete Breasting Dolphin Structure (Left — positioned so fender hits mid-hull)
+    const dolX = 112;
+    const dolY = 382;
+    const dolW = 96;
+    const dolH = 60;
+
+    // Tubular steel marine piles driven below waterline
+    [dolX + 22, dolX + 72].forEach((px, idx) => {
+      const pGrad = ctx.createLinearGradient(px - 7, 0, px + 7, 0);
+      pGrad.addColorStop(0, "#757C85");
+      pGrad.addColorStop(0.5, "#B3BAC2");
+      pGrad.addColorStop(1, "#4B5158");
+      ctx.fillStyle = pGrad;
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 1.6;
+      const tilt = idx === 1 ? 5 : 0;
+      ctx.beginPath();
+      ctx.moveTo(px - 6, dolY + dolH);
+      ctx.lineTo(px + 6, dolY + dolH);
+      ctx.lineTo(px + 6 + tilt, seaY + 22);
+      ctx.lineTo(px - 6 + tilt, seaY + 22);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    });
+
+    // Reinforced concrete dolphin pile cap
+    const concGrad = ctx.createLinearGradient(dolX, dolY, dolX + dolW, dolY + dolH);
+    concGrad.addColorStop(0, "#E7E5DF");
+    concGrad.addColorStop(1, "#C5C2B8");
+    ctx.fillStyle = concGrad;
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 2.0;
+    ctx.beginPath();
+    ctx.roundRect(dolX, dolY, dolW, dolH, 3);
+    ctx.fill();
+    ctx.stroke();
+
+    // Mooring bollard & safety handrail on top of dolphin
+    ctx.fillStyle = "#2E333A";
+    ctx.fillRect(dolX + 18, dolY - 12, 10, 12);
+    ctx.beginPath();
+    ctx.roundRect(dolX + 15, dolY - 15, 16, 4, 1.5);
+    ctx.fill();
+
+    ctx.strokeStyle = "#D99B16";
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.moveTo(dolX + 42, dolY);
+    ctx.lineTo(dolX + 42, dolY - 14);
+    ctx.lineTo(dolX + 86, dolY - 14);
+    ctx.lineTo(dolX + 86, dolY);
+    ctx.stroke();
+
+    // 3. Miniature MCS 1600 Cell Fender + Symmetric Square Frontal Panel
+    //    Centered at fMidY = 418 -> flush contact right at the center of the ship's side shell!
+    const fWallX = dolX + dolW; // 208
+    const fMidY = dolY + dolH * 0.60; // 418
+    const miniL0 = 32;
+    const miniComp = state.strain * miniL0;
+    const miniL = miniL0 - miniComp;
+    const miniBulge = state.strain * 10.5;
+
+    // Back flange
+    ctx.fillStyle = "#2A2E34";
+    ctx.fillRect(fWallX, fMidY - 12, 3, 24);
+
+    // Buckling hollow cylinder body
+    const fCol = state.mode === "red" ? RED : (state.mode === "blue" ? BLUE : "#2C3138");
+    ctx.fillStyle = fCol;
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(fWallX + 3, fMidY - 11);
+    ctx.quadraticCurveTo(fWallX + 3 + miniL * 0.5, fMidY - 10 - miniBulge, fWallX + 3 + miniL, fMidY - 11);
+    ctx.lineTo(fWallX + 3 + miniL, fMidY + 11);
+    ctx.quadraticCurveTo(fWallX + 3 + miniL * 0.5, fMidY + 10 + miniBulge, fWallX + 3, fMidY + 11);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Symmetric square frontal panel (centered at fMidY = 418, ±18 px -> y = 400..436) + blue UHMW facepad
+    const miniPanelX = fWallX + 3 + miniL;
+    ctx.fillStyle = "#9BA3AE";
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.4;
+    ctx.fillRect(miniPanelX, fMidY - 18, 5.5, 36);
+    ctx.strokeRect(miniPanelX, fMidY - 18, 5.5, 36);
+
+    ctx.fillStyle = BLUE;
+    ctx.fillRect(miniPanelX + 5.5, fMidY - 18, 2.5, 36);
+
+    // Tension chain (diagonal) & weight chain (supporting panel)
+    ctx.strokeStyle = "#5D646E";
+    ctx.lineWidth = 1.3;
+    ctx.beginPath();
+    ctx.moveTo(fWallX, dolY + 6);
+    ctx.lineTo(miniPanelX + 2, fMidY - 14);
+    ctx.moveTo(fWallX, dolY + 12);
+    ctx.lineTo(miniPanelX + 2, fMidY + 13);
+    ctx.stroke();
+
+    // 4. Head-On Bulk Carrier (Front Elevation) + ASD Harbor Tugboat Detaching Before Contact
+    const hullContactX = miniPanelX + 8.0 + state.approachGapPx;
+    const stbdSideX = hullContactX + 196;
+    renderFrontBulkCarrier(hullContactX, seaY);
+    renderPushingTugboat(stbdSideX + state.tugGapPx, seaY, fMidY, state);
+
+    // 5. Optical Loupe Reticle on Fender-to-Hull Contact Interface
+    const retX = fWallX + 24;
+    const retY = fMidY;
+    const retR = 37;
+
+    const tangents = getExternalTangents(retX, retY, retR, lensCx, lensCy, lensR);
+    const activeStroke = state.mode === "red" ? RED : (state.mode === "blue" ? BLUE : INK);
+
+    if (state.focusEmphasis > 0.01) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.moveTo(tangents[0].a.x, tangents[0].a.y);
+      ctx.lineTo(tangents[0].b.x, tangents[0].b.y);
+      ctx.lineTo(tangents[1].b.x, tangents[1].b.y);
+      ctx.lineTo(tangents[1].a.x, tangents[1].a.y);
+      ctx.closePath();
+      ctx.fillStyle = state.mode === "red"
+        ? `rgba(200, 50, 40, ${(0.045 * state.focusEmphasis).toFixed(3)})`
+        : `rgba(36, 107, 206, ${(0.045 * state.focusEmphasis).toFixed(3)})`;
+      ctx.fill();
+      ctx.restore();
+    }
+
+    ctx.save();
+    ctx.setLineDash([4, 4]);
+    ctx.lineWidth = 1.3;
+    ctx.strokeStyle = state.focusEmphasis > 0.05 ? activeStroke : "rgba(22, 24, 26, 0.30)";
+    ctx.globalAlpha = state.focusEmphasis > 0.05 ? (0.35 + 0.45 * state.focusEmphasis) : 1.0;
+    tangents.forEach(seg => {
+      ctx.beginPath();
+      ctx.moveTo(seg.a.x, seg.a.y);
+      ctx.lineTo(seg.b.x, seg.b.y);
+      ctx.stroke();
+    });
+    ctx.restore();
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(retX, retY, retR, 0, Math.PI * 2);
+    ctx.fillStyle = "rgba(255, 255, 255, 0.04)";
+    ctx.fill();
+    ctx.lineWidth = 1.6;
+    ctx.strokeStyle = state.mode === "neutral" ? "rgba(22, 24, 26, 0.50)" : activeStroke;
+    ctx.stroke();
+
+    if (state.focusEmphasis > 0.01) {
+      ctx.beginPath();
+      ctx.arc(retX, retY, retR + 11 * state.focusEmphasis, 0, Math.PI * 2);
+      ctx.lineWidth = 1.7;
+      ctx.strokeStyle = activeStroke;
+      ctx.globalAlpha = 0.65 * (1 - state.focusEmphasis * 0.45);
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    // 6. Right-Side Telemetry Indicators (x = 736)
+    ctx.textAlign = "left";
+    ctx.fillStyle = INK;
+    ctx.font = `700 40px ${SERIF}`;
+    ctx.fillText(`${state.approachSpeedMs.toFixed(2)} m/s`, 736, 294);
+
+    ctx.fillStyle = state.mode === "neutral" ? INK : accent;
+    ctx.font = `700 22px ${SERIF}`;
+    ctx.fillText(state.phase, 736, 330);
+
+    ctx.fillStyle = MUTED;
+    ctx.font = `400 21px ${SERIF}`;
+    ctx.fillText(`Absorbed: ${Math.round(state.energyKnm).toLocaleString("en-US")} kN·m`, 736, 364);
+  }
+
+  // =========================================================================
+  // 7. BAND 3: CIRCULAR CUTAWAY LENS — MCS 1600 CELL + SYMMETRIC SQUARE PANEL
+  // =========================================================================
+  function renderCircularDetailLens(state, lensCx, lensCy, lensR) {
+    const activeStroke = state.mode === "red" ? RED : (state.mode === "blue" ? BLUE : INK);
+
+    // Subtle drop shadow
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(lensCx, lensCy + 6, lensR, 0, Math.PI * 2);
+    ctx.fillStyle = "rgba(0, 0, 0, 0.04)";
+    ctx.fill();
+    ctx.restore();
+
+    // Main circular clip region
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(lensCx, lensCy, lensR, 0, Math.PI * 2);
+    ctx.fillStyle = "#FAFAF8";
+    ctx.fill();
+    ctx.clip();
+
+    // Subtle KINETIA blueprint watermark
+    ctx.save();
+    ctx.globalAlpha = 0.032;
+    drawKinetiaIsotype(lensCx, lensCy - 55, 118, KINETIA_DARK);
+    ctx.restore();
+
+    // Top phase caption inside lens
+    ctx.textAlign = "center";
+    ctx.fillStyle = state.mode === "neutral" ? INK : activeStroke;
+    ctx.font = `italic 600 22px ${SERIF}`;
+    ctx.fillText(state.phase, lensCx, 558);
+
+    // -----------------------------------------------------------------------
+    // A. LONGITUDINAL CUTAWAY OF MCS 1600 CELL FENDER & 3000×3000 SQUARE PANEL
+    //    Symmetric around horizontal centerline axisY = 858
+    // -----------------------------------------------------------------------
+    const axisY = 858;
+    const scalePxPerMm = 0.092; // 1,000 mm = 92 px -> 3,000 mm panel = 276 px (±138 px)
+    const wallX = 286;
+
+    // 1. Concrete Breasting Dolphin Pile Cap (Left, hatched)
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(195, axisY - 178, wallX - 195, 356);
+    ctx.fillStyle = HATCH_BG;
+    ctx.fill();
+    ctx.clip();
+    ctx.strokeStyle = "#C7C2B6";
+    ctx.lineWidth = 1.5;
+    for (let s = 120; s < 520; s += 16) {
+      ctx.beginPath();
+      ctx.moveTo(s, axisY - 190);
+      ctx.lineTo(s - 220, axisY + 190);
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.moveTo(wallX, axisY - 178);
+    ctx.lineTo(wallX, axisY + 178);
+    ctx.stroke();
+
+    // Embedded M48 316 S.S. anchor rods & Ø100 mm washers on Ø1,800 mm bolt circle
+    const boltRadiusPx = (1800 * 0.5) * scalePxPerMm; // 82.8 px
+    [-1, 1].forEach(sign => {
+      const by = axisY + sign * boltRadiusPx;
+      ctx.fillStyle = "#8E96A0";
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 1.4;
+      ctx.fillRect(wallX - 42, by - 3.2, 50, 6.4);
+      ctx.strokeRect(wallX - 42, by - 3.2, 50, 6.4);
+
+      ctx.fillStyle = "#D4D8DF";
+      ctx.fillRect(wallX + 4, by - 5.5, 6, 11);
+      ctx.strokeRect(wallX + 4, by - 5.5, 6, 11);
+    });
+
+    // 2. MCS 1600 Rubber Cell Fender (G2.0) Hollow-Cylinder Cross Section
+    const L0Px = H0_MM * scalePxPerMm; // 147.2 px
+    const compPx = state.deflectionMm * scalePxPerMm;
+    const LcurrPx = L0Px - compPx;
+
+    const flangeHalfH = (FLANGE_OD_MM * 0.5) * scalePxPerMm; // 92.0 px
+    const cylOuterHalfH = (1600 * 0.5) * scalePxPerMm;      // 73.6 px
+    const boreHalfH = (BORE_ID_MM * 0.5) * scalePxPerMm;    // 42.3 px
+
+    const buckleFactor = Math.pow(state.strain / STRAIN_RATED, 0.85);
+    const outerBulge = buckleFactor * 34.0;
+    const innerFold = buckleFactor * 15.0;
+
+    const x0 = wallX;
+    const x1 = wallX + LcurrPx;
+    const xMid = (x0 + x1) * 0.5;
+    const flareW = Math.min(18, LcurrPx * 0.16);
+
+    [-1, 1].forEach(sign => {
+      const yFlange = axisY + sign * flangeHalfH;
+      const yOuter = axisY + sign * cylOuterHalfH;
+      const yBore = axisY + sign * boreHalfH;
+      const yBulge = axisY + sign * (cylOuterHalfH + outerBulge);
+      const yInnerFold = axisY + sign * (boreHalfH - innerFold);
+
+      const rubGrad = ctx.createLinearGradient(0, Math.min(yFlange, yBulge), 0, Math.max(yFlange, yBulge));
+      if (sign === -1) {
+        rubGrad.addColorStop(0, "#4B525C");
+        rubGrad.addColorStop(0.45, "#262A30");
+        rubGrad.addColorStop(1, "#16191D");
+      } else {
+        rubGrad.addColorStop(0, "#16191D");
+        rubGrad.addColorStop(0.55, "#262A30");
+        rubGrad.addColorStop(1, "#4B525C");
+      }
+
+      ctx.save();
+      ctx.beginPath();
+      ctx.moveTo(x0, yFlange);
+      ctx.lineTo(x0 + 6, yFlange);
+      ctx.lineTo(x0 + flareW, yOuter);
+      ctx.bezierCurveTo(
+        x0 + LcurrPx * 0.32, yBulge,
+        x0 + LcurrPx * 0.68, yBulge,
+        x1 - flareW, yOuter
+      );
+      ctx.lineTo(x1 - 6, yFlange);
+      ctx.lineTo(x1, yFlange);
+      ctx.lineTo(x1, yBore);
+      ctx.bezierCurveTo(
+        x0 + LcurrPx * 0.68, yInnerFold,
+        x0 + LcurrPx * 0.32, yInnerFold,
+        x0, yBore
+      );
+      ctx.closePath();
+
+      ctx.fillStyle = rubGrad;
+      ctx.fill();
+      ctx.lineWidth = 2.0;
+      ctx.strokeStyle = INK;
+      ctx.stroke();
+
+      ctx.strokeStyle = "rgba(255, 255, 255, 0.14)";
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(x0 + flareW + 4, (yOuter + yBore) * 0.5 + sign * outerBulge * 0.25);
+      ctx.lineTo(x1 - flareW - 4, (yOuter + yBore) * 0.5 + sign * outerBulge * 0.25);
+      ctx.stroke();
+      ctx.restore();
+    });
+
+    if (LcurrPx > 78) {
+      ctx.fillStyle = MUTED;
+      ctx.font = `italic 15px ${SERIF}`;
+      ctx.textAlign = "center";
+      ctx.fillText("hollow", xMid, axisY - 5);
+      ctx.fillText("core", xMid, axisY + 12);
+    }
+
+    // 3. Symmetric Square Steel Frontal Panel (3,000 × 3,000 mm, centered on axisY)
+    const panelHalfH = (PANEL_SIDE_MM * 0.5) * scalePxPerMm; // 138.0 px (total 276.0 px)
+    const panelTopY = axisY - panelHalfH;
+    const panelBotY = axisY + panelHalfH;
+    const steelBoxW = 38;
+    const uhmwW = 6;
+    const panelBackX = x1;
+    const panelFrontSteelX = panelBackX + steelBoxW;
+    const panelFaceX = panelFrontSteelX + uhmwW;
+
+    const steelGrad = ctx.createLinearGradient(panelBackX, 0, panelFrontSteelX, 0);
+    steelGrad.addColorStop(0, "#B8C0CA");
+    steelGrad.addColorStop(0.5, "#DCE1E8");
+    steelGrad.addColorStop(1, "#9BA4B0");
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(panelBackX, panelTopY + 12);
+    ctx.lineTo(panelBackX + 10, panelTopY);
+    ctx.lineTo(panelFrontSteelX, panelTopY);
+    ctx.lineTo(panelFrontSteelX, panelBotY);
+    ctx.lineTo(panelBackX + 10, panelBotY);
+    ctx.lineTo(panelBackX, panelBotY - 12);
+    ctx.closePath();
+    ctx.fillStyle = steelGrad;
+    ctx.fill();
+    ctx.lineWidth = 2.0;
+    ctx.strokeStyle = INK;
+    ctx.stroke();
+
+    // Internal symmetric horizontal "T" web stiffeners
+    ctx.strokeStyle = "#4A525D";
+    ctx.lineWidth = 1.6;
+    [-92, -46, 0, 46, 92].forEach(dy => {
+      ctx.beginPath();
+      ctx.moveTo(panelBackX + 2, axisY + dy);
+      ctx.lineTo(panelFrontSteelX - 2, axisY + dy);
+      ctx.stroke();
+    });
+    ctx.restore();
+
+    // 40 mm Blue UHMW-PE Low-Friction Facepad
+    ctx.fillStyle = BLUE;
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(panelFrontSteelX, panelTopY + 3);
+    ctx.lineTo(panelFaceX, panelTopY + 7);
+    ctx.lineTo(panelFaceX, panelBotY - 7);
+    ctx.lineTo(panelFrontSteelX, panelBotY - 3);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // 4. Tension Chain & Weight Chain
+    ctx.save();
+    ctx.strokeStyle = "#495057";
+    ctx.lineWidth = 2.4;
+    ctx.setLineDash([7, 3]);
+    ctx.beginPath();
+    ctx.moveTo(wallX, axisY - 154);
+    ctx.lineTo(panelBackX + 4, panelTopY + 14);
+    ctx.moveTo(wallX, axisY - 122);
+    ctx.lineTo(panelBackX + 4, axisY + 96);
+    ctx.stroke();
+    ctx.restore();
+
+    [panelTopY + 14, axisY + 96].forEach(py => {
+      ctx.fillStyle = "#7D8590";
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 1.3;
+      ctx.beginPath();
+      ctx.arc(panelBackX + 2, py, 4.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    });
+
+    // 5. Symmetry Axis Centerline (CL)
+    ctx.save();
+    ctx.setLineDash([8, 4, 2, 4]);
+    ctx.strokeStyle = KINETIA_DARK;
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(212, axisY);
+    ctx.lineTo(panelFaceX + 48, axisY);
+    ctx.stroke();
+    ctx.restore();
+
+    ctx.fillStyle = KINETIA_DARK;
+    ctx.font = `700 14px ${SERIF}`;
+    ctx.textAlign = "left";
+    ctx.fillText("CL (sym.)", 216, axisY - 6);
+
+    // 6. Berthing Bulk Carrier Port Side Shell Plating & Distributed Pressure Arrows
+    const hullGapPx = state.approachGapPx * 0.45;
+    const shipPlateX = panelFaceX + hullGapPx;
+
+    const shipGrad = ctx.createLinearGradient(shipPlateX, 0, shipPlateX + 34, 0);
+    shipGrad.addColorStop(0, "#3A404A");
+    shipGrad.addColorStop(0.4, "#23272E");
+    shipGrad.addColorStop(1, "#16181D");
+
+    ctx.fillStyle = shipGrad;
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 2.2;
+    ctx.fillRect(shipPlateX, axisY - 166, 26, 332);
+    ctx.strokeRect(shipPlateX, axisY - 166, 26, 332);
+
+    // Internal bulk carrier hull transverse web frames
+    ctx.strokeStyle = "#525A66";
+    ctx.lineWidth = 1.8;
+    [-125, -62, 0, 62, 125].forEach(fy => {
+      ctx.beginPath();
+      ctx.moveTo(shipPlateX + 26, axisY + fy);
+      ctx.lineTo(shipPlateX + 46, axisY + fy);
+      ctx.stroke();
+    });
+
+    // Uniform distributed contact pressure arrows across the symmetric square panel
+    if (state.reactionKn > 20) {
+      const pArrowLen = 18 + (state.reactionKn / R_NOM_KN) * 28;
+      const pCol = state.mode === "red" ? RED : BLUE;
+      [-104, -52, 0, 52, 104].forEach(py => {
+        drawArrow(
+          shipPlateX + 26 + pArrowLen,
+          axisY + py,
+          shipPlateX + 27,
+          axisY + py,
+          pCol,
+          2.2,
+          7.5
+        );
+      });
+    }
+
+    // Compression stroke dimension line below panel
+    const dimY = panelBotY + 24;
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(wallX, dimY - 6);
+    ctx.lineTo(wallX, dimY + 6);
+    ctx.moveTo(panelBackX, dimY - 6);
+    ctx.lineTo(panelBackX, dimY + 6);
+    ctx.moveTo(wallX, dimY);
+    ctx.lineTo(panelBackX, dimY);
+    ctx.stroke();
+
+    ctx.textAlign = "center";
+    ctx.fillStyle = INK;
+    ctx.font = `600 15px ${SERIF}`;
+    ctx.fillText(`δ = ${Math.round(state.deflectionMm)} mm (${state.deflectionPct.toFixed(1)}%)`, (wallX + panelBackX) * 0.5, dimY + 20);
+
+    // -----------------------------------------------------------------------
+    // B. SYMMETRIC SQUARE PANEL FRONT-ELEVATION CAD INSET (3,000 × 3,000 mm)
+    // -----------------------------------------------------------------------
+    const sqCx = 708;
+    const sqCy = 702;
+    const sqSide = 114;
+    const sqHalf = sqSide * 0.5;
+
+    ctx.save();
+    ctx.fillStyle = "rgba(36, 107, 206, 0.14)";
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 2.0;
+    ctx.beginPath();
+    ctx.roundRect(sqCx - sqHalf, sqCy - sqHalf, sqSide, sqSide, 4);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.strokeStyle = "#495464";
+    ctx.lineWidth = 1.15;
+    for (let i = 1; i < 6; i++) {
+      const off = -sqHalf + (i * sqSide) / 6;
+      ctx.beginPath();
+      ctx.moveTo(sqCx + off, sqCy - sqHalf);
+      ctx.lineTo(sqCx + off, sqCy + sqHalf);
+      ctx.moveTo(sqCx - sqHalf, sqCy + off);
+      ctx.lineTo(sqCx + sqHalf, sqCy + off);
+      ctx.stroke();
+    }
+
+    const insetFlangeR = (2000 / 3000) * sqHalf;
+    const insetBoreR = (920 / 3000) * sqHalf;
+
+    ctx.beginPath();
+    ctx.arc(sqCx, sqCy, insetFlangeR, 0, Math.PI * 2);
+    ctx.arc(sqCx, sqCy, insetBoreR, 0, Math.PI * 2, true);
+    ctx.fillStyle = state.mode === "red"
+      ? "rgba(200, 50, 40, 0.28)"
+      : "rgba(31, 58, 52, 0.24)";
+    ctx.fill("evenodd");
+
+    ctx.beginPath();
+    ctx.arc(sqCx, sqCy, insetFlangeR, 0, Math.PI * 2);
+    ctx.strokeStyle = state.mode === "red" ? RED : KINETIA_DARK;
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.arc(sqCx, sqCy, insetBoreR, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.save();
+    ctx.setLineDash([4, 3]);
+    ctx.strokeStyle = KINETIA_DARK;
+    ctx.lineWidth = 1.1;
+    ctx.beginPath();
+    ctx.moveTo(sqCx - sqHalf - 7, sqCy);
+    ctx.lineTo(sqCx + sqHalf + 7, sqCy);
+    ctx.moveTo(sqCx, sqCy - sqHalf - 7);
+    ctx.lineTo(sqCx, sqCy + sqHalf + 7);
+    ctx.stroke();
+    ctx.restore();
+
+    ctx.textAlign = "center";
+    ctx.fillStyle = INK;
+    ctx.font = `700 15px ${SERIF}`;
+    ctx.fillText("3,000 × 3,000 mm", sqCx, sqCy - sqHalf - 11);
+    ctx.fillStyle = MUTED;
+    ctx.font = `italic 14px ${SERIF}`;
+    ctx.fillText("symmetric square panel", sqCx, sqCy + sqHalf + 18);
+    ctx.restore();
+
+    // -----------------------------------------------------------------------
+    // C. LIVE REACTION & HULL PRESSURE CALLOUT (BOTTOM-RIGHT INSIDE LENS)
+    // -----------------------------------------------------------------------
+    const calloutX = 708;
+    const calloutY = 928;
+    const pCol = state.mode === "red" ? RED : (state.mode === "blue" ? BLUE : INK);
+
+    ctx.textAlign = "center";
+    ctx.fillStyle = pCol;
+    ctx.font = `700 18px ${SERIF}`;
+    ctx.fillText(`R = ${Math.round(state.reactionKn).toLocaleString("en-US")} kN`, calloutX, calloutY);
+
+    ctx.fillStyle = INK;
+    ctx.font = `600 16px ${SERIF}`;
+    ctx.fillText(`p = ${Math.round(state.pressureKpa)} kPa`, calloutX, calloutY + 24);
+
+    ctx.fillStyle = KINETIA_DARK;
+    ctx.font = `italic 14px ${SERIF}`;
+    ctx.fillText("(limit < 200 kPa)", calloutX, calloutY + 44);
+
+    ctx.restore(); // End circular lens clip
+
+    // Outer precision rim of the circular detail lens
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(lensCx, lensCy, lensR, 0, Math.PI * 2);
+    ctx.lineWidth = 2.3;
+    ctx.strokeStyle = INK;
+    ctx.stroke();
+
+    if (state.focusEmphasis > 0.01) {
+      ctx.beginPath();
+      ctx.arc(lensCx, lensCy, lensR + 4.5, 0, Math.PI * 2);
+      ctx.lineWidth = 2.1;
+      ctx.strokeStyle = activeStroke;
+      ctx.globalAlpha = 0.55 * state.focusEmphasis;
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  // =========================================================================
+  // 8. BAND 4: LIVE TWO-LINE EQUATIONS
+  // =========================================================================
+  function renderLiveEquations(state) {
+    const defMmStr = `${Math.round(state.deflectionMm)} mm (${state.deflectionPct.toFixed(1)}%)`;
+    const reactStr = `${Math.round(state.reactionKn).toLocaleString("en-US")} kN`;
+    const pressStr = `${Math.round(state.pressureKpa)} kPa`;
+    const energyStr = `${Math.round(state.energyKnm).toLocaleString("en-US")} kN·m`;
+
+    const activeColor = state.mode === "red" ? RED : BLUE;
+
+    // Line 1: Deflection & Non-Linear Buckling Reaction
+    ctx.font = `400 34px ${SERIF}`;
+    const l1Prefix = `Deflection: ${defMmStr}  →  R = `;
+    const w1Pre = ctx.measureText(l1Prefix).width;
+    ctx.font = `700 34px ${SERIF}`;
+    const w1Val = ctx.measureText(reactStr).width;
+    const x1Start = 540 - (w1Pre + w1Val) / 2;
+
+    ctx.textAlign = "left";
+    ctx.fillStyle = INK;
+    ctx.font = `400 34px ${SERIF}`;
+    ctx.fillText(l1Prefix, x1Start, 1232);
+    ctx.fillStyle = RED;
+    ctx.font = `700 34px ${SERIF}`;
+    ctx.fillText(reactStr, x1Start + w1Pre, 1232);
+
+    // Line 2: Uniform Hull Pressure on 9.0 m² Square Panel & Absorbed Energy
+    ctx.font = `400 34px ${SERIF}`;
+    const l2A = `Hull pressure (9.0 m²): `;
+    const l2B = `  |  Energy: `;
+    const w2A = ctx.measureText(l2A).width;
+    const w2B = ctx.measureText(l2B).width;
+
+    ctx.font = `700 34px ${SERIF}`;
+    const w2Val1 = ctx.measureText(pressStr).width;
+    const w2Val2 = ctx.measureText(energyStr).width;
+    const x2Start = 540 - (w2A + w2Val1 + w2B + w2Val2) / 2;
+
+    ctx.fillStyle = INK;
+    ctx.font = `400 34px ${SERIF}`;
+    ctx.fillText(l2A, x2Start, 1286);
+
+    ctx.fillStyle = activeColor;
+    ctx.font = `700 34px ${SERIF}`;
+    ctx.fillText(pressStr, x2Start + w2A, 1286);
+
+    ctx.fillStyle = INK;
+    ctx.font = `400 34px ${SERIF}`;
+    ctx.fillText(l2B, x2Start + w2A + w2Val1, 1286);
+
+    ctx.fillStyle = BLUE;
+    ctx.font = `700 34px ${SERIF}`;
+    ctx.fillText(energyStr, x2Start + w2A + w2Val1 + w2B, 1286);
+  }
+
+  // =========================================================================
+  // 9. BAND 5 & 6: SYNCHRONIZED CHART + ONE-LINE SUMMARY + FOOTER STAMPS
+  // =========================================================================
+  function renderBottomChart(state) {
+    const gx = 178;
+    const gy = 1380;
+    const gw = 710;
+    const gh = 335;
+
+    ctx.textAlign = "left";
+    ctx.fillStyle = INK;
+    ctx.font = `400 24px ${SERIF}`;
+    ctx.fillText("reaction R / kN   |   absorbed energy E / kN·m", gx - 24, gy - 22);
+
+    // Horizontal grid lines & Left Y-Axis (Reaction R / kN)
+    ctx.strokeStyle = FAINT;
+    ctx.lineWidth = 1.4;
+    [0, 500, 1000, 1500].forEach(val => {
+      const yy = gy + gh * (1 - val / 1600);
+      if (val > 0) {
+        ctx.beginPath();
+        ctx.moveTo(gx, yy);
+        ctx.lineTo(gx + gw, yy);
+        ctx.stroke();
+      }
+      ctx.fillStyle = MUTED;
+      ctx.font = `400 21px ${SERIF}`;
+      ctx.textAlign = "right";
+      ctx.fillText(`${val}`, gx - 14, yy + 7);
+    });
+
+    // Right Y-Axis (Absorbed Energy E / kN·m)
+    [0, 510, 1020].forEach(enVal => {
+      const yy = gy + gh * (1 - enVal / 1100);
+      ctx.fillStyle = BLUE;
+      ctx.font = `400 21px ${SERIF}`;
+      ctx.textAlign = "left";
+      ctx.fillText(`${enVal}`, gx + gw + 14, yy + 7);
+    });
+
+    // Main Axes
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.moveTo(gx, gy);
+    ctx.lineTo(gx, gy + gh);
+    ctx.lineTo(gx + gw, gy + gh);
+    ctx.stroke();
+
+    // 3 Key State Dashed Vertical Markers (aligned with keys 1, 2, 3)
+    [
+      { tMark: 1.0, label: "Pos 1 (0%)" },
+      { tMark: 5.2, label: "Pos 2 (27% buckle)" },
+      { tMark: 9.4, label: "Pos 3 (52.5% rated)" }
+    ].forEach(m => {
+      const mx = gx + (m.tMark / DURATION) * gw;
+      ctx.save();
+      ctx.setLineDash([5, 5]);
+      ctx.strokeStyle = "#9BA0A6";
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(mx, gy + 10);
+      ctx.lineTo(mx, gy + gh);
+      ctx.stroke();
+      ctx.restore();
+
+      ctx.textAlign = "center";
+      ctx.fillStyle = MUTED;
+      ctx.font = `400 20px ${SERIF}`;
+      ctx.fillText(m.label, mx, gy + gh + 32);
+    });
+
+    ctx.textAlign = "right";
+    ctx.fillStyle = INK;
+    ctx.font = `400 22px ${SERIF}`;
+    ctx.fillText("cycle (14 s)", gx + gw, gy + gh + 62);
+
+    // Blue Curve: Absorbed Kinetic Energy E (kN·m)
+    ctx.beginPath();
+    for (let i = 0; i <= 220; i++) {
+      const ts = (i / 220) * DURATION;
+      const st = getStateAtTime(ts);
+      const px = gx + (ts / DURATION) * gw;
+      const py = gy + gh * (1 - st.energyKnm / 1100);
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.strokeStyle = BLUE;
+    ctx.lineWidth = 3.2;
+    ctx.stroke();
+
+    // Red Curve: Non-Linear Buckling Reaction Force R (kN)
+    ctx.beginPath();
+    for (let i = 0; i <= 220; i++) {
+      const ts = (i / 220) * DURATION;
+      const st = getStateAtTime(ts);
+      const px = gx + (ts / DURATION) * gw;
+      const py = gy + gh * (1 - st.reactionKn / 1600);
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.strokeStyle = RED;
+    ctx.lineWidth = 3.2;
+    ctx.stroke();
+
+    // Direct Curve Labels
+    ctx.textAlign = "left";
+    ctx.fillStyle = RED;
+    ctx.font = `italic 24px ${SERIF}`;
+    ctx.fillText("reaction R (buckling plateau)", gx + gw * 0.25, gy + 24);
+
+    ctx.fillStyle = BLUE;
+    ctx.fillText("absorbed energy E", gx + gw * 0.42, gy + gh - 34);
+
+    // Live Vertical Time Cursor & Dots
+    const curX = gx + (state.t / DURATION) * gw;
+    const curYBlue = gy + gh * (1 - state.energyKnm / 1100);
+    const curYRed = gy + gh * (1 - state.reactionKn / 1600);
+
+    ctx.save();
+    ctx.setLineDash([4, 4]);
+    ctx.strokeStyle = "#7D8288";
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.moveTo(curX, gy);
+    ctx.lineTo(curX, gy + gh);
+    ctx.stroke();
+    ctx.restore();
+
+    ctx.beginPath();
+    ctx.arc(curX, curYBlue, 7.2, 0, Math.PI * 2);
+    ctx.fillStyle = BLUE;
+    ctx.fill();
+
+    ctx.beginPath();
+    ctx.arc(curX, curYRed, 7.2, 0, Math.PI * 2);
+    ctx.fillStyle = RED;
+    ctx.fill();
+
+    // One-line takeaway summary
+    ctx.textAlign = "center";
+    ctx.fillStyle = MUTED;
+    ctx.font = `400 22px ${SERIF}`;
+    ctx.fillText("red = cell buckling plateau (~1,453 kN); blue = absorbed berthing energy (1,020 kN·m at 161 kPa).", 540, 1854);
+
+    // Bottom-left episode nomenclature & bottom-right KINE lab | by KINETIA stamp
+    renderFooterEpisodeCode(96, 1898, "LAB-002-01");
+    renderFooterBrandStamp(984, 1898);
+  }
+
+  // =========================================================================
+  // 10. MAIN ANIMATION LOOP & HEADLESS KEYBOARD PRODUCTION CONTROLS
+  // =========================================================================
+  function loop(ts) {
+    if (!lastTs) lastTs = ts;
+    const dt = (ts - lastTs) / 1000;
+    lastTs = ts;
+
+    if (!paused && manualHold === null) {
+      simTime = (simTime + dt) % DURATION;
+    } else if (manualHold !== null) {
+      simTime = manualHold;
+    }
+
+    const state = getStateAtTime(simTime);
+    updateSoundEffects(state);
+
+    ctx.fillStyle = BG;
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    const lensCx = 540;
+    const lensCy = 842;
+    const lensR = 338;
+
+    renderHeader();
+    renderMacroAndLoupeCallout(state, lensCx, lensCy, lensR);
+    renderCircularDetailLens(state, lensCx, lensCy, lensR);
+    renderLiveEquations(state);
+    renderBottomChart(state);
+
+    requestAnimationFrame(loop);
+  }
+
+  try { initAudioEngine(); } catch (_) {}
+  window.addEventListener("pointerdown", () => {
+    initAudioEngine();
+  }, { once: false });
+
+  let isRecording = false;
+  function start14sRecording() {
+    if (isRecording) return;
+    initAudioEngine();
+
+    manualHold = null;
+    paused = false;
+    simTime = 0;
+    soundEngine.prevSimTime = 0;
+    soundEngine.lastDetentId = "";
+
+    const videoStream = canvas.captureStream(60);
+    const combinedStream = new MediaStream([
+      ...videoStream.getVideoTracks(),
+      ...soundEngine.mediaDest.stream.getAudioTracks()
+    ]);
+
+    const mimeTypes = [
+      "video/webm;codecs=vp9,opus",
+      "video/webm;codecs=vp8,opus",
+      "video/webm"
+    ];
+    const mimeType = mimeTypes.find(m => MediaRecorder.isTypeSupported(m)) || "";
+    const recorder = mimeType
+      ? new MediaRecorder(combinedStream, { mimeType, videoBitsPerSecond: 14000000 })
+      : new MediaRecorder(combinedStream);
+
+    const chunks = [];
+    recorder.ondataavailable = (e) => {
+      if (e.data && e.data.size > 0) chunks.push(e.data);
+    };
+    recorder.onstop = () => {
+      const blob = new Blob(chunks, { type: recorder.mimeType || "video/webm" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.style.display = "none";
+      a.href = url;
+      a.download = "LAB-002-01_9x16_en.webm";
+      document.body.appendChild(a);
+      a.click();
+      setTimeout(() => {
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+      }, 250);
+      isRecording = false;
+    };
+
+    isRecording = true;
+    recorder.start();
+    setTimeout(() => {
+      if (recorder.state !== "inactive") recorder.stop();
+    }, DURATION * 1000 + 80);
+  }
+
+  // Headless keyboard shortcuts: [R] Record 14s Video+Audio | [M] Mute | [Space] Pause | [1/2/3/0] States
+  window.addEventListener("keydown", (e) => {
+    const key = e.key.toLowerCase();
+    if (key === "r") {
+      start14sRecording();
+    } else if (key === "m") {
+      if (!soundEngine.ctx) {
+        initAudioEngine();
+      } else if (soundEngine.enabled) {
+        soundEngine.enabled = false;
+        const now = soundEngine.ctx.currentTime;
+        soundEngine.waterGain.gain.setTargetAtTime(0, now, 0.04);
+        soundEngine.tugGain.gain.setTargetAtTime(0, now, 0.04);
+        soundEngine.rubberGain.gain.setTargetAtTime(0, now, 0.04);
+      } else {
+        initAudioEngine();
+      }
+    } else if (e.code === "Space") {
+      e.preventDefault();
+      initAudioEngine();
+      manualHold = null;
+      paused = !paused;
+    } else if (key === "1") {
+      initAudioEngine();
+      manualHold = 1.0; // Pos 1: initial hull contact (0 mm, 0%)
+      playStructuralDetent(580, 125, 0.14);
+    } else if (key === "2") {
+      initAudioEngine();
+      manualHold = 5.2; // Pos 2: radial wall-buckling onset (432 mm, 27%)
+      playStructuralDetent(720, 155, 0.14);
+    } else if (key === "3") {
+      initAudioEngine();
+      manualHold = 9.4; // Pos 3: 52.5% rated deflection (840 mm, 1,453 kN, 1,020 kN·m)
+      playStructuralDetent(640, 140, 0.17);
+    } else if (key === "0") {
+      initAudioEngine();
+      manualHold = null;
+      paused = false;
+    }
+  });
+
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>
