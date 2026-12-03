@@ -52,7 +52,7 @@ Elige el molde segun la **necesidad visual de observacion del fenomeno** (o resp
 
 ### Fase 3 y 4: Ecuaciones vivas, telemetria y cierre
 - Ecuacion dinamica fotograma a fotograma en `34px STIX Two Text` resaltando los resultados en azul y rojo.
-- Sintesis de una sola linea en `y = 1854` (`#555A60`) y sello compacto `renderFooterBrandStamp(984, 1898)`.
+- Sintesis de una sola linea en `y = 1854` (`#555A60`), sello de nomenclatura del episodio `LAB-XXX-YY` en el pie izquierdo (`renderFooterEpisodeCode(96, 1898)`, `700 13.5px Space Grotesk`, `#4D7C71`) y sello compacto `renderFooterBrandStamp(984, 1898)`.
 
 ### Fase 5: Texto de descripcion (`script_<idioma>.md`)
 Redacta el archivo Markdown separado en dos secciones:
@@ -61,6 +61,7 @@ Redacta el archivo Markdown separado en dos secciones:
 
 ### Fase 6: Codigo de animacion en HTML5 Canvas (Zero-UI)
 - Archivo HTML unico y autocontenido (`1080x1920 px`) sin ningun texto de interfaz ni botones visibles sobre el lienzo.
+- **Contenedor CSS responsivo sin deformacion en moviles:** Usa `width: auto; height: auto; max-width: 100vw; max-height: min(100dvh, 1920px); aspect-ratio: 9 / 16;` en `canvas` para evitar estiramiento vertical en pantallas moviles alargadas (`9:19.5`, `9:20`) manteniendo intacta la captura nativa a `1080×1920 px`.
 - Controlador de teclado exacto del Golden Master:
   - `R`: Reinicia a `t = 0.0 s`, graba `14.0 s` a `60 fps` con audio procedural y descarga automaticamente `LAB-XXX-YY_<formato>_<idioma>.webm`.
   - `1`, `2`, `3`: Congelan los 3 estados clave del ciclo.
