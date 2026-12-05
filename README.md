@@ -9,7 +9,13 @@
 
 | ID | System / Sistema | Focus / Enfoque | Live Preview (9:16) | Formats / Formatos |
 | :--- | :--- | :--- | :--- | :--- |
-| **LAB-001-01** | McLaren P1 Active Rear Wing | Watt II 6-Bar Linkage Kinematics | [EN](https://jfpr07.github.io/kine-lab-videos/LAB-001_mclaren-p1-active-wing/01_watt2-kinematics/LAB-001-01_9x16_en.html) · [ES](https://jfpr07.github.io/kine-lab-videos/LAB-001_mclaren-p1-active-wing/01_watt2-kinematics/LAB-001-01_9x16_es.html) | `9:16` · `16:9` |
+| **LAB-001-01** | McLaren P1 Active Rear Wing | Watt II 6-Bar Linkage Kinematics | [EN](https://jfpr07.github.io/kine-lab-videos/LAB-001_mclaren-p1-active-wing/01_watt2-kinematics/LAB-001-01_9x16_en.html) | `9:16` |
+| **LAB-001-02** | McLaren P1 Active Rear Wing | Electro-Hydraulic Actuation & Lock Circuit | [EN](https://jfpr07.github.io/kine-lab-videos/LAB-001_mclaren-p1-active-wing/02_electrohydraulic-circuit/LAB-001-02_9x16_en.html) | `9:16` |
+| **LAB-002-01** | Marine Cell Fender | Berthing Energy Absorption | [EN](https://jfpr07.github.io/kine-lab-videos/LAB-002_cylindrical-marine-fender/01_berthing-energy-absorption/LAB-002-01_9x16_en.html) | `9:16` |
+| **LAB-002-02** | Marine Cell Fender | Angular Berthing & Restraint Chains | [EN](https://jfpr07.github.io/kine-lab-videos/LAB-002_cylindrical-marine-fender/02_angular-berthing-restraint-chains/LAB-002-02_9x16_en.html) | `9:16` |
+| **LAB-003-01** | Hydraulic Gangway Tower | Hydraulic Luffing & Telescopic Kinematics | [EN](https://jfpr07.github.io/kine-lab-videos/LAB-003_hydraulic-gangway-tower/01_hydraulic-luffing-kinematics/LAB-003-01_9x16_en.html) | `9:16` |
+| **LAB-003-02** | Hydraulic Gangway Tower | 105° Hydraulic Slewing Drive & Self-Locking Worm | [EN](https://jfpr07.github.io/kine-lab-videos/LAB-003_hydraulic-gangway-tower/02_hydraulic-slewing-drive/LAB-003-02_9x16_en.html) | `9:16` |
+| **LAB-004-01** | Pumped Hydro Storage | Reversible Francis Unit & Round-Trip Balance | [EN](https://jfpr07.github.io/kine-lab-videos/LAB-004_gravity-energy-storage/01_pumped-hydro-storage/LAB-004-01_9x16_en.html) | `9:16` |
 
 ---
 
