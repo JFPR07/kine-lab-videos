@@ -1,1 +1,2609 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>LAB-003-02_9x16_en — KINE lab | by KINETIA</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=STIX+Two+Text:ital,wght@0,400;0,600;0,700;1,400&family=Space+Grotesk:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    width: 100%;
+    height: 100%;
+    background: #111315;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+  }
+  canvas {
+    width: auto;
+    height: auto;
+    max-width: 100vw;
+    max-height: min(100dvh, 1920px);
+    aspect-ratio: 9 / 16;
+    display: block;
+    background: #FFFFFF;
+    box-shadow: 0 24px 64px rgba(0, 0, 0, 0.7);
+  }
+</style>
+</head>
+<body>
+<canvas id="scene" width="1080" height="1920"></canvas>
 
+<script>
+(() => {
+  const canvas = document.getElementById("scene");
+  const ctx = canvas.getContext("2d");
+
+  // ==================== [ZONE 1: LOCKED CORE — NO TOCAR EN ITERACIONES] ====================
+  const SERIF = "'STIX Two Text', 'Latin Modern Roman', 'CMU Serif', 'Times New Roman', Georgia, serif";
+  const BRAND_FONT = "'Space Grotesk', system-ui, -apple-system, sans-serif";
+
+  const BG = "#FFFFFF";
+  const INK = "#16181A";
+  const MUTED = "#555A60";
+  const FAINT = "#D8DADF";
+  const BLUE = "#246BCE";
+  const RED = "#C83228";
+  const HATCH_BG = "#F1EFE9";
+
+  const KINETIA_DARK = "#1F3A34";
+  const KINETIA_MID = "#4D7C71";
+  const KINETIA_LIGHT = "#6BA395";
+
+  const DURATION = 14.0;
+  let simTime = 0;
+  let paused = false;
+  let manualHold = null;
+  let lastTs = null;
+
+  // Procedural Web Audio API Engine (Mobile-Speaker Calibrated, Zero Voice)
+  const soundEngine = {
+    ctx: null,
+    masterGain: null,
+    mediaDest: null,
+    enabled: false,
+    pumpGain: null,
+    pumpOsc: null,
+    pumpHarmonicOsc: null,
+    pumpFilter: null,
+    prevSimTime: 0,
+    lastDetentId: ""
+  };
+
+  function initAudioEngine() {
+    if (!soundEngine.ctx) {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      const ac = new AudioCtx();
+      soundEngine.ctx = ac;
+
+      const master = ac.createGain();
+      master.gain.value = 0.78;
+      master.connect(ac.destination);
+
+      const mediaDest = ac.createMediaStreamDestination();
+      master.connect(mediaDest);
+
+      soundEngine.masterGain = master;
+      soundEngine.mediaDest = mediaDest;
+
+      // Radial-piston hydraulic hum proportional to |Q(t)|
+      const pumpOsc = ac.createOscillator();
+      pumpOsc.type = "triangle";
+      pumpOsc.frequency.value = 145;
+
+      const pumpHarmonicOsc = ac.createOscillator();
+      pumpHarmonicOsc.type = "sine";
+      pumpHarmonicOsc.frequency.value = 290;
+
+      const pumpFilter = ac.createBiquadFilter();
+      pumpFilter.type = "bandpass";
+      pumpFilter.frequency.value = 340;
+      pumpFilter.Q.value = 1.8;
+
+      const pumpGain = ac.createGain();
+      pumpGain.gain.value = 0.0;
+
+      pumpOsc.connect(pumpFilter);
+      pumpHarmonicOsc.connect(pumpFilter);
+      pumpFilter.connect(pumpGain);
+      pumpGain.connect(master);
+
+      pumpOsc.start();
+      pumpHarmonicOsc.start();
+
+      soundEngine.pumpOsc = pumpOsc;
+      soundEngine.pumpHarmonicOsc = pumpHarmonicOsc;
+      soundEngine.pumpFilter = pumpFilter;
+      soundEngine.pumpGain = pumpGain;
+    }
+
+    if (soundEngine.ctx.state === "suspended") {
+      soundEngine.ctx.resume();
+    }
+    soundEngine.enabled = true;
+  }
+
+  function playMechanicalDetent(freq = 940, bodyFreq = 215, gainLevel = 0.16) {
+    if (!soundEngine.enabled || !soundEngine.ctx) return;
+    const ac = soundEngine.ctx;
+    const now = ac.currentTime;
+
+    const osc = ac.createOscillator();
+    const g = ac.createGain();
+    osc.type = "sine";
+    osc.frequency.setValueAtTime(freq, now);
+    osc.frequency.exponentialRampToValueAtTime(freq * 0.26, now + 0.026);
+
+    g.gain.setValueAtTime(gainLevel, now);
+    g.gain.exponentialRampToValueAtTime(0.0008, now + 0.030);
+
+    osc.connect(g);
+    g.connect(soundEngine.masterGain);
+    osc.start(now);
+    osc.stop(now + 0.034);
+
+    const bodyOsc = ac.createOscillator();
+    const bodyG = ac.createGain();
+    bodyOsc.type = "triangle";
+    bodyOsc.frequency.setValueAtTime(bodyFreq, now);
+    bodyOsc.frequency.exponentialRampToValueAtTime(92, now + 0.046);
+
+    bodyG.gain.setValueAtTime(gainLevel * 0.85, now);
+    bodyG.gain.exponentialRampToValueAtTime(0.0008, now + 0.050);
+
+    bodyOsc.connect(bodyG);
+    bodyG.connect(soundEngine.masterGain);
+    bodyOsc.start(now);
+    bodyOsc.stop(now + 0.054);
+  }
+
+  function playOpticalFocusPing(isAlert = false) {
+    if (!soundEngine.enabled || !soundEngine.ctx) return;
+    const ac = soundEngine.ctx;
+    const now = ac.currentTime;
+
+    const baseFreq = isAlert ? 890 : 740;
+    const osc = ac.createOscillator();
+    const g = ac.createGain();
+    osc.type = "sine";
+    osc.frequency.setValueAtTime(baseFreq, now);
+    osc.frequency.exponentialRampToValueAtTime(baseFreq * 1.22, now + 0.14);
+
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(0.050, now + 0.016);
+    g.gain.exponentialRampToValueAtTime(0.0005, now + 0.21);
+
+    osc.connect(g);
+    g.connect(soundEngine.masterGain);
+    osc.start(now);
+    osc.stop(now + 0.23);
+  }
+
+  function updateSoundEffects(state) {
+    if (!soundEngine.enabled || !soundEngine.ctx) return;
+    if (soundEngine.ctx.state === "suspended") return;
+
+    const ac = soundEngine.ctx;
+    const now = ac.currentTime;
+
+    const absQ = Math.abs(state.flowLpm);
+    const isPlaying = !paused && manualHold === null;
+    const isActiveFlow = isPlaying && absQ > 0.15;
+
+    // Complete silence (0.0 gain) during self-locked phases
+    const qNorm = Math.min(1, absQ / CFG.maxFlowLpm);
+    const targetGain = isActiveFlow ? (0.022 + qNorm * 0.068) : 0.0;
+    const baseHz = state.flowLpm >= 0
+      ? (140 + qNorm * 58)
+      : (126 + qNorm * 46);
+
+    soundEngine.pumpGain.gain.setTargetAtTime(targetGain, now, 0.032);
+    soundEngine.pumpOsc.frequency.setTargetAtTime(baseHz, now, 0.038);
+    soundEngine.pumpHarmonicOsc.frequency.setTargetAtTime(baseHz * 2.0, now, 0.038);
+    soundEngine.pumpFilter.frequency.setTargetAtTime(280 + qNorm * 220, now, 0.04);
+
+    const t = state.t;
+    const prevT = soundEngine.prevSimTime;
+    if (isPlaying) {
+      if (prevT > t) {
+        soundEngine.lastDetentId = "";
+      }
+      const events = [
+        { id: "focus1", mark: 1.75, fn: () => playOpticalFocusPing(false) },
+        { id: "valve1", mark: 1.82, fn: () => playMechanicalDetent(960, 220, 0.15) },
+        { id: "drift1", mark: 4.82, fn: () => playMechanicalDetent(880, 200, 0.14) },
+        { id: "lock75", mark: 5.82, fn: () => playMechanicalDetent(790, 185, 0.16) },
+        { id: "focus2", mark: 7.15, fn: () => playOpticalFocusPing(true) },
+        { id: "sweep2", mark: 7.22, fn: () => playMechanicalDetent(1020, 235, 0.15) },
+        { id: "lim105", mark: 8.80, fn: () => playMechanicalDetent(1180, 260, 0.21) },
+        { id: "stow1",  mark: 10.42, fn: () => playMechanicalDetent(910, 210, 0.15) },
+        { id: "stow0",  mark: 13.40, fn: () => playMechanicalDetent(760, 180, 0.17) }
+      ];
+      for (const ev of events) {
+        if (prevT < ev.mark && t >= ev.mark && soundEngine.lastDetentId !== ev.id) {
+          soundEngine.lastDetentId = ev.id;
+          ev.fn();
+        }
+      }
+    }
+    soundEngine.prevSimTime = t;
+  }
+
+  function traceExactKinetiaTriangle(cx, cy, apothem, cornerR, rotDeg, ccw = false) {
+    const rotRad = (rotDeg * Math.PI) / 180;
+    const dc = 2 * apothem - 2 * cornerR;
+    const indices = ccw ? [0, 2, 1] : [0, 1, 2];
+
+    for (let idx = 0; idx < 3; idx++) {
+      const k = indices[idx];
+      const theta = rotRad + (k * Math.PI * 2) / 3;
+      const fcx = cx + dc * Math.cos(theta);
+      const fcy = cy + dc * Math.sin(theta);
+
+      if (!ccw) {
+        const aStart = theta - Math.PI / 3;
+        const aEnd = theta + Math.PI / 3;
+        if (idx === 0) {
+          ctx.moveTo(fcx + cornerR * Math.cos(aStart), fcy + cornerR * Math.sin(aStart));
+        }
+        ctx.arc(fcx, fcy, cornerR, aStart, aEnd, false);
+      } else {
+        const aStart = theta + Math.PI / 3;
+        const aEnd = theta - Math.PI / 3;
+        if (idx === 0) {
+          ctx.moveTo(fcx + cornerR * Math.cos(aStart), fcy + cornerR * Math.sin(aStart));
+        }
+        ctx.arc(fcx, fcy, cornerR, aStart, aEnd, true);
+      }
+    }
+    ctx.closePath();
+  }
+
+  function drawKinetiaIsotype(cx, cy, aOut, color = KINETIA_DARK) {
+    const rcOut = 0.5692 * aOut;
+    const aIn = 0.4833 * aOut;
+    const rcIn = 0.2343 * aOut;
+
+    ctx.save();
+    ctx.beginPath();
+    traceExactKinetiaTriangle(cx, cy, aOut, rcOut, -90.0, false);
+    traceExactKinetiaTriangle(cx, cy, aIn, rcIn, -49.84, true);
+    ctx.fillStyle = color;
+    ctx.fill("evenodd");
+    ctx.restore();
+  }
+
+  function renderHeaderBrandLockup(x, y) {
+    ctx.save();
+    ctx.textAlign = "left";
+
+    ctx.fillStyle = KINETIA_DARK;
+    ctx.font = `700 26px ${BRAND_FONT}`;
+    ctx.fillText("KINE", x, y);
+    const wKine = ctx.measureText("KINE").width;
+
+    ctx.fillStyle = KINETIA_MID;
+    ctx.font = `400 26px ${BRAND_FONT}`;
+    ctx.fillText(" lab", x + wKine, y);
+    const wLab = ctx.measureText(" lab").width;
+
+    const sepX = x + wKine + wLab + 14;
+    ctx.strokeStyle = KINETIA_LIGHT;
+    ctx.lineWidth = 1.9;
+    ctx.beginPath();
+    ctx.moveTo(sepX, y - 21);
+    ctx.lineTo(sepX, y + 4);
+    ctx.stroke();
+
+    const byX = sepX + 14;
+    ctx.fillStyle = KINETIA_MID;
+    ctx.font = `400 20px ${BRAND_FONT}`;
+    ctx.fillText("by", byX, y - 1.5);
+    const wBy = ctx.measureText("by").width;
+
+    const aOut = 12.6;
+    const isoCx = byX + wBy + 12 + aOut * 1.25;
+    const isoCy = y - 8.5;
+    drawKinetiaIsotype(isoCx, isoCy, aOut, KINETIA_DARK);
+
+    const kinetiaX = isoCx + aOut * 1.25 + 9;
+    ctx.fillStyle = KINETIA_DARK;
+    ctx.font = `700 26px ${BRAND_FONT}`;
+    ctx.fillText("KINETIA", kinetiaX, y);
+
+    ctx.restore();
+  }
+
+  function renderFooterEpisodeCode(leftX, baselineY, codeStr) {
+    ctx.save();
+    ctx.textAlign = "left";
+    ctx.fillStyle = KINETIA_MID;
+    ctx.font = `700 13.5px ${BRAND_FONT}`;
+    ctx.fillText(codeStr, leftX, baselineY);
+    ctx.restore();
+  }
+
+  function renderFooterBrandStamp(rightX, baselineY) {
+    ctx.save();
+
+    ctx.font = `700 13.5px ${BRAND_FONT}`;
+    const wKinetia = ctx.measureText("KINETIA").width;
+
+    const aOut = 6.4;
+    const isoHalfW = aOut * 1.25;
+
+    ctx.font = `400 11.5px ${BRAND_FONT}`;
+    const wBy = ctx.measureText("by").width;
+
+    ctx.font = `700 13.5px ${BRAND_FONT}`;
+    const wKine = ctx.measureText("KINE").width;
+    ctx.font = `400 13.5px ${BRAND_FONT}`;
+    const wLab = ctx.measureText(" lab").width;
+
+    const kinetiaX = rightX - wKinetia;
+    const isoCx = kinetiaX - 5 - isoHalfW;
+    const byX = isoCx - isoHalfW - 6 - wBy;
+    const sepX = byX - 8;
+    const labX = sepX - 8 - wLab;
+    const kineX = labX - wKine;
+
+    ctx.textAlign = "left";
+    ctx.fillStyle = KINETIA_DARK;
+    ctx.font = `700 13.5px ${BRAND_FONT}`;
+    ctx.fillText("KINE", kineX, baselineY);
+
+    ctx.fillStyle = KINETIA_MID;
+    ctx.font = `400 13.5px ${BRAND_FONT}`;
+    ctx.fillText(" lab", labX, baselineY);
+
+    ctx.strokeStyle = KINETIA_LIGHT;
+    ctx.lineWidth = 1.3;
+    ctx.beginPath();
+    ctx.moveTo(sepX, baselineY - 11);
+    ctx.lineTo(sepX, baselineY + 2);
+    ctx.stroke();
+
+    ctx.fillStyle = KINETIA_MID;
+    ctx.font = `400 11.5px ${BRAND_FONT}`;
+    ctx.fillText("by", byX, baselineY - 0.5);
+
+    drawKinetiaIsotype(isoCx, baselineY - 4.5, aOut, KINETIA_DARK);
+
+    ctx.fillStyle = KINETIA_DARK;
+    ctx.font = `700 13.5px ${BRAND_FONT}`;
+    ctx.fillText("KINETIA", kinetiaX, baselineY);
+
+    ctx.restore();
+  }
+
+  let isRecording = false;
+  function start14sRecording() {
+    if (isRecording) return;
+    initAudioEngine();
+
+    manualHold = null;
+    paused = false;
+    simTime = 0;
+    soundEngine.prevSimTime = 0;
+    soundEngine.lastDetentId = "";
+
+    const videoStream = canvas.captureStream(60);
+    const combinedStream = new MediaStream([
+      ...videoStream.getVideoTracks(),
+      ...soundEngine.mediaDest.stream.getAudioTracks()
+    ]);
+
+    const mimeTypes = [
+      "video/webm;codecs=vp9,opus",
+      "video/webm;codecs=vp8,opus",
+      "video/webm"
+    ];
+    const mimeType = mimeTypes.find(m => MediaRecorder.isTypeSupported(m)) || "";
+    const recorder = mimeType
+      ? new MediaRecorder(combinedStream, { mimeType, videoBitsPerSecond: 14000000 })
+      : new MediaRecorder(combinedStream);
+
+    const chunks = [];
+    recorder.ondataavailable = (e) => {
+      if (e.data && e.data.size > 0) chunks.push(e.data);
+    };
+    recorder.onstop = () => {
+      const blob = new Blob(chunks, { type: recorder.mimeType || "video/webm" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.style.display = "none";
+      a.href = url;
+      a.download = "LAB-003-02_9x16_en.webm";
+      document.body.appendChild(a);
+      a.click();
+      setTimeout(() => {
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+      }, 250);
+      isRecording = false;
+    };
+
+    isRecording = true;
+    recorder.start();
+    setTimeout(() => {
+      if (recorder.state !== "inactive") recorder.stop();
+    }, DURATION * 1000 + 80);
+  }
+
+  window.addEventListener("keydown", (e) => {
+    const key = e.key.toLowerCase();
+    if (key === "r") {
+      start14sRecording();
+    } else if (key === "m") {
+      if (!soundEngine.ctx) {
+        initAudioEngine();
+      } else if (soundEngine.enabled) {
+        soundEngine.enabled = false;
+        const now = soundEngine.ctx.currentTime;
+        soundEngine.pumpGain.gain.setTargetAtTime(0, now, 0.04);
+      } else {
+        initAudioEngine();
+      }
+    } else if (e.code === "Space") {
+      e.preventDefault();
+      initAudioEngine();
+      manualHold = null;
+      paused = !paused;
+    } else if (key === "1") {
+      initAudioEngine();
+      manualHold = CFG.keys.pos1;
+      playMechanicalDetent(760, 180, 0.14);
+    } else if (key === "2") {
+      initAudioEngine();
+      manualHold = CFG.keys.pos2;
+      playMechanicalDetent(820, 195, 0.14);
+    } else if (key === "3") {
+      initAudioEngine();
+      manualHold = CFG.keys.pos3;
+      playMechanicalDetent(1120, 245, 0.17);
+    } else if (key === "0") {
+      initAudioEngine();
+      manualHold = null;
+      paused = false;
+    }
+  });
+
+  // ==================== [ZONE 2: EPISODE MODULE — EDITABLE] ====================
+  const CFG = {
+    code: "LAB-003-02",
+    systemName: "Hydraulic Gangway",
+    hookLine1: "Deploying a 6.9 m gangway across a 4.175 m fender gap:",
+    hookLine2: "leaving it fixed over water, or a 105° hydraulic slewing tower?",
+    subtitle: "60:1 worm slewing drive, 137 bar (140 kg/cm²) HPU, 15–20 LPM flow, 42.5 km/h wind rating; shown 4× slower.",
+    summaryLine: "60:1 worm gearing self-locks at 0 LPM against 42.5 km/h winds while tracking ±15° vessel drift up to 105°.",
+
+    // Physical & Hydraulic Parameters
+    fenderGapM: 4.175,
+    pierSetbackM: 1.00,
+    deckOverlapM: 0.50,
+    gangwayMinM: 5.15,
+    gangwayMaxM: 6.90,
+    gangwayWidthM: 0.80,
+    wormRatio: 60,
+    pressureBar: 137,
+    pressureKgCm2: 140,
+    nominalFlowLpm: 18.0,
+    driftFlowLpm: 15.0,
+    maxFlowLpm: 20.0,
+    windRatingKmh: 42.5,
+
+    // Angular Envelope (deg)
+    psiMinDeg: 0,
+    psiDriftMinDeg: 75,
+    psiNormalDeg: 90,
+    psiMaxDeg: 105,
+
+    // Keyframe Timestamps (s)
+    keys: {
+      pos1: 0.9,  // 0° Stowed
+      pos2: 6.4,  // 75° Aft Drift
+      pos3: 9.4   // 105° Max Limit
+    },
+
+    // Lens Geometry
+    lens: {
+      cx: 540,
+      cy: 835,
+      r: 338
+    },
+
+    // Synchronized Chart Geometry & Axes
+    chart: {
+      gx: 140,
+      gy: 1380,
+      gw: 820,
+      gh: 330,
+      psiAxisMax: 115,
+      psiTicks: [0, 75, 90, 105],
+      flowAxisMin: -20,
+      flowAxisMax: 20,
+      flowTicks: [-20, 0, 20]
+    }
+  };
+
+  function clamp(v, min, max) {
+    return Math.max(min, Math.min(max, v));
+  }
+
+  function lerp(a, b, t) {
+    return a + (b - a) * t;
+  }
+
+  function smoothstep(t0, t1, t) {
+    const u = clamp((t - t0) / (t1 - t0), 0, 1);
+    return u * u * (3 - 2 * u);
+  }
+
+  function smoothstepDeriv(t0, t1, t) {
+    if (t <= t0 || t >= t1) return 0;
+    const span = t1 - t0;
+    const u = (t - t0) / span;
+    return (6 * u * (1 - u)) / span;
+  }
+
+  function transitionPulse(t, tStart, span = 1.35) {
+    if (t < tStart || t > tStart + span) return 0;
+    const p = (t - tStart) / span;
+    return Math.sin(p * Math.PI);
+  }
+
+  function getStateAtTime(t) {
+    let psiDeg = 0;
+    let psiRateDegS = 0;
+    let flowLpm = 0;
+    let engagedRatio = 0; // 0 = stowed retracted, 1 = full deck contact
+    let phase = "0° Stowed (locked)";
+    let mode = "neutral"; // "neutral" | "blue" | "red"
+    let limitSwitchActive = false;
+
+    if (t < 1.8) {
+      // 0.0–1.8 s (Pos 1 — Key 1 at t = 0.9 s): 0° Stowed parallel to quay
+      psiDeg = 0;
+      psiRateDegS = 0;
+      flowLpm = 0;
+      engagedRatio = 0;
+      phase = "0° Stowed (locked)";
+      mode = "neutral";
+    } else if (t < 4.8) {
+      // 1.8–4.8 s: Hydraulic deployment in Blue (0° -> 90°) across 4.175 m gap
+      const k = smoothstep(1.8, 4.8, t);
+      const dk = smoothstepDeriv(1.8, 4.8, t);
+      psiDeg = 90 * k;
+      psiRateDegS = 90 * dk;
+      // Peak +18 LPM during deployment
+      flowLpm = CFG.nominalFlowLpm * Math.sin(Math.PI * clamp((t - 1.8) / 3.0, 0, 1));
+      engagedRatio = smoothstep(2.4, 4.8, t);
+      phase = "Deploy 0° → 90°";
+      mode = "blue";
+    } else if (t < 5.8) {
+      // 4.8–5.8 s: Vessel drifts aft; tower slews 90° -> 75° (Blue) & extends L(ψ)
+      const k = smoothstep(4.8, 5.8, t);
+      const dk = smoothstepDeriv(4.8, 5.8, t);
+      psiDeg = lerp(90, 75, k);
+      psiRateDegS = -15 * dk;
+      flowLpm = -CFG.driftFlowLpm * Math.sin(Math.PI * clamp((t - 4.8) / 1.0, 0, 1));
+      engagedRatio = 1.0;
+      phase = "Aft drift track (75°)";
+      mode = "blue";
+    } else if (t < 7.2) {
+      // 5.8–7.2 s (Pos 2 — Key 2 at t = 6.4 s): Held at 75° (Self-Locked 0 LPM)
+      psiDeg = 75;
+      psiRateDegS = 0;
+      flowLpm = 0;
+      engagedRatio = 1.0;
+      phase = "75° Aft drift (locked)";
+      mode = "blue";
+    } else if (t < 8.8) {
+      // 7.2–8.8 s: Vessel drifts forward; tower sweeps 75° -> 105° (Red)
+      const k = smoothstep(7.2, 8.8, t);
+      const dk = smoothstepDeriv(7.2, 8.8, t);
+      psiDeg = lerp(75, 105, k);
+      psiRateDegS = 30 * dk;
+      flowLpm = CFG.nominalFlowLpm * Math.sin(Math.PI * clamp((t - 7.2) / 1.6, 0, 1));
+      engagedRatio = 1.0;
+      phase = "Fwd drift sweep → 105°";
+      mode = "red";
+      limitSwitchActive = psiDeg >= 104.2;
+    } else if (t < 10.4) {
+      // 8.8–10.4 s (Pos 3 — Key 3 at t = 9.4 s): 105° Max Limit Stop (Red, Self-Locked 0 LPM)
+      psiDeg = 105;
+      psiRateDegS = 0;
+      flowLpm = 0;
+      engagedRatio = 1.0;
+      phase = "105° Max limit (locked)";
+      mode = "red";
+      limitSwitchActive = true;
+    } else if (t < 13.4) {
+      // 10.4–13.4 s: Hydraulic return stowage in Red (105° -> 0°)
+      const k = smoothstep(10.4, 13.4, t);
+      const dk = smoothstepDeriv(10.4, 13.4, t);
+      psiDeg = lerp(105, 0, k);
+      psiRateDegS = -105 * dk;
+      flowLpm = -CFG.nominalFlowLpm * Math.sin(Math.PI * clamp((t - 10.4) / 3.0, 0, 1));
+      engagedRatio = 1.0 - smoothstep(10.4, 12.2, t);
+      phase = "Return stow 105° → 0°";
+      mode = "red";
+      limitSwitchActive = psiDeg >= 104.2;
+    } else {
+      // 13.4–14.0 s: 0° Stowed (Self-Locked)
+      psiDeg = 0;
+      psiRateDegS = 0;
+      flowLpm = 0;
+      engagedRatio = 0;
+      phase = "0° Stowed (locked)";
+      mode = "neutral";
+    }
+
+    // Telescopic gangway span L(ψ) = 4.175 / sin(ψ) + overlap when engaged on vessel deck
+    const dPerp = CFG.pierSetbackM + CFG.fenderGapM + CFG.deckOverlapM; // 5.675 m
+    const sinPsi = Math.sin((Math.max(45, psiDeg) * Math.PI) / 180);
+    const engagedSpanM = clamp(dPerp / sinPsi, CFG.gangwayMinM, CFG.gangwayMaxM);
+    const spanM = lerp(CFG.gangwayMinM, engagedSpanM, engagedRatio);
+    const teleExtensionM = spanM - CFG.gangwayMinM;
+
+    // Ship longitudinal drift offset along fenders relative to nominal 90° position (m)
+    // Positive = aft (downward in plan view), Negative = forward (upward in plan view)
+    let shipShiftM = 0;
+    if (engagedRatio > 0.01) {
+      const psiClamped = clamp(psiDeg, 75, 105);
+      const tanDiff = 1 / Math.tan((psiClamped * Math.PI) / 180); // cot(ψ): +0.268 at 75°, 0 at 90°, -0.268 at 105°
+      shipShiftM = dPerp * tanDiff * engagedRatio;
+    }
+
+    // Worm shaft angle (60:1 ratio)
+    const wormAngleRad = ((psiDeg * CFG.wormRatio) * Math.PI) / 180;
+
+    // Reticle concentric pulse on phase starts
+    const focusEmphasis = Math.max(
+      transitionPulse(t, 1.75, 1.35),
+      transitionPulse(t, 4.75, 1.25),
+      transitionPulse(t, 7.15, 1.35),
+      transitionPulse(t, 10.35, 1.35)
+    );
+
+    const activePressureBar = Math.abs(flowLpm) > 0.15 ? CFG.pressureBar : 0;
+
+    return {
+      t,
+      psiDeg,
+      psiRateDegS,
+      flowLpm,
+      activePressureBar,
+      spanM,
+      teleExtensionM,
+      engagedRatio,
+      shipShiftM,
+      wormAngleRad,
+      phase,
+      mode,
+      limitSwitchActive,
+      focusEmphasis
+    };
+  }
+
+  // =========================================================================
+  // CAD DRAWING HELPERS
+  // =========================================================================
+  function drawArrow(x1, y1, x2, y2, color, lw = 2.6, head = 9.0) {
+    const ang = Math.atan2(y2 - y1, x2 - x1);
+    ctx.save();
+    ctx.strokeStyle = color;
+    ctx.fillStyle = color;
+    ctx.lineWidth = lw;
+    ctx.beginPath();
+    ctx.moveTo(x1, y1);
+    ctx.lineTo(x2, y2);
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.moveTo(x2, y2);
+    ctx.lineTo(x2 - head * Math.cos(ang - 0.38), y2 - head * Math.sin(ang - 0.38));
+    ctx.lineTo(x2 - head * Math.cos(ang + 0.38), y2 - head * Math.sin(ang + 0.38));
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function drawFlowChevrons(points, phase, color, count = 3) {
+    let totalLen = 0;
+    const segs = [];
+    for (let i = 0; i < points.length - 1; i++) {
+      const dx = points[i + 1][0] - points[i][0];
+      const dy = points[i + 1][1] - points[i][1];
+      const len = Math.hypot(dx, dy);
+      segs.push({
+        x1: points[i][0], y1: points[i][1],
+        x2: points[i + 1][0], y2: points[i + 1][1],
+        len, angle: Math.atan2(dy, dx)
+      });
+      totalLen += len;
+    }
+    if (totalLen < 1) return;
+
+    for (let k = 0; k < count; k++) {
+      const d = (((k / count) + phase) % 1) * totalLen;
+      let acc = 0;
+      for (const s of segs) {
+        if (d <= acc + s.len) {
+          const u = (d - acc) / s.len;
+          const px = lerp(s.x1, s.x2, u);
+          const py = lerp(s.y1, s.y2, u);
+          ctx.save();
+          ctx.translate(px, py);
+          ctx.rotate(s.angle);
+          ctx.fillStyle = color;
+          ctx.beginPath();
+          ctx.moveTo(5.5, 0);
+          ctx.lineTo(-4.2, -4.4);
+          ctx.lineTo(-2.0, 0);
+          ctx.lineTo(-4.2, 4.4);
+          ctx.closePath();
+          ctx.fill();
+          ctx.restore();
+          break;
+        }
+        acc += s.len;
+      }
+    }
+  }
+
+  function getExternalTangents(x1, y1, r1, x2, y2, r2) {
+    const dx = x2 - x1;
+    const dy = y2 - y1;
+    const D = Math.hypot(dx, dy);
+    const theta = Math.atan2(dy, dx);
+    const cosAlpha = Math.max(-1, Math.min(1, (r1 - r2) / D));
+    const alpha = Math.acos(cosAlpha);
+
+    const phi1 = theta + alpha;
+    const phi2 = theta - alpha;
+
+    return [
+      {
+        a: { x: x1 + r1 * Math.cos(phi1), y: y1 + r1 * Math.sin(phi1) },
+        b: { x: x2 + r2 * Math.cos(phi1), y: y2 + r2 * Math.sin(phi1) }
+      },
+      {
+        a: { x: x1 + r1 * Math.cos(phi2), y: y1 + r1 * Math.sin(phi2) },
+        b: { x: x2 + r2 * Math.cos(phi2), y: y2 + r2 * Math.sin(phi2) }
+      }
+    ];
+  }
+
+  // =========================================================================
+  // BAND 1 — HEADER & OFFICIAL BRAND LOCKUP (y = 0 .. 230)
+  // =========================================================================
+  function renderHeader() {
+    ctx.textAlign = "center";
+    ctx.fillStyle = INK;
+    ctx.font = `400 38px ${SERIF}`;
+    ctx.fillText(CFG.hookLine1, 540, 74);
+    ctx.fillText(CFG.hookLine2, 540, 122);
+
+    ctx.fillStyle = MUTED;
+    ctx.font = `400 20.5px ${SERIF}`;
+    ctx.fillText(CFG.subtitle, 540, 162);
+
+    renderHeaderBrandLockup(96, 214);
+
+    ctx.textAlign = "right";
+    ctx.fillStyle = INK;
+    ctx.font = `700 28px ${SERIF}`;
+    ctx.fillText(CFG.systemName, 984, 214);
+    ctx.textAlign = "left";
+  }
+
+  // === PATCH: reemplazar renderPlanViewScene() y agregar helpers navales/mecánicos en ZONE 2 ===
+  function drawMarineFenderPlan(xQuay, xHull, fy) {
+    // Single square-proportioned marine cell fender in plan view (~112.7 px × 104 px)
+    const mountW = 8;
+    const padW = 5;
+    const panelW = 13;
+    const bodyStart = xQuay + mountW;
+    const bodyEnd = xHull - panelW - padW;
+    const bodyLen = bodyEnd - bodyStart;
+
+    const panelHalfH = 52; // 104 px total frontal width vs 112.7 px projection (~1:1 square)
+    const bodyHalfH = 38;  // 76 px diameter stocky cylindrical rubber cell body
+
+    ctx.save();
+
+    // 1. Base steel mounting flange bolted to concrete quay wall
+    ctx.fillStyle = "#5A626D";
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.5;
+    ctx.fillRect(xQuay, fy - 46, mountW, 92);
+    ctx.strokeRect(xQuay, fy - 46, mountW, 92);
+
+    // Anchor bolt heads on upper/lower mounting ears
+    ctx.fillStyle = "#D4DCE5";
+    [-41, -31, 31, 41].forEach(dy => {
+      ctx.beginPath();
+      ctx.arc(xQuay + 4, fy + dy, 1.8, 0, Math.PI * 2);
+      ctx.fill();
+    });
+
+    // 2. Stocky hollow cylindrical rubber cell fender body with buckling waist
+    const rubGrad = ctx.createLinearGradient(0, fy - bodyHalfH, 0, fy + bodyHalfH);
+    rubGrad.addColorStop(0, "#3D444E");
+    rubGrad.addColorStop(0.32, "#242930");
+    rubGrad.addColorStop(0.72, "#181B20");
+    rubGrad.addColorStop(1, "#101216");
+
+    ctx.fillStyle = rubGrad;
+    ctx.beginPath();
+    ctx.moveTo(bodyStart, fy - bodyHalfH);
+    ctx.quadraticCurveTo(bodyStart + bodyLen * 0.5, fy - bodyHalfH + 4, bodyEnd, fy - bodyHalfH + 2);
+    ctx.lineTo(bodyEnd, fy + bodyHalfH - 2);
+    ctx.quadraticCurveTo(bodyStart + bodyLen * 0.5, fy + bodyHalfH - 4, bodyStart, fy + bodyHalfH);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Center circumferential stiffening flange ring
+    ctx.strokeStyle = "#4F5763";
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.moveTo(bodyStart + bodyLen * 0.5, fy - bodyHalfH + 3.5);
+    ctx.lineTo(bodyStart + bodyLen * 0.5, fy + bodyHalfH - 3.5);
+    ctx.stroke();
+
+    // Tension & weight restraint chains at upper/lower corners
+    ctx.save();
+    ctx.setLineDash([3.5, 3]);
+    ctx.strokeStyle = "#5F6773";
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(xQuay + 4, fy - 49);
+    ctx.lineTo(bodyEnd + 3, fy - 47);
+    ctx.moveTo(xQuay + 4, fy + 49);
+    ctx.lineTo(bodyEnd + 3, fy + 47);
+    ctx.stroke();
+    ctx.restore();
+
+    // 3. Closed-back Q345B steel square frontal shield box
+    const steelGrad = ctx.createLinearGradient(bodyEnd, 0, bodyEnd + panelW, 0);
+    steelGrad.addColorStop(0, "#9AA2AE");
+    steelGrad.addColorStop(0.5, "#D6DDE5");
+    steelGrad.addColorStop(1, "#8A93A0");
+
+    ctx.fillStyle = steelGrad;
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.5;
+    ctx.fillRect(bodyEnd, fy - panelHalfH, panelW, panelHalfH * 2);
+    ctx.strokeRect(bodyEnd, fy - panelHalfH, panelW, panelHalfH * 2);
+
+    // Internal horizontal stiffening webs inside frontal box
+    ctx.strokeStyle = "#6C7480";
+    ctx.lineWidth = 1.2;
+    [-26, 0, 26].forEach(wy => {
+      ctx.beginPath();
+      ctx.moveTo(bodyEnd + 1, fy + wy);
+      ctx.lineTo(bodyEnd + panelW - 1, fy + wy);
+      ctx.stroke();
+    });
+
+    // 4. Low-friction blue UHMW-PE facepad flush against vessel port hull at x = xHull
+    ctx.fillStyle = BLUE;
+    ctx.fillRect(xHull - padW, fy - panelHalfH + 2, padW, (panelHalfH - 2) * 2);
+    ctx.strokeRect(xHull - padW, fy - panelHalfH + 2, padW, (panelHalfH - 2) * 2);
+
+    ctx.restore();
+  }
+
+  function drawBulkCarrierPlanView(xHull, topY, botY, shipDyPx, deckTrackX, accent, shipShiftM) {
+    // Infinite parallel-midbody section of a 54,500 t Bulk Carrier (no bow or stern visible)
+    const rightEdgeX = 712;
+    const hullW = rightEdgeX - xHull;
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(xHull - 1, topY, hullW + 2, botY - topY);
+    ctx.clip();
+
+    // 1. Continuous Weather Deck Plating (extends infinitely beyond topY & botY)
+    const deckGrad = ctx.createLinearGradient(xHull, 0, rightEdgeX, 0);
+    deckGrad.addColorStop(0, "#CBD3DC");
+    deckGrad.addColorStop(0.18, "#E3E8EE");
+    deckGrad.addColorStop(0.65, "#DCE2E9");
+    deckGrad.addColorStop(1, "#CFD6DF");
+    ctx.fillStyle = deckGrad;
+    ctx.fillRect(xHull, topY - 10, hullW, botY - topY + 20);
+
+    // Heavy port side sheer strake & bulwark cap rail at x = xHull (in direct fender contact)
+    ctx.fillStyle = "#262D36";
+    ctx.fillRect(xHull, topY - 10, 9, botY - topY + 20);
+
+    // Inboard dashed landing track line for gangway swivelling caster roller
+    ctx.save();
+    ctx.setLineDash([4, 4]);
+    ctx.strokeStyle = "rgba(36, 107, 206, 0.58)";
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(deckTrackX, topY - 10);
+    ctx.lineTo(deckTrackX, botY + 10);
+    ctx.stroke();
+    ctx.restore();
+
+    // 2. Scrolling Midship Deck Architecture (moves vertically with shipDyPx)
+    ctx.save();
+    ctx.translate(0, shipDyPx);
+
+    // Transverse deck plate weld seams every 36 px
+    ctx.strokeStyle = "rgba(120, 130, 142, 0.34)";
+    ctx.lineWidth = 1.1;
+    for (let sy = topY - 144; sy <= botY + 144; sy += 36) {
+      ctx.beginPath();
+      ctx.moveTo(xHull + 9, sy);
+      ctx.lineTo(rightEdgeX, sy);
+      ctx.stroke();
+    }
+
+    // Port gunwale double mooring bollards (bitts) & Panama chocks sliding past fender
+    [-72, 36, 144].forEach(offY => {
+      const by = 360 + offY;
+      // Bollard base plate
+      ctx.fillStyle = "#48505A";
+      ctx.fillRect(xHull + 11, by - 7, 7, 14);
+      // Twin mooring bitts
+      ctx.fillStyle = "#181B20";
+      ctx.beginPath();
+      ctx.arc(xHull + 14.5, by - 3.5, 2.5, 0, Math.PI * 2);
+      ctx.arc(xHull + 14.5, by + 3.5, 2.5, 0, Math.PI * 2);
+      ctx.fill();
+    });
+
+    // Longitudinal deck firemain & hydraulic piping runs inboard of landing track
+    const pipeBaseX = xHull + 34;
+    ctx.strokeStyle = "#68717D";
+    ctx.lineWidth = 1.8;
+    [pipeBaseX, pipeBaseX + 6].forEach(px => {
+      ctx.beginPath();
+      ctx.moveTo(px, topY - 160);
+      ctx.lineTo(px, botY + 160);
+      ctx.stroke();
+    });
+
+    // Pipe support brackets & flange joints
+    ctx.fillStyle = "#4A525D";
+    for (let py = topY - 120; py <= botY + 120; py += 54) {
+      ctx.fillRect(pipeBaseX - 2, py - 1.5, 10, 3);
+    }
+
+    // Massive Cargo Holds (extending past right frame edge to emphasize ship beam)
+    const hatchLeft = xHull + 56;
+    const hatchW = rightEdgeX - hatchLeft + 18;
+    const holdConfigs = [
+      { y0: 112, h: 196 }, // Hold #2 (extends off top edge)
+      { y0: 356, h: 210 }  // Hold #3 (extends off bottom edge)
+    ];
+
+    holdConfigs.forEach(hd => {
+      // Heavy raised hatch coaming & side rolling track
+      ctx.fillStyle = "#8E98A4";
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 1.7;
+      ctx.beginPath();
+      ctx.roundRect(hatchLeft, hd.y0, hatchW, hd.h, 3);
+      ctx.fill();
+      ctx.stroke();
+
+      // Side-rolling corrugated steel hatch cover panels
+      const panelMargin = 6;
+      const innerH = hd.h - panelMargin * 2;
+      const subH = (innerH - 4) * 0.5;
+
+      [hd.y0 + panelMargin, hd.y0 + panelMargin + subH + 4].forEach(py => {
+        ctx.fillStyle = "#B6C0CA";
+        ctx.strokeStyle = INK;
+        ctx.lineWidth = 1.3;
+        ctx.fillRect(hatchLeft + panelMargin, py, hatchW - panelMargin, subH);
+        ctx.strokeRect(hatchLeft + panelMargin, py, hatchW - panelMargin, subH);
+
+        // Deep transverse corrugation ribs
+        ctx.strokeStyle = "#77818D";
+        ctx.lineWidth = 1.1;
+        for (let rx = hatchLeft + 16; rx < rightEdgeX; rx += 11) {
+          ctx.beginPath();
+          ctx.moveTo(rx, py + 1.5);
+          ctx.lineTo(rx, py + subH - 1.5);
+          ctx.stroke();
+        }
+      });
+
+      // Quick-acting hydraulic hatch cleats along port coaming
+      ctx.fillStyle = "#2E353E";
+      for (let cy = hd.y0 + 14; cy < hd.y0 + hd.h - 10; cy += 22) {
+        ctx.fillRect(hatchLeft - 2.5, cy - 2, 3, 4);
+      }
+    });
+
+    // Midship Cross-Deck Masthouse & Electro-Hydraulic Cargo Crane between Holds #2 and #3
+    const crossMidY = 332;
+    const craneX = xHull + 168;
+
+    // Cross-deck winch / masthouse platform
+    ctx.fillStyle = "#CFD7E0";
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.4;
+    ctx.fillRect(hatchLeft + 8, crossMidY - 14, hatchW - 16, 28);
+    ctx.strokeRect(hatchLeft + 8, crossMidY - 14, hatchW - 16, 28);
+
+    // Circular crane pedestal
+    ctx.fillStyle = "#E6ECF2";
+    ctx.beginPath();
+    ctx.arc(craneX, crossMidY, 11, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Slewing machinery house + operator cab + latticed boom jib
+    ctx.save();
+    ctx.translate(craneX, crossMidY);
+    ctx.rotate(-0.34);
+
+    ctx.fillStyle = "#F5F7FA";
+    ctx.fillRect(-13, -8.5, 26, 17);
+    ctx.strokeRect(-13, -8.5, 26, 17);
+
+    ctx.fillStyle = "#20262E";
+    ctx.fillRect(3, 8.5, 8, 6);
+
+    const jibLen = 78;
+    ctx.strokeStyle = "#343B44";
+    ctx.lineWidth = 2.0;
+    ctx.beginPath();
+    ctx.moveTo(11, -5);
+    ctx.lineTo(jibLen, -2);
+    ctx.moveTo(11, 5);
+    ctx.lineTo(jibLen, 2);
+    ctx.stroke();
+
+    ctx.strokeStyle = "#6C7580";
+    ctx.lineWidth = 1.1;
+    for (let bx = 18; bx < jibLen - 5; bx += 9) {
+      ctx.beginPath();
+      ctx.moveTo(bx, -4);
+      ctx.lineTo(bx + 6, 4);
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    ctx.restore(); // End scrolling hull transform
+
+    // 3. Crisp Port Side Shell Line & Top/Bottom Frame Borders (open right/top/bottom feel)
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.moveTo(xHull, topY);
+    ctx.lineTo(xHull, botY);
+    ctx.stroke();
+
+    ctx.strokeStyle = "rgba(22, 24, 26, 0.35)";
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(xHull, topY);
+    ctx.lineTo(rightEdgeX, topY);
+    ctx.moveTo(xHull, botY);
+    ctx.lineTo(rightEdgeX, botY);
+    ctx.stroke();
+
+    // 4. Longitudinal Drift Velocity Arrow on Port Deck Walk
+    if (Math.abs(shipShiftM) > 0.05) {
+      const dir = shipShiftM > 0 ? 1 : -1;
+      const arrX = xHull + 23;
+      const arrY0 = 360;
+      drawArrow(arrX, arrY0 - dir * 18, arrX, arrY0 + dir * 22, accent, 2.2, 7.5);
+      ctx.fillStyle = accent;
+      ctx.font = `italic 15px ${SERIF}`;
+      ctx.textAlign = "left";
+      ctx.fillText(dir > 0 ? "aft drift" : "fwd drift", arrX + 7, arrY0 + dir * 16 + 4);
+    }
+
+    ctx.restore();
+  }
+
+  function drawTelescopicGangwayPlanView(pivX, pivY, scalePlan, state, accent) {
+    // 1. Elevated Pier Platform (MSL +5.0 m), Rear Access Stairs, 3-Lever Console & Compact HPU
+    const platX = 136;
+    const platY = 278;
+    const platW = 148;
+    const platH = 72;
+
+    ctx.save();
+
+    // Rear access stairway (4 non-slip steps) leading onto platform from left
+    const stairX = 104;
+    const stairW = 32;
+    const stairY = 296;
+    const stairH = 36;
+    ctx.fillStyle = "#D8DFE7";
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.5;
+    ctx.fillRect(stairX, stairY, stairW, stairH);
+    ctx.strokeRect(stairX, stairY, stairW, stairH);
+
+    ctx.strokeStyle = "#6E7782";
+    ctx.lineWidth = 1.2;
+    for (let sx = stairX + 8; sx < stairX + stairW; sx += 8) {
+      ctx.beginPath();
+      ctx.moveTo(sx, stairY);
+      ctx.lineTo(sx, stairY + stairH);
+      ctx.stroke();
+    }
+
+    // Elevated non-slip checkered platform deck
+    ctx.fillStyle = "#E4E9EF";
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.7;
+    ctx.beginPath();
+    ctx.roundRect(platX, platY, platW, platH, 3);
+    ctx.fill();
+    ctx.stroke();
+
+    // Platform perimeter safety railing
+    ctx.strokeStyle = "#4A525C";
+    ctx.lineWidth = 1.8;
+    ctx.strokeRect(platX + 2, platY + 2, platW - 4, platH - 4);
+
+    // Compact HPU unit (137 bar / 140 kg/cm²) on upper-left of platform
+    const hpuX = platX + 10;
+    const hpuY = platY + 8;
+    ctx.fillStyle = KINETIA_DARK;
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.3;
+    ctx.fillRect(hpuX, hpuY, 34, 20);
+    ctx.strokeRect(hpuX, hpuY, 34, 20);
+
+    // Electric motor cylinder + pressure gauge on HPU
+    ctx.fillStyle = "#9AA4B0";
+    ctx.fillRect(hpuX + 34, hpuY + 4, 12, 12);
+    ctx.strokeRect(hpuX + 34, hpuY + 4, 12, 12);
+
+    ctx.fillStyle = "#FFFFFF";
+    ctx.beginPath();
+    ctx.arc(hpuX + 26, hpuY + 10, 3.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Hydraulic 3-lever control console forward of HPU
+    const conX = platX + 64;
+    const conY = platY + 9;
+    ctx.fillStyle = "#C4CDD8";
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.3;
+    ctx.fillRect(conX, conY, 22, 16);
+    ctx.strokeRect(conX, conY, 22, 16);
+
+    // 3 directional control levers
+    ctx.strokeStyle = Math.abs(state.flowLpm) > 0.15 ? accent : INK;
+    ctx.lineWidth = 1.6;
+    [conX + 5, conX + 11, conX + 17].forEach(lx => {
+      ctx.beginPath();
+      ctx.moveTo(lx, conY + 11);
+      ctx.lineTo(lx, conY + 2);
+      ctx.stroke();
+    });
+
+    // Hydraulic feed lines from HPU/console to slewing drive base
+    ctx.strokeStyle = Math.abs(state.flowLpm) > 0.15 ? accent : "#6B7480";
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.moveTo(hpuX + 46, hpuY + 10);
+    ctx.lineTo(pivX - 14, pivY - 10);
+    ctx.stroke();
+
+    ctx.restore();
+
+    // 2. Rotating Slewing Carrier & Detailed 800 mm Telescopic Aluminum Gangway
+    const canvasAng = ((90 - state.psiDeg) * Math.PI) / 180;
+    const totalLenPx = state.spanM * scalePlan;
+    const outerLenPx = 3.75 * scalePlan; // 3.75 m fixed outer section (101.25 px)
+    const widthPx = CFG.gangwayWidthM * scalePlan; // 800 mm = 21.6 px
+    const halfW = widthPx * 0.5;
+
+    ctx.save();
+    ctx.translate(pivX, pivY);
+    ctx.rotate(canvasAng);
+
+    // A. Sliding Inner Telescopic Section (5.15–6.90 m)
+    const innerStart = outerLenPx - 18;
+    const innerEnd = totalLenPx - 8;
+    const innerHalfW = halfW * 0.76;
+
+    // Inner non-slip deck walkway
+    ctx.fillStyle = "#DCE3EC";
+    ctx.strokeStyle = state.mode === "neutral" ? INK : accent;
+    ctx.lineWidth = 1.5;
+    ctx.fillRect(innerStart, -innerHalfW, innerEnd - innerStart, innerHalfW * 2);
+    ctx.strokeRect(innerStart, -innerHalfW, innerEnd - innerStart, innerHalfW * 2);
+
+    // Continuous non-slip transverse treads on inner section
+    ctx.strokeStyle = "#7D8793";
+    ctx.lineWidth = 1.1;
+    for (let tx = outerLenPx + 3; tx < innerEnd - 3; tx += 7.5) {
+      ctx.beginPath();
+      ctx.moveTo(tx, -innerHalfW + 1.5);
+      ctx.lineTo(tx, innerHalfW - 1.5);
+      ctx.stroke();
+    }
+
+    // Parallel inner tubular handrails
+    ctx.strokeStyle = state.mode === "neutral" ? "#3A424C" : accent;
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.moveTo(innerStart, -innerHalfW);
+    ctx.lineTo(innerEnd, -innerHalfW);
+    ctx.moveTo(innerStart, innerHalfW);
+    ctx.lineTo(innerEnd, innerHalfW);
+    ctx.stroke();
+
+    // B. Fixed Outer Aluminum Box-Truss Section (3.75 m)
+    // Transverse structural cross-beams & gusset brackets
+    ctx.fillStyle = "#E6ECF2";
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.6;
+    ctx.fillRect(10, -halfW, outerLenPx - 10, widthPx);
+    ctx.strokeRect(10, -halfW, outerLenPx - 10, widthPx);
+
+    // Outer non-slip aluminum treads
+    ctx.strokeStyle = "#7D8793";
+    ctx.lineWidth = 1.2;
+    for (let tx = 20; tx < outerLenPx - 4; tx += 8.0) {
+      ctx.beginPath();
+      ctx.moveTo(tx, -halfW + 2.5);
+      ctx.lineTo(tx, halfW - 2.5);
+      ctx.stroke();
+    }
+
+    // Twin extruded aluminum side girders
+    ctx.fillStyle = "#B8C2CE";
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.3;
+    ctx.fillRect(8, -halfW - 2.2, outerLenPx - 8, 3.6);
+    ctx.strokeRect(8, -halfW - 2.2, outerLenPx - 8, 3.6);
+    ctx.fillRect(8, halfW - 1.4, outerLenPx - 8, 3.6);
+    ctx.strokeRect(8, halfW - 1.4, outerLenPx - 8, 3.6);
+
+    // Upper tubular handrails with vertical stanchions spaced every ~0.80 m (21.6 px)
+    ctx.strokeStyle = state.mode === "neutral" ? "#2E353E" : accent;
+    ctx.lineWidth = 2.0;
+    ctx.beginPath();
+    ctx.moveTo(12, -halfW - 2.2);
+    ctx.lineTo(outerLenPx, -halfW - 2.2);
+    ctx.moveTo(12, halfW + 2.2);
+    ctx.lineTo(outerLenPx, halfW + 2.2);
+    ctx.stroke();
+
+    for (let sx = 18; sx <= outerLenPx; sx += 21.6) {
+      ctx.fillStyle = state.mode === "neutral" ? INK : accent;
+      ctx.beginPath();
+      ctx.arc(sx, -halfW - 2.2, 2.1, 0, Math.PI * 2);
+      ctx.arc(sx, halfW + 2.2, 2.1, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // High-strength nylon guide rollers at telescopic overlap collar (x = outerLenPx)
+    [-halfW + 1.5, halfW - 1.5].forEach(ry => {
+      ctx.fillStyle = "#FFFFFF";
+      ctx.strokeStyle = BLUE;
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.arc(outerLenPx - 3, ry, 2.8, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    });
+
+    // C. Seaward Articulated Bulwark Ladder & Swivelling Deck Caster Roller
+    const ladStart = innerEnd;
+    const ladEnd = totalLenPx;
+    ctx.fillStyle = "#C7D0DA";
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.5;
+    ctx.fillRect(ladStart, -innerHalfW * 0.92, ladEnd - ladStart, innerHalfW * 1.84);
+    ctx.strokeRect(ladStart, -innerHalfW * 0.92, ladEnd - ladStart, innerHalfW * 1.84);
+
+    // Bulwark ladder steps
+    ctx.strokeStyle = "#4A525C";
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(ladStart + 4, -innerHalfW * 0.85);
+    ctx.lineTo(ladStart + 4, innerHalfW * 0.85);
+    ctx.stroke();
+
+    // Swivelling polyurethane caster roller resting on bulk carrier deck track
+    ctx.fillStyle = state.engagedRatio > 0.85 ? accent : "#4A525C";
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.3;
+    ctx.beginPath();
+    ctx.roundRect(ladEnd - 1, -innerHalfW * 0.72, 4.5, innerHalfW * 1.44, 1.8);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.restore();
+
+    // 3. Tower Slewing Ring & Bolted Pedestal Crown at (pivX, pivY)
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(pivX, pivY, 16, 0, Math.PI * 2);
+    ctx.fillStyle = "#CFD7E2";
+    ctx.fill();
+    ctx.lineWidth = 2.0;
+    ctx.strokeStyle = INK;
+    ctx.stroke();
+
+    // Bolt circle dots on turntable
+    ctx.fillStyle = "#5A626D";
+    for (let k = 0; k < 8; k++) {
+      const a = (k * Math.PI * 2) / 8;
+      ctx.beginPath();
+      ctx.arc(pivX + 11.5 * Math.cos(a), pivY + 11.5 * Math.sin(a), 1.4, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    ctx.beginPath();
+    ctx.arc(pivX, pivY, 7.5, 0, Math.PI * 2);
+    ctx.fillStyle = state.mode === "neutral" ? KINETIA_DARK : accent;
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function renderPlanViewScene(state, lensCx, lensCy, lensR) {
+    const accent = state.mode === "red" ? RED : (state.mode === "blue" ? BLUE : INK);
+
+    // Plan-view scale: 27.0 px / m
+    const scalePlan = 27.0;
+    const xQuay = 290;
+    const pivX = xQuay - CFG.pierSetbackM * scalePlan; // 263 px (1.00 m setback)
+    const pivY = 314;
+    const xHull = xQuay + CFG.fenderGapM * scalePlan; // 402.725 px (4.175 m fender projection)
+    const deckTrackX = xHull + CFG.deckOverlapM * scalePlan; // 416.225 px
+
+    const topY = 246;
+    const botY = 472;
+
+    // 1. Harbor Water Strip surrounding the fenders (xQuay .. xHull; ZERO water past xHull!)
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(xQuay, topY, xHull - xQuay, botY - topY);
+    ctx.fillStyle = "rgba(36, 107, 206, 0.055)";
+    ctx.fill();
+
+    const waveShift = (state.t * 14) % 28;
+    ctx.strokeStyle = "rgba(36, 107, 206, 0.24)";
+    ctx.lineWidth = 1.3;
+    for (let wy = topY + 24 + waveShift * 0.5; wy < botY - 12; wy += 28) {
+      ctx.beginPath();
+      ctx.moveTo(xQuay + 14, wy);
+      ctx.quadraticCurveTo((xQuay + xHull) * 0.5, wy - 3, xHull - 14, wy);
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    // 2. Concrete Quay / Pier Structure (Left: x = 96 .. xQuay)
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(96, topY, xQuay - 96, botY - topY);
+    ctx.fillStyle = HATCH_BG;
+    ctx.fill();
+    ctx.clip();
+
+    ctx.strokeStyle = "#D4CFC3";
+    ctx.lineWidth = 1.3;
+    for (let gx = 96; gx <= xQuay; gx += 38) {
+      ctx.beginPath();
+      ctx.moveTo(gx, topY);
+      ctx.lineTo(gx, botY);
+      ctx.stroke();
+    }
+    for (let gy = topY; gy <= botY; gy += 38) {
+      ctx.beginPath();
+      ctx.moveTo(96, gy);
+      ctx.lineTo(xQuay, gy);
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    // Quay coping wall border
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 2.3;
+    ctx.beginPath();
+    ctx.moveTo(96, topY);
+    ctx.lineTo(xQuay, topY);
+    ctx.lineTo(xQuay, botY);
+    ctx.lineTo(96, botY);
+    ctx.stroke();
+
+    // Quay edge safety strip & mooring bollards
+    ctx.fillStyle = "rgba(22, 24, 26, 0.08)";
+    ctx.fillRect(xQuay - 8, topY + 1, 7, botY - topY - 2);
+
+    [264, 450].forEach(by => {
+      ctx.fillStyle = "#484E57";
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.arc(xQuay - 15, by, 5.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    });
+
+    ctx.fillStyle = MUTED;
+    ctx.font = `italic 15.5px ${SERIF}`;
+    ctx.textAlign = "left";
+    ctx.fillText("Pier (MSL +5.0 m)", 106, topY + 21);
+
+    // 3. Marine Cell Fenders with Frontal Panels spanning EXACTLY xQuay -> xHull (4.175 m)
+    drawMarineFenderPlan(xQuay, xHull, 382);
+
+    // 4. Detailed Bulk Carrier in Plan View (Port Hull ALWAYS in direct contact at x = xHull!)
+    const shipDyPx = state.shipShiftM * scalePlan;
+    drawBulkCarrierPlanView(xHull, topY, botY, shipDyPx, deckTrackX, accent, state.shipShiftM);
+
+    // 5. Exact "4.175 m" Fender Projection Dimension Callout (xQuay to xHull)
+    const dimY = 263;
+    ctx.save();
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.3;
+    ctx.beginPath();
+    ctx.moveTo(xQuay, dimY - 8);
+    ctx.lineTo(xQuay, dimY + 8);
+    ctx.moveTo(xHull, dimY - 8);
+    ctx.lineTo(xHull, dimY + 8);
+    ctx.stroke();
+
+    drawArrow((xQuay + xHull) * 0.5 - 29, dimY, xQuay + 2, dimY, INK, 1.5, 6.2);
+    drawArrow((xQuay + xHull) * 0.5 + 29, dimY, xHull - 2, dimY, INK, 1.5, 6.2);
+
+    ctx.fillStyle = "rgba(255, 255, 255, 0.94)";
+    ctx.fillRect((xQuay + xHull) * 0.5 - 29, dimY - 10, 58, 20);
+    ctx.fillStyle = INK;
+    ctx.font = `700 15.5px ${SERIF}`;
+    ctx.textAlign = "center";
+    ctx.fillText("4.175 m", (xQuay + xHull) * 0.5, dimY + 5);
+    ctx.restore();
+
+    // 6. Slewing Angle Arc Reference on Pier (0° Stowed -> 75° -> 90° -> 105° Limit)
+    const arcR = 58;
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(pivX, pivY);
+    ctx.arc(pivX, pivY, arcR, (90 - 105) * Math.PI / 180, (90 - 75) * Math.PI / 180, false);
+    ctx.closePath();
+    ctx.fillStyle = "rgba(36, 107, 206, 0.14)";
+    ctx.fill();
+
+    ctx.setLineDash([3, 3]);
+    ctx.strokeStyle = "rgba(22, 24, 26, 0.35)";
+    ctx.lineWidth = 1.3;
+    ctx.beginPath();
+    ctx.arc(pivX, pivY, arcR, (90 - 105) * Math.PI / 180, Math.PI / 2, false);
+    ctx.stroke();
+    ctx.restore();
+
+    // 7. Detailed Telescopic Marine Gangway & Pier Platform
+    drawTelescopicGangwayPlanView(pivX, pivY, scalePlan, state, accent);
+
+    // 8. Optical Reticle (r = 37 px) Centered on Slewing Ring + Tangent Projection to Lens
+    const retR = 37;
+    const tangents = getExternalTangents(pivX, pivY, retR, lensCx, lensCy, lensR);
+
+    if (state.focusEmphasis > 0.01) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.moveTo(tangents[0].a.x, tangents[0].a.y);
+      ctx.lineTo(tangents[0].b.x, tangents[0].b.y);
+      ctx.lineTo(tangents[1].b.x, tangents[1].b.y);
+      ctx.lineTo(tangents[1].a.x, tangents[1].a.y);
+      ctx.closePath();
+      ctx.fillStyle = state.mode === "red"
+        ? `rgba(200, 50, 40, ${(0.045 * state.focusEmphasis).toFixed(3)})`
+        : `rgba(36, 107, 206, ${(0.045 * state.focusEmphasis).toFixed(3)})`;
+      ctx.fill();
+      ctx.restore();
+    }
+
+    ctx.save();
+    ctx.setLineDash([4, 4]);
+    ctx.lineWidth = 1.3;
+    ctx.strokeStyle = state.focusEmphasis > 0.05 ? accent : "rgba(22, 24, 26, 0.30)";
+    ctx.globalAlpha = state.focusEmphasis > 0.05 ? (0.35 + 0.45 * state.focusEmphasis) : 1.0;
+    tangents.forEach(seg => {
+      ctx.beginPath();
+      ctx.moveTo(seg.a.x, seg.a.y);
+      ctx.lineTo(seg.b.x, seg.b.y);
+      ctx.stroke();
+    });
+    ctx.restore();
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(pivX, pivY, retR, 0, Math.PI * 2);
+    ctx.fillStyle = "rgba(255, 255, 255, 0.04)";
+    ctx.fill();
+    ctx.lineWidth = 1.7;
+    ctx.strokeStyle = state.mode === "neutral" ? "rgba(22, 24, 26, 0.55)" : accent;
+    ctx.stroke();
+
+    if (state.focusEmphasis > 0.01) {
+      ctx.beginPath();
+      ctx.arc(pivX, pivY, retR + 12 * state.focusEmphasis, 0, Math.PI * 2);
+      ctx.lineWidth = 1.8;
+      ctx.strokeStyle = accent;
+      ctx.globalAlpha = 0.65 * (1 - state.focusEmphasis * 0.45);
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    // 9. Right-Side Live Telemetry Readouts (x = 736)
+    ctx.textAlign = "left";
+    ctx.fillStyle = INK;
+    ctx.font = `700 40px ${SERIF}`;
+    ctx.fillText(`ψ = +${state.psiDeg.toFixed(1)}°`, 736, 294);
+
+    ctx.fillStyle = state.mode === "neutral" ? INK : accent;
+    ctx.font = `700 22px ${SERIF}`;
+    ctx.fillText(state.phase, 736, 330);
+
+    ctx.fillStyle = MUTED;
+    ctx.font = `400 20.5px ${SERIF}`;
+    const qText = Math.abs(state.flowLpm) > 0.1
+      ? `${state.flowLpm > 0 ? "+" : ""}${state.flowLpm.toFixed(1)} LPM`
+      : "0 LPM lock";
+    ctx.fillText(`Span ${state.spanM.toFixed(2)} m · ${qText}`, 736, 364);
+  }
+
+  // === PATCH: reemplazar renderCircularDetailLens() en ZONE 2 ===
+  function renderCircularDetailLens(state, lensCx, lensCy, lensR) {
+    const accent = state.mode === "red" ? RED : (state.mode === "blue" ? BLUE : INK);
+    const isMoving = Math.abs(state.flowLpm) > 0.15;
+
+    // Subtle elevation drop shadow
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(lensCx, lensCy + 6, lensR, 0, Math.PI * 2);
+    ctx.fillStyle = "rgba(0, 0, 0, 0.04)";
+    ctx.fill();
+    ctx.restore();
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(lensCx, lensCy, lensR, 0, Math.PI * 2);
+    ctx.fillStyle = "#FAFAF8";
+    ctx.fill();
+    ctx.clip();
+
+    // Subtle KINETIA blueprint watermark
+    ctx.save();
+    ctx.globalAlpha = 0.028;
+    drawKinetiaIsotype(lensCx + 36, lensCy - 18, 118, KINETIA_DARK);
+    ctx.restore();
+
+    // Top section header inside lens
+    ctx.textAlign = "center";
+    ctx.fillStyle = MUTED;
+    ctx.font = `italic 19.5px ${SERIF}`;
+    ctx.fillText("Horizontal Section: 60:1 Worm Slewing Drive & Axial-Piston Motor", lensCx, 546);
+
+    // -----------------------------------------------------------------------
+    // A. SLEWING RING / CROWN GEAR (Center at ringCx = 578, ringCy = 868)
+    // -----------------------------------------------------------------------
+    const ringCx = 578;
+    const ringCy = 868;
+    const rTip = 136;
+    const rRoot = 122;
+    const rOuterRace = 108;
+    const rMidRace = 94;
+    const rInnerRace = 80;
+    const numTeeth = 60;
+
+    // 1. Engraved Angular Scale Arc (0° Stowed -> 75° -> 90° -> 105° Max Limit)
+    const rScale = 160;
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(ringCx, ringCy, rScale, (90 - 105) * Math.PI / 180, (90 - 75) * Math.PI / 180, false);
+    ctx.strokeStyle = "rgba(36, 107, 206, 0.28)";
+    ctx.lineWidth = 10;
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.arc(ringCx, ringCy, rScale, (90 - 105) * Math.PI / 180, Math.PI / 2, false);
+    ctx.strokeStyle = "#8B929B";
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
+
+    [0, 15, 30, 45, 60, 75, 90, 105].forEach(deg => {
+      const a = ((90 - deg) * Math.PI) / 180;
+      const isMajor = deg === 0 || deg === 75 || deg === 90 || deg === 105;
+      const r0 = rScale - (isMajor ? 7 : 4);
+      const r1 = rScale + (isMajor ? 7 : 4);
+      ctx.strokeStyle = deg === 105 ? RED : (isMajor ? INK : "#8B929B");
+      ctx.lineWidth = isMajor ? 2.0 : 1.2;
+      ctx.beginPath();
+      ctx.moveTo(ringCx + r0 * Math.cos(a), ringCy + r0 * Math.sin(a));
+      ctx.lineTo(ringCx + r1 * Math.cos(a), ringCy + r1 * Math.sin(a));
+      ctx.stroke();
+
+      if (isMajor) {
+        const lr = rScale + 22;
+        const lx = ringCx + lr * Math.cos(a);
+        const ly = ringCy + lr * Math.sin(a);
+        ctx.fillStyle = deg === 105 ? RED : (deg === 75 || deg === 90 ? BLUE : INK);
+        ctx.font = `700 16px ${SERIF}`;
+        ctx.textAlign = deg === 0 ? "center" : "left";
+        ctx.fillText(`${deg}°`, deg === 0 ? lx : lx - 2, ly + 5);
+      }
+    });
+    ctx.restore();
+
+    // 2. Limit Micro-Switch / Proximity End-Stop at 105°
+    const limAng = ((90 - 105) * Math.PI) / 180;
+    const limR = rScale + 2;
+    const limX = ringCx + limR * Math.cos(limAng);
+    const limY = ringCy + limR * Math.sin(limAng);
+
+    ctx.save();
+    ctx.translate(limX, limY);
+    ctx.rotate(limAng);
+    ctx.fillStyle = state.limitSwitchActive ? RED : "#E5E8ED";
+    ctx.strokeStyle = state.limitSwitchActive ? RED : INK;
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.roundRect(-8, -9, 18, 18, 3);
+    ctx.fill();
+    ctx.stroke();
+
+    // Roller plunger & status LED
+    ctx.fillStyle = state.limitSwitchActive ? "#FFFFFF" : "#8A929A";
+    ctx.beginPath();
+    ctx.arc(2, 0, 3.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    ctx.fillStyle = state.limitSwitchActive ? RED : MUTED;
+    ctx.font = state.limitSwitchActive ? `700 15px ${SERIF}` : `italic 15px ${SERIF}`;
+    ctx.textAlign = "left";
+    ctx.fillText(state.limitSwitchActive ? "105° limit stop!" : "105° micro-switch", limX + 15, limY - 6);
+
+    // 3. Rotating Outer 60-Tooth Crown Gear
+    const ringRotRad = (-state.psiDeg * Math.PI) / 180;
+    ctx.save();
+    ctx.translate(ringCx, ringCy);
+    ctx.rotate(ringRotRad);
+
+    const gearGrad = ctx.createRadialGradient(0, 0, rOuterRace, 0, 0, rTip);
+    gearGrad.addColorStop(0, "#B4BCC7");
+    gearGrad.addColorStop(0.7, "#D9DFE6");
+    gearGrad.addColorStop(1, "#97A0AC");
+
+    ctx.beginPath();
+    const step = (Math.PI * 2) / numTeeth;
+    for (let i = 0; i < numTeeth; i++) {
+      const a0 = i * step;
+      const a1 = a0 + step * 0.22;
+      const a2 = a0 + step * 0.34;
+      const a3 = a0 + step * 0.66;
+      const a4 = a0 + step * 0.78;
+      if (i === 0) {
+        ctx.moveTo(rRoot * Math.cos(a0), rRoot * Math.sin(a0));
+      } else {
+        ctx.lineTo(rRoot * Math.cos(a0), rRoot * Math.sin(a0));
+      }
+      ctx.lineTo(rRoot * Math.cos(a1), rRoot * Math.sin(a1));
+      ctx.lineTo(rTip * Math.cos(a2), rTip * Math.sin(a2));
+      ctx.lineTo(rTip * Math.cos(a3), rTip * Math.sin(a3));
+      ctx.lineTo(rRoot * Math.cos(a4), rRoot * Math.sin(a4));
+    }
+    ctx.closePath();
+    ctx.fillStyle = gearGrad;
+    ctx.fill();
+    ctx.lineWidth = 1.6;
+    ctx.strokeStyle = INK;
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.arc(0, 0, rOuterRace, 0, Math.PI * 2);
+    ctx.fillStyle = "#FAFAF8";
+    ctx.fill();
+    ctx.lineWidth = 1.7;
+    ctx.strokeStyle = INK;
+    ctx.stroke();
+
+    ctx.restore();
+
+    // 4. Double-Row Steel Ball / Roller Slewing Bearing Raceway
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(ringCx, ringCy, rOuterRace, 0, Math.PI * 2);
+    ctx.arc(ringCx, ringCy, rInnerRace, 0, Math.PI * 2, true);
+    ctx.fillStyle = "#E6E9EE";
+    ctx.fill();
+
+    // Separator spacer ring between outer and inner roller rows
+    ctx.beginPath();
+    ctx.arc(ringCx, ringCy, rMidRace, 0, Math.PI * 2);
+    ctx.strokeStyle = "#8C949E";
+    ctx.lineWidth = 1.4;
+    ctx.stroke();
+
+    // Outer & inner rows of steel rolling elements orbiting at ψ/2
+    [
+      { rPitch: 101, rBall: 5.2, count: 28, phaseOff: 0 },
+      { rPitch: 87,  rBall: 5.2, count: 24, phaseOff: Math.PI / 24 }
+    ].forEach(row => {
+      for (let b = 0; b < row.count; b++) {
+        const ba = ringRotRad * 0.5 + row.phaseOff + (b * Math.PI * 2) / row.count;
+        const bx = ringCx + row.rPitch * Math.cos(ba);
+        const by = ringCy + row.rPitch * Math.sin(ba);
+
+        const bGrad = ctx.createRadialGradient(bx - 1.6, by - 1.6, 0.8, bx, by, row.rBall);
+        bGrad.addColorStop(0, "#FFFFFF");
+        bGrad.addColorStop(0.55, "#ADB6C1");
+        bGrad.addColorStop(1, "#4E555F");
+
+        ctx.beginPath();
+        ctx.arc(bx, by, row.rBall, 0, Math.PI * 2);
+        ctx.fillStyle = bGrad;
+        ctx.fill();
+        ctx.lineWidth = 1.0;
+        ctx.strokeStyle = INK;
+        ctx.stroke();
+      }
+    });
+    ctx.restore();
+
+    // 5. Fixed Inner Slewing Hub & 12× M36 Anchor Bolt Circle (Hatched Steel)
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(ringCx, ringCy, rInnerRace, 0, Math.PI * 2);
+    ctx.fillStyle = HATCH_BG;
+    ctx.fill();
+    ctx.clip();
+
+    ctx.strokeStyle = "#C7C2B6";
+    ctx.lineWidth = 1.4;
+    for (let s = -180; s < 180; s += 14) {
+      ctx.beginPath();
+      ctx.moveTo(ringCx + s, ringCy - 100);
+      ctx.lineTo(ringCx + s - 100, ringCy + 100);
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    ctx.beginPath();
+    ctx.arc(ringCx, ringCy, rInnerRace, 0, Math.PI * 2);
+    ctx.lineWidth = 1.9;
+    ctx.strokeStyle = INK;
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.arc(ringCx, ringCy, 34, 0, Math.PI * 2);
+    ctx.fillStyle = "#FFFFFF";
+    ctx.fill();
+    ctx.lineWidth = 1.7;
+    ctx.strokeStyle = INK;
+    ctx.stroke();
+
+    // 12× M36 anchor bolt circle
+    for (let k = 0; k < 12; k++) {
+      const ba = (k * Math.PI * 2) / 12;
+      const bx = ringCx + 58 * Math.cos(ba);
+      const by = ringCy + 58 * Math.sin(ba);
+      ctx.fillStyle = "#9BA3AE";
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.arc(bx, by, 4.3, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+
+    ctx.fillStyle = INK;
+    ctx.font = `700 15px ${SERIF}`;
+    ctx.textAlign = "center";
+    ctx.fillText("60:1", ringCx, ringCy - 2);
+    ctx.fillStyle = MUTED;
+    ctx.font = `italic 14px ${SERIF}`;
+    ctx.fillText("ring", ringCx, ringCy + 14);
+
+    // 6. Detailed Structural Gangway Root (Side Girders + First Treads + Handrails) Rotating Solidly
+    const gangwayRootAng = ((90 - state.psiDeg) * Math.PI) / 180;
+    const rootStartR = 114;
+    const rootLen = 108 + state.teleExtensionM * 38;
+    const rootHalfW = 25;
+
+    ctx.save();
+    ctx.translate(ringCx, ringCy);
+    ctx.rotate(gangwayRootAng);
+
+    // Bolted slewing carrier clevis flange
+    ctx.fillStyle = "#C6CED8";
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.7;
+    ctx.beginPath();
+    ctx.roundRect(rootStartR - 6, -rootHalfW - 5, 16, (rootHalfW + 5) * 2, 3);
+    ctx.fill();
+    ctx.stroke();
+
+    // Aluminum deck floor plate between twin side girders
+    const deckBoxGrad = ctx.createLinearGradient(0, -rootHalfW, 0, rootHalfW);
+    deckBoxGrad.addColorStop(0, "#E4E9EF");
+    deckBoxGrad.addColorStop(0.5, "#F7F9FB");
+    deckBoxGrad.addColorStop(1, "#CBD3DD");
+
+    ctx.fillStyle = deckBoxGrad;
+    ctx.strokeStyle = state.mode === "neutral" ? INK : accent;
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.roundRect(rootStartR + 8, -rootHalfW, rootLen, rootHalfW * 2, 3);
+    ctx.fill();
+    ctx.stroke();
+
+    // First non-slip curved aluminum treads & cross-bearers
+    ctx.strokeStyle = "#8C95A2";
+    ctx.lineWidth = 1.5;
+    for (let rx = rootStartR + 18; rx < rootStartR + rootLen - 6; rx += 15) {
+      ctx.beginPath();
+      ctx.moveTo(rx, -rootHalfW + 6);
+      ctx.lineTo(rx, rootHalfW - 6);
+      ctx.stroke();
+    }
+
+    // Twin extruded aluminum side girders & tubular handrail stanchions
+    ctx.fillStyle = state.mode === "neutral" ? "#4A525C" : accent;
+    ctx.fillRect(rootStartR + 8, -rootHalfW, rootLen, 5.5);
+    ctx.fillRect(rootStartR + 8, rootHalfW - 5.5, rootLen, 5.5);
+
+    [rootStartR + 22, rootStartR + 64, rootStartR + rootLen - 12].forEach(sx => {
+      ctx.fillStyle = "#FFFFFF";
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.arc(sx, -rootHalfW + 2.7, 2.6, 0, Math.PI * 2);
+      ctx.arc(sx, rootHalfW - 2.7, 2.6, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    });
+
+    // Live telescopic extension vector arrow along centerline
+    drawArrow(rootStartR + 24, 0, rootStartR + rootLen - 12, 0, state.mode === "neutral" ? KINETIA_DARK : accent, 2.4, 8.2);
+
+    ctx.restore();
+
+    // Clean live span callout near gangway root
+    const lblR = rootStartR + rootLen * 0.54;
+    const lblAng = gangwayRootAng - 0.25;
+    const lblX = clamp(ringCx + lblR * Math.cos(lblAng), 360, 770);
+    const lblY = clamp(ringCy + lblR * Math.sin(lblAng) - 18, 610, 1085);
+
+    ctx.save();
+    ctx.fillStyle = "rgba(250, 250, 248, 0.92)";
+    ctx.fillRect(lblX - 44, lblY - 13, 88, 19);
+    ctx.fillStyle = state.mode === "neutral" ? INK : accent;
+    ctx.font = `700 15.5px ${SERIF}`;
+    ctx.textAlign = "center";
+    ctx.fillText(`L = ${state.spanM.toFixed(2)} m`, lblX, lblY + 2);
+    ctx.restore();
+
+    // -----------------------------------------------------------------------
+    // B. TANGENTIAL 60:1 WORM SHAFT IN LONGITUDINAL CUTAWAY (wormX = 416)
+    // -----------------------------------------------------------------------
+    // Crown gear left tangent is at ringCx - rPitch = 578 - 129 = 449 px
+    const wormX = 416;
+    const wormTopY = 744;
+    const wormBotY = 994;
+
+    // 1. Cast-Steel Worm Housing Walls (Hatched)
+    ctx.save();
+    ctx.fillStyle = HATCH_BG;
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.8;
+
+    // Left housing wall
+    ctx.beginPath();
+    ctx.rect(wormX - 30, wormTopY - 12, 12, wormBotY - wormTopY + 26);
+    ctx.fill();
+    ctx.stroke();
+
+    // Bottom thrust bearing end cap
+    ctx.beginPath();
+    ctx.rect(wormX - 30, wormBotY + 14, 60, 13);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+
+    // 2. Tapered Roller Thrust Bearings at BOTH Ends of Worm Shaft
+    [wormTopY + 4, wormBotY + 2].forEach((by, endIdx) => {
+      const tiltDir = endIdx === 0 ? -1 : 1;
+      [-15, 15].forEach(dx => {
+        ctx.save();
+        ctx.translate(wormX + dx, by);
+        ctx.rotate((dx < 0 ? -1 : 1) * tiltDir * 0.24);
+        ctx.fillStyle = "#B4BCC7";
+        ctx.strokeStyle = INK;
+        ctx.lineWidth = 1.3;
+        ctx.beginPath();
+        ctx.roundRect(-4.5, -7, 9, 14, 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+      });
+    });
+
+    // 3. Worm Shaft Core & Deep Helical Thread Flights (60:1 Ratio)
+    const shaftGrad = ctx.createLinearGradient(wormX - 11, 0, wormX + 11, 0);
+    shaftGrad.addColorStop(0, "#9CA4B0");
+    shaftGrad.addColorStop(0.5, "#E8ECF0");
+    shaftGrad.addColorStop(1, "#7F8792");
+
+    ctx.fillStyle = shaftGrad;
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.8;
+    ctx.fillRect(wormX - 10, wormTopY - 22, 20, wormBotY - wormTopY + 34);
+    ctx.strokeRect(wormX - 10, wormTopY - 22, 20, wormBotY - wormTopY + 34);
+
+    // Rigid flanged shaft coupling between axial-piston motor & worm shaft (y = 724)
+    ctx.fillStyle = "#C4CCD6";
+    ctx.fillRect(wormX - 18, wormTopY - 26, 36, 10);
+    ctx.strokeRect(wormX - 18, wormTopY - 26, 36, 10);
+
+    // Deep trapezoidal helical worm threads meshing into 60-tooth crown gear
+    const threadPitch = 13.51; // 2π * 129 / 60 = 13.51 px
+    const threadPhase = ((state.wormAngleRad / (Math.PI * 2)) * threadPitch) % threadPitch;
+    const threadColor = isMoving ? accent : KINETIA_DARK;
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(wormX - 19, wormTopY + 18, 46, wormBotY - wormTopY - 30);
+    ctx.clip();
+
+    for (let ty = wormTopY + 4 - threadPitch; ty <= wormBotY - 8 + threadPitch; ty += threadPitch) {
+      const yMid = ty + threadPhase;
+
+      ctx.beginPath();
+      ctx.moveTo(wormX - 16, yMid - 4.8);
+      ctx.lineTo(wormX + 24, yMid - 1.4);
+      ctx.lineTo(wormX + 24, yMid + 4.8);
+      ctx.lineTo(wormX - 16, yMid + 1.4);
+      ctx.closePath();
+
+      ctx.fillStyle = isMoving
+        ? (state.mode === "red" ? "#F4C2BE" : "#C4DCFA")
+        : "#D5DBE2";
+      ctx.fill();
+      ctx.lineWidth = 1.5;
+      ctx.strokeStyle = INK;
+      ctx.stroke();
+
+      // Active thrust flank highlight (Blue deploy/track, Red stow/limit, Dark green self-locked)
+      ctx.strokeStyle = threadColor;
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      if (state.flowLpm >= 0) {
+        ctx.moveTo(wormX - 15, yMid - 4.5);
+        ctx.lineTo(wormX + 23, yMid - 1.1);
+      } else {
+        ctx.moveTo(wormX - 15, yMid + 1.1);
+        ctx.lineTo(wormX + 23, yMid + 4.5);
+      }
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    // Worm shaft label on bottom-left
+    ctx.textAlign = "right";
+    ctx.fillStyle = INK;
+    ctx.font = `600 16px ${SERIF}`;
+    ctx.fillText("Worm shaft", wormX - 35, 882);
+    ctx.fillStyle = isMoving ? accent : KINETIA_DARK;
+    ctx.font = `italic 15px ${SERIF}`;
+    ctx.fillText(isMoving ? "driving 60:1" : "self-locked", wormX - 35, 902);
+
+    // -----------------------------------------------------------------------
+    // C. COAXIAL AXIAL-PISTON HYDRAULIC MOTOR (SWASHPLATE) IN LONGITUDINAL CUTAWAY
+    // -----------------------------------------------------------------------
+    const motCx = wormX; // 416 px (strictly coaxial with worm shaft!)
+    const motTopY = 582;
+    const motBotY = 718;
+    const motHalfW = 46;
+
+    // 1. Hydraulic Supply / Return Lines A & B entering left valve ports
+    const lineStartX = 248;
+    const portAY = motTopY + 26;
+    const portBY = motTopY + 56;
+
+    const lineAColor = state.flowLpm > 0.15
+      ? accent
+      : (state.flowLpm < -0.15 ? "#8C949E" : "#7E8690");
+    const lineBColor = state.flowLpm < -0.15
+      ? accent
+      : (state.flowLpm > 0.15 ? "#8C949E" : "#7E8690");
+
+    ctx.lineCap = "round";
+    ctx.strokeStyle = lineAColor;
+    ctx.lineWidth = 5.0;
+    ctx.beginPath();
+    ctx.moveTo(lineStartX, portAY);
+    ctx.lineTo(motCx - motHalfW + 2, portAY);
+    ctx.stroke();
+
+    ctx.strokeStyle = lineBColor;
+    ctx.lineWidth = 5.0;
+    ctx.beginPath();
+    ctx.moveTo(lineStartX, portBY);
+    ctx.lineTo(motCx - motHalfW + 2, portBY);
+    ctx.stroke();
+
+    if (isMoving) {
+      const fPhase = (state.t * (0.8 + Math.abs(state.flowLpm) / 14)) % 1;
+      if (state.flowLpm > 0) {
+        drawFlowChevrons([[lineStartX, portAY], [motCx - motHalfW, portAY]], fPhase, accent, 3);
+        drawFlowChevrons([[motCx - motHalfW, portBY], [lineStartX, portBY]], fPhase, MUTED, 3);
+      } else {
+        drawFlowChevrons([[lineStartX, portBY], [motCx - motHalfW, portBY]], fPhase, accent, 3);
+        drawFlowChevrons([[motCx - motHalfW, portAY], [lineStartX, portAY]], fPhase, MUTED, 3);
+      }
+    }
+
+    ctx.textAlign = "left";
+    ctx.fillStyle = state.flowLpm > 0.15 ? accent : INK;
+    ctx.font = `700 15px ${SERIF}`;
+    ctx.fillText("Port A", lineStartX + 26, portAY - 8);
+
+    ctx.fillStyle = state.flowLpm < -0.15 ? accent : INK;
+    ctx.fillText("Port B", lineStartX + 26, portBY + 19);
+
+    ctx.fillStyle = isMoving ? accent : KINETIA_DARK;
+    ctx.font = `italic 14.5px ${SERIF}`;
+    ctx.fillText(
+      isMoving ? `${CFG.pressureBar} bar · ${Math.abs(state.flowLpm).toFixed(1)} LPM` : "0 LPM (blocked)",
+      lineStartX + 10,
+      portBY + 38
+    );
+
+    // 2. Outer Motor Housing (Hatched Cast Steel)
+    ctx.save();
+    ctx.beginPath();
+    ctx.roundRect(motCx - motHalfW, motTopY, motHalfW * 2, motBotY - motTopY, 6);
+    ctx.fillStyle = HATCH_BG;
+    ctx.fill();
+    ctx.clip();
+
+    ctx.strokeStyle = "#C7C2B6";
+    ctx.lineWidth = 1.3;
+    for (let s = -80; s < 160; s += 11) {
+      ctx.beginPath();
+      ctx.moveTo(motCx - motHalfW + s, motTopY);
+      ctx.lineTo(motCx - motHalfW + s - 60, motBotY);
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 2.0;
+    ctx.beginPath();
+    ctx.roundRect(motCx - motHalfW, motTopY, motHalfW * 2, motBotY - motTopY, 6);
+    ctx.stroke();
+
+    // Inner motor oil cavity
+    const cavHalfW = motHalfW - 8;
+    ctx.fillStyle = "#FFFFFF";
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.4;
+    ctx.fillRect(motCx - cavHalfW, motTopY + 12, cavHalfW * 2, motBotY - motTopY - 22);
+    ctx.strokeRect(motCx - cavHalfW, motTopY + 12, cavHalfW * 2, motBotY - motTopY - 22);
+
+    // 3. Fixed Inclined Swashplate (~18° angle) at Bottom of Motor Housing
+    const swashMidY = motBotY - 24;
+    const swashSlope = Math.tan((18 * Math.PI) / 180); // tan(18°) = 0.325
+    const swashLeftY = swashMidY + cavHalfW * swashSlope;
+    const swashRightY = swashMidY - cavHalfW * swashSlope;
+
+    ctx.beginPath();
+    ctx.moveTo(motCx - cavHalfW, swashLeftY);
+    ctx.lineTo(motCx + cavHalfW, swashRightY);
+    ctx.lineTo(motCx + cavHalfW, motBotY - 10);
+    ctx.lineTo(motCx - cavHalfW, motBotY - 10);
+    ctx.closePath();
+    ctx.fillStyle = "#B4BCC7";
+    ctx.fill();
+    ctx.lineWidth = 1.6;
+    ctx.strokeStyle = INK;
+    ctx.stroke();
+
+    // Hardened bronze thrust wear face on swashplate
+    ctx.strokeStyle = "#B5853B";
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.moveTo(motCx - cavHalfW + 1, swashLeftY - 1);
+    ctx.lineTo(motCx + cavHalfW - 1, swashRightY - 1);
+    ctx.stroke();
+
+    // 4. Rotating Cylinder Barrel (Rotor) + 7 Axial Pistons with Slipper Pads
+    const barrelTopY = motTopY + 16;
+    const barrelBotY = motTopY + 64;
+    const barrelHalfW = 31;
+
+    ctx.fillStyle = "#DCE2EA";
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.6;
+    ctx.fillRect(motCx - barrelHalfW, barrelTopY, barrelHalfW * 2, barrelBotY - barrelTopY);
+    ctx.strokeRect(motCx - barrelHalfW, barrelTopY, barrelHalfW * 2, barrelBotY - barrelTopY);
+
+    // 7 axial pistons distributed around pitch circle R_p = 22 px, reciprocating axially against 18° swashplate
+    const pitchR = 22;
+    const pistonW = 7.2;
+    const pistonLen = 34;
+
+    // Sort pistons back-to-front by sin(phi) for clean 3D cutaway depth
+    const pistonList = [];
+    for (let k = 0; k < 7; k++) {
+      const phi = state.wormAngleRad + (k * Math.PI * 2) / 7;
+      pistonList.push({ k, phi, cosP: Math.cos(phi), sinP: Math.sin(phi) });
+    }
+    pistonList.sort((a, b) => a.sinP - b.sinP);
+
+    pistonList.forEach(p => {
+      const px = motCx + pitchR * p.cosP;
+      // Swashplate surface elevation at lateral coordinate px:
+      const swashSurfaceY = swashMidY - (px - motCx) * swashSlope;
+      // Slipper pad rides directly on swashplate surface!
+      const slipperY = swashSurfaceY - 2.5;
+      const pistonBotY = slipperY - 3.5;
+      const pistonTopY = pistonBotY - pistonLen;
+
+      // Pressurized vs exhaust half-cycle inside cylinder bore
+      const isPressurized = isMoving && ((state.flowLpm > 0 && p.sinP > 0) || (state.flowLpm < 0 && p.sinP < 0));
+
+      // Cylinder bore sleeve inside rotating barrel
+      ctx.fillStyle = "#F4F6F8";
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 1.1;
+      ctx.fillRect(px - pistonW * 0.5 - 1, barrelTopY + 6, pistonW + 2, barrelBotY - barrelTopY - 6);
+      ctx.strokeRect(px - pistonW * 0.5 - 1, barrelTopY + 6, pistonW + 2, barrelBotY - barrelTopY - 6);
+
+      // Oil chamber above piston crown
+      ctx.fillStyle = isPressurized
+        ? (state.mode === "red" ? "rgba(200, 50, 40, 0.38)" : "rgba(36, 107, 206, 0.38)")
+        : "rgba(140, 150, 165, 0.18)";
+      ctx.fillRect(px - pistonW * 0.5, barrelTopY + 7, pistonW, Math.max(2, pistonTopY - (barrelTopY + 7)));
+
+      // Axial piston body
+      ctx.fillStyle = p.sinP >= 0 ? "#8F99A6" : "#AEB7C2";
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 1.2;
+      ctx.fillRect(px - pistonW * 0.5, pistonTopY, pistonW, pistonLen);
+      ctx.strokeRect(px - pistonW * 0.5, pistonTopY, pistonW, pistonLen);
+
+      // Ball-joint neck & bronze slipper pad sliding on 18° swashplate
+      ctx.save();
+      ctx.translate(px, slipperY);
+      ctx.rotate((-18 * Math.PI) / 180);
+      ctx.fillStyle = "#D49B42";
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 1.1;
+      ctx.fillRect(-5.5, -2.2, 11, 4.4);
+      ctx.strokeRect(-5.5, -2.2, 11, 4.4);
+      ctx.restore();
+    });
+
+    // 5. Central Splined Output Shaft passing coaxially through barrel & swashplate into worm shaft
+    ctx.fillStyle = "#8C95A2";
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.6;
+    ctx.fillRect(motCx - 6.5, motTopY + 12, 13, motBotY - motTopY + 2);
+    ctx.strokeRect(motCx - 6.5, motTopY + 12, 13, motBotY - motTopY + 2);
+
+    // Spline tooth lines on central shaft
+    ctx.strokeStyle = "#E4E8EE";
+    ctx.lineWidth = 1.1;
+    for (let sy = barrelTopY + 6; sy < barrelBotY - 4; sy += 6) {
+      ctx.beginPath();
+      ctx.moveTo(motCx - 5, sy);
+      ctx.lineTo(motCx + 5, sy);
+      ctx.stroke();
+    }
+
+    // Axial-Piston Motor Label to right of motor housing
+    ctx.textAlign = "left";
+    ctx.fillStyle = INK;
+    ctx.font = `600 15.5px ${SERIF}`;
+    ctx.fillText("Axial-Piston Hydraulic", motCx + motHalfW + 10, motTopY + 34);
+    ctx.fillText("Motor (Swashplate)", motCx + motHalfW + 10, motTopY + 53);
+    ctx.fillStyle = MUTED;
+    ctx.font = `italic 14.5px ${SERIF}`;
+    ctx.fillText("7 axial pistons · 18° plate", motCx + motHalfW + 10, motTopY + 72);
+
+    ctx.restore(); // End circular lens clip
+
+    // Precision outer lens rim
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(lensCx, lensCy, lensR, 0, Math.PI * 2);
+    ctx.lineWidth = 2.3;
+    ctx.strokeStyle = INK;
+    ctx.stroke();
+
+    if (state.focusEmphasis > 0.01) {
+      ctx.beginPath();
+      ctx.arc(lensCx, lensCy, lensR + 4.5, 0, Math.PI * 2);
+      ctx.lineWidth = 2.1;
+      ctx.strokeStyle = accent;
+      ctx.globalAlpha = 0.55 * state.focusEmphasis;
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  // =========================================================================
+  // BAND 4 — LINEAR SLEWING COMPASS / RULER 0° TO 105° (y = 1195 .. 1315)
+  // =========================================================================
+  function renderSlewingCompassRuler(state) {
+    const accent = state.mode === "red" ? RED : (state.mode === "blue" ? BLUE : KINETIA_DARK);
+
+    const rx = 136;
+    const rw = 808; // 0° at 136 px, 105° at 944 px (7.695 px/deg)
+    const barY = 1248;
+    const barH = 18;
+    const toX = (deg) => rx + (deg / CFG.psiMaxDeg) * rw;
+
+    // 1. Live Centered Telemetry Line above Pointer (y = 1208)
+    const psiStr = `ψ = +${state.psiDeg.toFixed(1)}°`;
+    const spanStr = `Span L = ${state.spanM.toFixed(2)} m`;
+    const hpuStr = Math.abs(state.flowLpm) > 0.15
+      ? `HPU: ${state.flowLpm > 0 ? "+" : ""}${state.flowLpm.toFixed(1)} LPM`
+      : `Self-Locked (0 LPM)`;
+
+    const seg1 = `${psiStr}  |  `;
+    const seg2 = `${spanStr}  |  `;
+
+    ctx.font = `700 28px ${SERIF}`;
+    const w1 = ctx.measureText(seg1).width;
+    ctx.font = `400 28px ${SERIF}`;
+    const w2 = ctx.measureText(seg2).width;
+    ctx.font = `700 28px ${SERIF}`;
+    const w3 = ctx.measureText(hpuStr).width;
+
+    const startX = 540 - (w1 + w2 + w3) / 2;
+    ctx.textAlign = "left";
+
+    ctx.fillStyle = INK;
+    ctx.font = `700 28px ${SERIF}`;
+    ctx.fillText(seg1, startX, 1208);
+
+    ctx.fillStyle = INK;
+    ctx.font = `400 28px ${SERIF}`;
+    ctx.fillText(seg2, startX + w1, 1208);
+
+    ctx.fillStyle = accent;
+    ctx.font = `700 28px ${SERIF}`;
+    ctx.fillText(hpuStr, startX + w1 + w2, 1208);
+
+    // 2. Ruler Track Background (0°–75° Free Slew Over Water | 75°–105° Vessel Drift Envelope)
+    const x0 = toX(0);
+    const x75 = toX(75);
+    const x90 = toX(90);
+    const x105 = toX(105);
+
+    // Free slew zone (0°–75°)
+    ctx.fillStyle = "#F4F5F7";
+    ctx.fillRect(x0, barY, x75 - x0, barH);
+
+    // Vessel Drift Envelope shaded band (75°–105°)
+    ctx.fillStyle = "rgba(36, 107, 206, 0.15)";
+    ctx.fillRect(x75, barY, x105 - x75, barH);
+
+    // Active swept trail from 0° to ψ(t)
+    const curX = toX(state.psiDeg);
+    ctx.fillStyle = state.mode === "red"
+      ? "rgba(200, 50, 40, 0.28)"
+      : "rgba(36, 107, 206, 0.28)";
+    ctx.fillRect(x0, barY, curX - x0, barH);
+
+    // Outer ruler border
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.8;
+    ctx.strokeRect(x0, barY, rw, barH);
+
+    // Zone divider at 75°
+    ctx.strokeStyle = BLUE;
+    ctx.lineWidth = 2.0;
+    ctx.beginPath();
+    ctx.moveTo(x75, barY - 4);
+    ctx.lineTo(x75, barY + barH + 4);
+    ctx.stroke();
+
+    // Minor & major tick graduations every 5° and 15°
+    for (let deg = 0; deg <= 105; deg += 5) {
+      const tx = toX(deg);
+      const isMajor = deg % 15 === 0;
+      ctx.strokeStyle = deg === 105 ? RED : INK;
+      ctx.lineWidth = isMajor ? 1.8 : 1.0;
+      ctx.beginPath();
+      ctx.moveTo(tx, barY + barH);
+      ctx.lineTo(tx, barY + barH + (isMajor ? 8 : 4));
+      ctx.stroke();
+    }
+
+    // 3. Red Limit Flag at 105° Max Limit
+    ctx.strokeStyle = RED;
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.moveTo(x105, barY - 18);
+    ctx.lineTo(x105, barY + barH + 8);
+    ctx.stroke();
+
+    ctx.fillStyle = RED;
+    ctx.beginPath();
+    ctx.moveTo(x105, barY - 18);
+    ctx.lineTo(x105 + 16, barY - 12);
+    ctx.lineTo(x105, barY - 6);
+    ctx.closePath();
+    ctx.fill();
+
+    // 4. Live Triangular Pointer Synchronized with ψ(t)
+    ctx.save();
+    ctx.fillStyle = accent;
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(curX, barY - 2);
+    ctx.lineTo(curX - 9, barY - 16);
+    ctx.lineTo(curX + 9, barY - 16);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+
+    // 5. Ruler Zone & Endpoint Labels (y = 1292 .. 1312)
+    ctx.textAlign = "left";
+    ctx.fillStyle = INK;
+    ctx.font = `700 18px ${SERIF}`;
+    ctx.fillText("0° Stowed", x0, 1294);
+
+    ctx.textAlign = "center";
+    ctx.fillStyle = MUTED;
+    ctx.font = `italic 18px ${SERIF}`;
+    ctx.fillText("Free Slew Over Water (0°–75°)", (x0 + x75) * 0.5, 1294);
+
+    ctx.fillStyle = BLUE;
+    ctx.font = `700 18px ${SERIF}`;
+    ctx.fillText("75°–105° Vessel Drift Envelope", (x75 + x105) * 0.5, 1294);
+
+    ctx.fillStyle = MUTED;
+    ctx.font = `400 16px ${SERIF}`;
+    ctx.fillText("90°", x90, 1313);
+
+    ctx.textAlign = "right";
+    ctx.fillStyle = RED;
+    ctx.font = `700 18px ${SERIF}`;
+    ctx.fillText("105° Max Limit", x105 + 16, 1313);
+  }
+
+  // =========================================================================
+  // BAND 5 — SYNCHRONIZED TEMPORAL CHART (0–14 s) & FOOTER (y = 1375 .. 1898)
+  // =========================================================================
+  function renderBottomChart(state) {
+    const { gx, gy, gw, gh, psiAxisMax, psiTicks, flowAxisMin, flowAxisMax, flowTicks } = CFG.chart;
+
+    const psiToY = (deg) => gy + gh * (1 - deg / psiAxisMax);
+    const flowToY = (q) => gy + gh * (1 - (q - flowAxisMin) / (flowAxisMax - flowAxisMin));
+
+    // Chart top legend header
+    ctx.textAlign = "left";
+    ctx.fillStyle = INK;
+    ctx.font = `400 23px ${SERIF}`;
+    ctx.fillText("slewing angle ψ / °   |   HPU flow Q / LPM", gx - 16, gy - 20);
+
+    // Horizontal reference bands at 0° (Stowed), 90° (Normal), 105° (Limit)
+    psiTicks.forEach(deg => {
+      const yy = psiToY(deg);
+      if (deg > 0) {
+        ctx.save();
+        if (deg === 105) {
+          ctx.setLineDash([4, 4]);
+          ctx.strokeStyle = "rgba(200, 50, 40, 0.45)";
+        } else {
+          ctx.strokeStyle = FAINT;
+        }
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.moveTo(gx, yy);
+        ctx.lineTo(gx + gw, yy);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      ctx.fillStyle = deg === 105 ? RED : MUTED;
+      ctx.font = `400 20px ${SERIF}`;
+      ctx.textAlign = "right";
+      ctx.fillText(`${deg}°`, gx - 12, yy + 7);
+    });
+
+    // Reference band labels on left interior
+    ctx.textAlign = "left";
+    ctx.font = `italic 16px ${SERIF}`;
+    ctx.fillStyle = RED;
+    ctx.fillText("105° Limit", gx + 10, psiToY(105) - 5);
+    ctx.fillStyle = MUTED;
+    ctx.fillText("90° Normal", gx + 10, psiToY(90) - 5);
+
+    // Right Y-axis ticks for HPU Flow Q (-20 to +20 LPM)
+    flowTicks.forEach(qVal => {
+      const yy = flowToY(qVal);
+      if (qVal === 0) {
+        ctx.save();
+        ctx.setLineDash([2, 4]);
+        ctx.strokeStyle = "rgba(31, 58, 52, 0.30)";
+        ctx.lineWidth = 1.3;
+        ctx.beginPath();
+        ctx.moveTo(gx, yy);
+        ctx.lineTo(gx + gw, yy);
+        ctx.stroke();
+        ctx.restore();
+      }
+      ctx.fillStyle = qVal === 0 ? KINETIA_DARK : RED;
+      ctx.font = `400 20px ${SERIF}`;
+      ctx.textAlign = "left";
+      ctx.fillText(`${qVal > 0 ? "+" : ""}${qVal}`, gx + gw + 12, yy + 7);
+    });
+
+    // Main X & Y Axes
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.moveTo(gx, gy);
+    ctx.lineTo(gx, gy + gh);
+    ctx.lineTo(gx + gw, gy + gh);
+    ctx.stroke();
+
+    // Keyframe Vertical Markers aligned with Keys [1], [2], [3]
+    [
+      { tMark: CFG.keys.pos1, label: "Pos 1 (0° Stowed)" },
+      { tMark: CFG.keys.pos2, label: "Pos 2 (75° Drift)" },
+      { tMark: CFG.keys.pos3, label: "Pos 3 (105° Limit)" }
+    ].forEach(m => {
+      const mx = gx + (m.tMark / DURATION) * gw;
+      ctx.save();
+      ctx.setLineDash([5, 5]);
+      ctx.strokeStyle = "#9BA0A6";
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(mx, gy + 8);
+      ctx.lineTo(mx, gy + gh);
+      ctx.stroke();
+      ctx.restore();
+
+      ctx.textAlign = "center";
+      ctx.fillStyle = MUTED;
+      ctx.font = `400 20px ${SERIF}`;
+      ctx.fillText(m.label, mx, gy + gh + 32);
+    });
+
+    ctx.textAlign = "right";
+    ctx.fillStyle = INK;
+    ctx.font = `400 21px ${SERIF}`;
+    ctx.fillText("cycle (14 s)", gx + gw, gy + gh + 60);
+
+    // Secondary Curve: HPU Flow Rate Q(t) (-20 to +20 LPM)
+    ctx.beginPath();
+    for (let i = 0; i <= 260; i++) {
+      const ts = (i / 260) * DURATION;
+      const st = getStateAtTime(ts);
+      const px = gx + (ts / DURATION) * gw;
+      const py = flowToY(st.flowLpm);
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.strokeStyle = RED;
+    ctx.lineWidth = 3.0;
+    ctx.stroke();
+
+    // Primary Curve: Slewing Angle ψ(t) (0° to 105°)
+    ctx.beginPath();
+    for (let i = 0; i <= 260; i++) {
+      const ts = (i / 260) * DURATION;
+      const st = getStateAtTime(ts);
+      const px = gx + (ts / DURATION) * gw;
+      const py = psiToY(st.psiDeg);
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.strokeStyle = BLUE;
+    ctx.lineWidth = 3.2;
+    ctx.stroke();
+
+    // Direct Curve Labels
+    ctx.textAlign = "left";
+    ctx.fillStyle = BLUE;
+    ctx.font = `italic 23px ${SERIF}`;
+    ctx.fillText("slewing angle ψ(t)", gx + gw * 0.25, psiToY(90) - 12);
+
+    ctx.fillStyle = RED;
+    ctx.fillText("HPU flow Q(t) (0 LPM self-locked)", gx + gw * 0.43, flowToY(0) - 10);
+
+    // Synchronized Playhead & Live Tracking Dots
+    const curX = gx + (state.t / DURATION) * gw;
+    const curYBlue = psiToY(state.psiDeg);
+    const curYRed = flowToY(state.flowLpm);
+
+    ctx.save();
+    ctx.setLineDash([4, 4]);
+    ctx.strokeStyle = "#7D8288";
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.moveTo(curX, gy);
+    ctx.lineTo(curX, gy + gh);
+    ctx.stroke();
+    ctx.restore();
+
+    ctx.beginPath();
+    ctx.arc(curX, curYRed, 7.0, 0, Math.PI * 2);
+    ctx.fillStyle = RED;
+    ctx.fill();
+
+    ctx.beginPath();
+    ctx.arc(curX, curYBlue, 7.2, 0, Math.PI * 2);
+    ctx.fillStyle = BLUE;
+    ctx.fill();
+
+    // One-Line Synthesis (y = 1854)
+    ctx.textAlign = "center";
+    ctx.fillStyle = MUTED;
+    ctx.font = `400 21.5px ${SERIF}`;
+    ctx.fillText(CFG.summaryLine, 540, 1854);
+
+    // Standard Footer: Episode Code (Left) & Official Brand Stamp (Right)
+    renderFooterEpisodeCode(96, 1898, CFG.code);
+    renderFooterBrandStamp(984, 1898);
+  }
+
+  // =========================================================================
+  // MAIN ANIMATION LOOP
+  // =========================================================================
+  function loop(ts) {
+    if (!lastTs) lastTs = ts;
+    const dt = (ts - lastTs) / 1000;
+    lastTs = ts;
+
+    if (!paused && manualHold === null) {
+      simTime = (simTime + dt) % DURATION;
+    } else if (manualHold !== null) {
+      simTime = manualHold;
+    }
+
+    const state = getStateAtTime(simTime);
+    updateSoundEffects(state);
+
+    ctx.fillStyle = BG;
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    const { cx: lensCx, cy: lensCy, r: lensR } = CFG.lens;
+
+    renderHeader();
+    renderPlanViewScene(state, lensCx, lensCy, lensR);
+    renderCircularDetailLens(state, lensCx, lensCy, lensR);
+    renderSlewingCompassRuler(state);
+    renderBottomChart(state);
+
+    requestAnimationFrame(loop);
+  }
+
+  try { initAudioEngine(); } catch (_) {}
+  window.addEventListener("pointerdown", () => {
+    initAudioEngine();
+  }, { once: false });
+
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>
