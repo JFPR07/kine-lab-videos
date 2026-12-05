@@ -1,1 +1,1877 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>LAB-003-01_9x16_en — KINE lab | by KINETIA</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=STIX+Two+Text:ital,wght@0,400;0,600;0,700;1,400&family=Space+Grotesk:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    width: 100%;
+    height: 100%;
+    background: #111315;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+  }
+  canvas {
+    width: auto;
+    height: auto;
+    max-width: 100vw;
+    max-height: min(100dvh, 1920px);
+    aspect-ratio: 9 / 16;
+    display: block;
+    background: #FFFFFF;
+    box-shadow: 0 24px 64px rgba(0, 0, 0, 0.7);
+  }
+</style>
+</head>
+<body>
+<canvas id="scene" width="1080" height="1920"></canvas>
 
+<script>
+(() => {
+  const canvas = document.getElementById("scene");
+  const ctx = canvas.getContext("2d");
+
+  const SERIF = "'STIX Two Text', 'Latin Modern Roman', 'CMU Serif', 'Times New Roman', Georgia, serif";
+  const BRAND_FONT = "'Space Grotesk', system-ui, -apple-system, sans-serif";
+
+  // KINETIA & Editorial Technical Palette
+  const BG = "#FFFFFF";
+  const INK = "#16181A";
+  const MUTED = "#555A60";
+  const FAINT = "#D8DADF";
+  const BLUE = "#246BCE";
+  const RED = "#C83228";
+  const HATCH_BG = "#F1EFE9";
+
+  const KINETIA_DARK = "#1F3A34";
+  const KINETIA_MID = "#4D7C71";
+  const KINETIA_LIGHT = "#6BA395";
+
+  // ==================== [ZONE 1: LOCKED CORE — NO TOCAR EN ITERACIONES] ====================
+  const soundEngine = {
+    ctx: null,
+    masterGain: null,
+    mediaDest: null,
+    enabled: false,
+    harborGain: null,
+    harborFilter: null,
+    hpuGain: null,
+    hpuOsc: null,
+    hpuHarmonicOsc: null,
+    prevSimTime: 0,
+    lastDetentId: ""
+  };
+
+  function initAudioEngine() {
+    if (!soundEngine.ctx) {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      const ac = new AudioCtx();
+      soundEngine.ctx = ac;
+
+      const master = ac.createGain();
+      master.gain.value = 0.78;
+      master.connect(ac.destination);
+
+      const mediaDest = ac.createMediaStreamDestination();
+      master.connect(mediaDest);
+
+      soundEngine.masterGain = master;
+      soundEngine.mediaDest = mediaDest;
+
+      // 1. Subtle Harbor Water & Coastal Breeze Bed
+      const bufSize = ac.sampleRate * 2;
+      const noiseBuf = ac.createBuffer(1, bufSize, ac.sampleRate);
+      const data = noiseBuf.getChannelData(0);
+      let b0 = 0, b1 = 0, b2 = 0;
+      for (let i = 0; i < bufSize; i++) {
+        const white = Math.random() * 2 - 1;
+        b0 = 0.997 * b0 + white * 0.025;
+        b1 = 0.985 * b1 + white * 0.032;
+        b2 = 0.950 * b2 + white * 0.045;
+        data[i] = (b0 + b1 + b2 + white * 0.02) * 0.75;
+      }
+
+      const noiseSrc = ac.createBufferSource();
+      noiseSrc.buffer = noiseBuf;
+      noiseSrc.loop = true;
+
+      const harborFilter = ac.createBiquadFilter();
+      harborFilter.type = "bandpass";
+      harborFilter.frequency.value = 260;
+      harborFilter.Q.value = 0.95;
+
+      const harborGain = ac.createGain();
+      harborGain.gain.value = 0.0;
+
+      noiseSrc.connect(harborFilter);
+      harborFilter.connect(harborGain);
+      harborGain.connect(master);
+      noiseSrc.start();
+
+      soundEngine.harborFilter = harborFilter;
+      soundEngine.harborGain = harborGain;
+
+      // 2. Electro-Hydraulic Power Unit (HPU) Pump & Proportional Valve Whir
+      const hpuOsc = ac.createOscillator();
+      hpuOsc.type = "triangle";
+      hpuOsc.frequency.value = 148;
+
+      const hpuHarmonicOsc = ac.createOscillator();
+      hpuHarmonicOsc.type = "sine";
+      hpuHarmonicOsc.frequency.value = 296;
+
+      const hpuFilter = ac.createBiquadFilter();
+      hpuFilter.type = "bandpass";
+      hpuFilter.frequency.value = 340;
+      hpuFilter.Q.value = 1.5;
+
+      const hpuGain = ac.createGain();
+      hpuGain.gain.value = 0.0;
+
+      hpuOsc.connect(hpuFilter);
+      hpuHarmonicOsc.connect(hpuFilter);
+      hpuFilter.connect(hpuGain);
+      hpuGain.connect(master);
+
+      hpuOsc.start();
+      hpuHarmonicOsc.start();
+
+      soundEngine.hpuOsc = hpuOsc;
+      soundEngine.hpuHarmonicOsc = hpuHarmonicOsc;
+      soundEngine.hpuGain = hpuGain;
+    }
+
+    if (soundEngine.ctx.state === "suspended") {
+      soundEngine.ctx.resume();
+    }
+    soundEngine.enabled = true;
+  }
+
+  function playMechanicalDetent(freq = 860, bodyFreq = 195, gainLevel = 0.15) {
+    if (!soundEngine.enabled || !soundEngine.ctx) return;
+    const ac = soundEngine.ctx;
+    const now = ac.currentTime;
+
+    const osc = ac.createOscillator();
+    const g = ac.createGain();
+    osc.type = "sine";
+    osc.frequency.setValueAtTime(freq, now);
+    osc.frequency.exponentialRampToValueAtTime(freq * 0.3, now + 0.028);
+
+    g.gain.setValueAtTime(gainLevel, now);
+    g.gain.exponentialRampToValueAtTime(0.0008, now + 0.032);
+
+    osc.connect(g);
+    g.connect(soundEngine.masterGain);
+    osc.start(now);
+    osc.stop(now + 0.035);
+
+    const bodyOsc = ac.createOscillator();
+    const bodyG = ac.createGain();
+    bodyOsc.type = "triangle";
+    bodyOsc.frequency.setValueAtTime(bodyFreq, now);
+    bodyOsc.frequency.exponentialRampToValueAtTime(88, now + 0.048);
+
+    bodyG.gain.setValueAtTime(gainLevel * 0.85, now);
+    bodyG.gain.exponentialRampToValueAtTime(0.0008, now + 0.052);
+
+    bodyOsc.connect(bodyG);
+    bodyG.connect(soundEngine.masterGain);
+    bodyOsc.start(now);
+    bodyOsc.stop(now + 0.056);
+  }
+
+  function updateSoundEffects(state) {
+    if (!soundEngine.enabled || !soundEngine.ctx) return;
+    if (soundEngine.ctx.state === "suspended") return;
+
+    const ac = soundEngine.ctx;
+    const now = ac.currentTime;
+
+    const waveMod = 0.5 + 0.5 * Math.sin(state.t * 2.1);
+    soundEngine.harborGain.gain.setTargetAtTime(0.028 + waveMod * 0.022, now, 0.08);
+    soundEngine.harborFilter.frequency.setTargetAtTime(230 + waveMod * 85, now, 0.08);
+
+    const isPlaying = !paused && manualHold === null;
+    const rateNorm = Math.min(1, Math.abs(state.thetaRateDegPerS) / 14.0);
+    const targetHpuGain = (isPlaying && rateNorm > 0.02)
+      ? Math.min(0.082, 0.020 + rateNorm * 0.055)
+      : 0.0;
+    const baseHz = state.thetaRateDegPerS >= 0
+      ? (148 + rateNorm * 46)
+      : (132 + rateNorm * 32);
+
+    soundEngine.hpuGain.gain.setTargetAtTime(targetHpuGain, now, 0.04);
+    soundEngine.hpuOsc.frequency.setTargetAtTime(baseHz, now, 0.04);
+    soundEngine.hpuHarmonicOsc.frequency.setTargetAtTime(baseHz * 2.0, now, 0.04);
+
+    const t = state.t;
+    const prevT = soundEngine.prevSimTime;
+    if (isPlaying) {
+      if (prevT > t) {
+        soundEngine.lastDetentId = "";
+      }
+      const events = [
+        { id: "rise_start", mark: 2.25, fn: () => playMechanicalDetent(920, 210, 0.14) },
+        { id: "high_hold",  mark: 4.90, fn: () => playMechanicalDetent(780, 185, 0.15) },
+        { id: "drop_start", mark: 6.85, fn: () => playMechanicalDetent(880, 200, 0.14) },
+        { id: "low_hold",   mark: 9.80, fn: () => playMechanicalDetent(720, 175, 0.17) },
+        { id: "mid_return", mark: 11.65, fn: () => playMechanicalDetent(840, 195, 0.13) }
+      ];
+      for (const ev of events) {
+        if (prevT < ev.mark && t >= ev.mark && soundEngine.lastDetentId !== ev.id) {
+          soundEngine.lastDetentId = ev.id;
+          ev.fn();
+        }
+      }
+    }
+    soundEngine.prevSimTime = t;
+  }
+
+  function traceExactKinetiaTriangle(cx, cy, apothem, cornerR, rotDeg, ccw = false) {
+    const rotRad = (rotDeg * Math.PI) / 180;
+    const dc = 2 * apothem - 2 * cornerR;
+    const indices = ccw ? [0, 2, 1] : [0, 1, 2];
+
+    for (let idx = 0; idx < 3; idx++) {
+      const k = indices[idx];
+      const theta = rotRad + (k * Math.PI * 2) / 3;
+      const fcx = cx + dc * Math.cos(theta);
+      const fcy = cy + dc * Math.sin(theta);
+
+      if (!ccw) {
+        const aStart = theta - Math.PI / 3;
+        const aEnd = theta + Math.PI / 3;
+        if (idx === 0) {
+          ctx.moveTo(fcx + cornerR * Math.cos(aStart), fcy + cornerR * Math.sin(aStart));
+        }
+        ctx.arc(fcx, fcy, cornerR, aStart, aEnd, false);
+      } else {
+        const aStart = theta + Math.PI / 3;
+        const aEnd = theta - Math.PI / 3;
+        if (idx === 0) {
+          ctx.moveTo(fcx + cornerR * Math.cos(aStart), fcy + cornerR * Math.sin(aStart));
+        }
+        ctx.arc(fcx, fcy, cornerR, aStart, aEnd, true);
+      }
+    }
+    ctx.closePath();
+  }
+
+  function drawKinetiaIsotype(cx, cy, aOut, color = KINETIA_DARK) {
+    const rcOut = 0.5692 * aOut;
+    const aIn = 0.4833 * aOut;
+    const rcIn = 0.2343 * aOut;
+
+    ctx.save();
+    ctx.beginPath();
+    traceExactKinetiaTriangle(cx, cy, aOut, rcOut, -90.0, false);
+    traceExactKinetiaTriangle(cx, cy, aIn, rcIn, -49.84, true);
+    ctx.fillStyle = color;
+    ctx.fill("evenodd");
+    ctx.restore();
+  }
+
+  function renderHeaderBrandLockup(x, y) {
+    ctx.save();
+    ctx.textAlign = "left";
+
+    ctx.fillStyle = KINETIA_DARK;
+    ctx.font = `700 26px ${BRAND_FONT}`;
+    ctx.fillText("KINE", x, y);
+    const wKine = ctx.measureText("KINE").width;
+
+    ctx.fillStyle = KINETIA_MID;
+    ctx.font = `400 26px ${BRAND_FONT}`;
+    ctx.fillText(" lab", x + wKine, y);
+    const wLab = ctx.measureText(" lab").width;
+
+    const sepX = x + wKine + wLab + 14;
+    ctx.strokeStyle = KINETIA_LIGHT;
+    ctx.lineWidth = 1.9;
+    ctx.beginPath();
+    ctx.moveTo(sepX, y - 21);
+    ctx.lineTo(sepX, y + 4);
+    ctx.stroke();
+
+    const byX = sepX + 14;
+    ctx.fillStyle = KINETIA_MID;
+    ctx.font = `400 20px ${BRAND_FONT}`;
+    ctx.fillText("by", byX, y - 1.5);
+    const wBy = ctx.measureText("by").width;
+
+    const aOut = 12.6;
+    const isoCx = byX + wBy + 12 + aOut * 1.25;
+    const isoCy = y - 8.5;
+    drawKinetiaIsotype(isoCx, isoCy, aOut, KINETIA_DARK);
+
+    const kinetiaX = isoCx + aOut * 1.25 + 9;
+    ctx.fillStyle = KINETIA_DARK;
+    ctx.font = `700 26px ${BRAND_FONT}`;
+    ctx.fillText("KINETIA", kinetiaX, y);
+
+    ctx.restore();
+  }
+
+  function renderFooterEpisodeCode(leftX, baselineY) {
+    ctx.save();
+    ctx.textAlign = "left";
+    ctx.fillStyle = KINETIA_MID;
+    ctx.font = `700 13.5px ${BRAND_FONT}`;
+    ctx.fillText("LAB-003-01", leftX, baselineY);
+    ctx.restore();
+  }
+
+  function renderFooterBrandStamp(rightX, baselineY) {
+    ctx.save();
+
+    ctx.font = `700 13.5px ${BRAND_FONT}`;
+    const wKinetia = ctx.measureText("KINETIA").width;
+
+    const aOut = 6.4;
+    const isoHalfW = aOut * 1.25;
+
+    ctx.font = `400 11.5px ${BRAND_FONT}`;
+    const wBy = ctx.measureText("by").width;
+
+    ctx.font = `700 13.5px ${BRAND_FONT}`;
+    const wKine = ctx.measureText("KINE").width;
+    ctx.font = `400 13.5px ${BRAND_FONT}`;
+    const wLab = ctx.measureText(" lab").width;
+
+    const kinetiaX = rightX - wKinetia;
+    const isoCx = kinetiaX - 5 - isoHalfW;
+    const byX = isoCx - isoHalfW - 6 - wBy;
+    const sepX = byX - 8;
+    const labX = sepX - 8 - wLab;
+    const kineX = labX - wKine;
+
+    ctx.textAlign = "left";
+    ctx.fillStyle = KINETIA_DARK;
+    ctx.font = `700 13.5px ${BRAND_FONT}`;
+    ctx.fillText("KINE", kineX, baselineY);
+
+    ctx.fillStyle = KINETIA_MID;
+    ctx.font = `400 13.5px ${BRAND_FONT}`;
+    ctx.fillText(" lab", labX, baselineY);
+
+    ctx.strokeStyle = KINETIA_LIGHT;
+    ctx.lineWidth = 1.3;
+    ctx.beginPath();
+    ctx.moveTo(sepX, baselineY - 11);
+    ctx.lineTo(sepX, baselineY + 2);
+    ctx.stroke();
+
+    ctx.fillStyle = KINETIA_MID;
+    ctx.font = `400 11.5px ${BRAND_FONT}`;
+    ctx.fillText("by", byX, baselineY - 0.5);
+
+    drawKinetiaIsotype(isoCx, baselineY - 4.5, aOut, KINETIA_DARK);
+
+    ctx.fillStyle = KINETIA_DARK;
+    ctx.font = `700 13.5px ${BRAND_FONT}`;
+    ctx.fillText("KINETIA", kinetiaX, baselineY);
+
+    ctx.restore();
+  }
+
+  // ==================== [ZONE 2: EPISODE MODULE — EDITABLE] ====================
+  const DURATION = 14.0;
+  let simTime = 0;
+  let paused = false;
+  let manualHold = null;
+  let lastTs = null;
+
+  const CFG = {
+    hingeAbovePierM: 3.60,
+    lMinM: 5.15,
+    lMaxM: 6.90,
+    telStrokeMaxM: 1.75,
+    bulwarkHM: 1.63,
+    luffA: { x: 0.48, y: -1.62 },
+    luffBLocal: { x: 2.45, y: -0.42 },
+    thetaMinDeg: -18.0,
+    thetaMaxDeg: 22.0,
+    timeScaleSlow: 4,
+    keyStates: [
+      { key: "1", tMark: 1.2,  shortLabel: "1" },
+      { key: "2", tMark: 5.8,  shortLabel: "2" },
+      { key: "3", tMark: 10.6, shortLabel: "3" }
+    ]
+  };
+
+  function clamp(v, min, max) {
+    return Math.max(min, Math.min(max, v));
+  }
+
+  function lerp(a, b, t) {
+    return a + (b - a) * t;
+  }
+
+  function smoothstep(t0, t1, t) {
+    const u = clamp((t - t0) / (t1 - t0), 0, 1);
+    return u * u * (3 - 2 * u);
+  }
+
+  function smoothstepDeriv(t0, t1, t) {
+    if (t <= t0 || t >= t1) return 0;
+    const span = t1 - t0;
+    const u = (t - t0) / span;
+    return (6 * u * (1 - u)) / span;
+  }
+
+  function solveGangwayKinematics(thetaDeg, extM) {
+    const thetaRad = (thetaDeg * Math.PI) / 180;
+    const totalSpanM = CFG.lMinM + extM;
+    const chainCylMm = (extM * 1000) / 2.0; // 2:1 roller-chain multiplier
+
+    // Luffing cylinder pin-to-pin kinematics around main boom pivot O = (0, 0)
+    const cosT = Math.cos(thetaRad);
+    const sinT = Math.sin(thetaRad);
+    const lugWorld = {
+      x: CFG.luffBLocal.x * cosT - CFG.luffBLocal.y * sinT,
+      y: CFG.luffBLocal.x * sinT + CFG.luffBLocal.y * cosT
+    };
+    const luffCylLenM = Math.hypot(lugWorld.x - CFG.luffA.x, lugWorld.y - CFG.luffA.y);
+
+    // Minimum luffing cylinder length occurs at theta = -18 deg
+    const minRad = (CFG.thetaMinDeg * Math.PI) / 180;
+    const lugMin = {
+      x: CFG.luffBLocal.x * Math.cos(minRad) - CFG.luffBLocal.y * Math.sin(minRad),
+      y: CFG.luffBLocal.x * Math.sin(minRad) + CFG.luffBLocal.y * Math.cos(minRad)
+    };
+    const luffCylMinM = Math.hypot(lugMin.x - CFG.luffA.x, lugMin.y - CFG.luffA.y);
+    const luffStrokeMm = Math.max(0, (luffCylLenM - luffCylMinM) * 1000);
+
+    // Seaward hinge & ship deck elevation relative to pier working platform (MSL +5.0 m)
+    const seawardEndX = totalSpanM * cosT;
+    const seawardEndY = CFG.hingeAbovePierM + totalSpanM * sinT;
+    const deckRelPierM = seawardEndY - CFG.bulwarkHM;
+
+    // Hydraulic working pressure (74–164 bar) varying with elevation & effective lever arm
+    const thetaNorm = (thetaDeg - CFG.thetaMinDeg) / (CFG.thetaMaxDeg - CFG.thetaMinDeg);
+    const extFactor = extM / CFG.telStrokeMaxM;
+    const pressureBar = Math.round(74 + 72 * thetaNorm + 18 * extFactor);
+
+    return {
+      thetaDeg,
+      thetaRad,
+      extM,
+      extMm: extM * 1000,
+      chainCylMm,
+      totalSpanM,
+      lugWorld,
+      luffCylLenM,
+      luffCylLenMm: luffCylLenM * 1000,
+      luffStrokeMm,
+      seawardEndX,
+      seawardEndY,
+      deckRelPierM,
+      pressureBar
+    };
+  }
+
+  function getStateAtTime(t) {
+    let thetaDeg = 0.0;
+    let thetaRateDegPerS = 0.0;
+    let extM = 0.0;
+    let phase = "Mid tide: level (0.0°)";
+    let mode = "neutral";
+
+    if (t < 2.2) {
+      // Key State 1 (t = 1.2s): Mid tide, retracted span L = 5.15 m, theta = 0 deg
+      thetaDeg = 0.0;
+      extM = 0.0;
+      phase = "Mid tide: level (0.0°)";
+      mode = "neutral";
+    } else if (t < 4.9) {
+      // Rising tide: luffing 0 -> +22 deg & telescoping 5.15 -> 6.90 m
+      const k = smoothstep(2.2, 4.9, t);
+      thetaDeg = 22.0 * k;
+      thetaRateDegPerS = 22.0 * smoothstepDeriv(2.2, 4.9, t);
+      extM = CFG.telStrokeMaxM * k;
+      phase = "Rising tide: luffing up";
+      mode = "blue";
+    } else if (t < 6.8) {
+      // Key State 2 (t = 5.8s): High tide peak (+22.0 deg, L = 6.90 m)
+      thetaDeg = 22.0;
+      extM = CFG.telStrokeMaxM;
+      phase = "High tide: +22.0° peak";
+      mode = "blue";
+    } else if (t < 9.8) {
+      // Falling tide: luffing +22 -> -18 deg, telescoping retracts then extends for low-tide reach
+      const k = smoothstep(6.8, 9.8, t);
+      thetaDeg = lerp(22.0, -18.0, k);
+      thetaRateDegPerS = -40.0 * smoothstepDeriv(6.8, 9.8, t);
+      // Smooth extension profile: 1.75 m at +22°, 0.22 m near 0°, 1.50 m at -18°
+      const uTheta = thetaDeg >= 0 ? (thetaDeg / 22.0) : (Math.abs(thetaDeg) / 18.0);
+      extM = thetaDeg >= 0
+        ? lerp(0.18, CFG.telStrokeMaxM, Math.pow(uTheta, 1.25))
+        : lerp(0.18, 1.50, Math.pow(uTheta, 1.25));
+      phase = "Falling tide: luffing down";
+      mode = "red";
+    } else if (t < 11.6) {
+      // Key State 3 (t = 10.6s): Low tide trough (-18.0 deg, L = 6.65 m)
+      thetaDeg = -18.0;
+      extM = 1.50;
+      phase = "Low tide: −18.0° trough";
+      mode = "red";
+    } else if (t < 13.5) {
+      // Returning to mid-tide datum (0.0 deg, L = 5.15 m)
+      const k = smoothstep(11.6, 13.5, t);
+      thetaDeg = lerp(-18.0, 0.0, k);
+      thetaRateDegPerS = 18.0 * smoothstepDeriv(11.6, 13.5, t);
+      extM = lerp(1.50, 0.0, k);
+      phase = "Returning to mid tide";
+      mode = thetaDeg < -2.0 ? "red" : "neutral";
+    } else {
+      thetaDeg = 0.0;
+      extM = 0.0;
+      phase = "Mid tide: level (0.0°)";
+      mode = "neutral";
+    }
+
+    const kin = solveGangwayKinematics(thetaDeg, extM);
+    return {
+      t,
+      thetaDeg,
+      thetaRateDegPerS,
+      extM,
+      phase,
+      mode,
+      kin
+    };
+  }
+
+  // =========================================================================
+  // CAD & STRUCTURAL DRAWING HELPERS
+  // =========================================================================
+  function drawArrow(x1, y1, x2, y2, color, lw = 2.4, head = 8.5) {
+    const ang = Math.atan2(y2 - y1, x2 - x1);
+    ctx.save();
+    ctx.strokeStyle = color;
+    ctx.fillStyle = color;
+    ctx.lineWidth = lw;
+    ctx.beginPath();
+    ctx.moveTo(x1, y1);
+    ctx.lineTo(x2, y2);
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.moveTo(x2, y2);
+    ctx.lineTo(x2 - head * Math.cos(ang - 0.38), y2 - head * Math.sin(ang - 0.38));
+    ctx.lineTo(x2 - head * Math.cos(ang + 0.38), y2 - head * Math.sin(ang + 0.38));
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function drawMovingJoint(x, y, radius = 4.2, accent = BLUE) {
+    ctx.save();
+    const grad = ctx.createRadialGradient(x - 1.1, y - 1.1, 0.6, x, y, radius);
+    grad.addColorStop(0, "#FFFFFF");
+    grad.addColorStop(1, "#BDC3CC");
+    ctx.beginPath();
+    ctx.arc(x, y, radius, 0, Math.PI * 2);
+    ctx.fillStyle = grad;
+    ctx.fill();
+    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = INK;
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.arc(x, y, 1.5, 0, Math.PI * 2);
+    ctx.fillStyle = accent;
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function drawHydraulicActuator(ax, ay, bx, by, barrelLenPx, mode) {
+    const ang = Math.atan2(by - ay, bx - ax);
+    const totalLen = Math.hypot(bx - ax, by - ay);
+    const activeCol = mode === "red" ? RED : (mode === "blue" ? BLUE : KINETIA_DARK);
+    const barrelFill = mode === "red" ? "#F3C6C2" : (mode === "blue" ? "#C6DCF9" : "#DCE3E0");
+
+    ctx.save();
+    ctx.translate(ax, ay);
+    ctx.rotate(ang);
+
+    // Chrome piston rod
+    const rodGrad = ctx.createLinearGradient(0, -3.2, 0, 3.2);
+    rodGrad.addColorStop(0, "#FFFFFF");
+    rodGrad.addColorStop(0.5, "#B8BFC8");
+    rodGrad.addColorStop(1, "#626973");
+    ctx.beginPath();
+    ctx.roundRect(barrelLenPx - 4, -3.2, totalLen - barrelLenPx + 4, 6.4, 1.5);
+    ctx.fillStyle = rodGrad;
+    ctx.fill();
+    ctx.lineWidth = 1.4;
+    ctx.strokeStyle = INK;
+    ctx.stroke();
+
+    // Rod clevis eye
+    ctx.beginPath();
+    ctx.arc(totalLen, 0, 5.5, 0, Math.PI * 2);
+    ctx.fillStyle = "#D4D8DF";
+    ctx.fill();
+    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = INK;
+    ctx.stroke();
+
+    // Cylinder barrel
+    const barGrad = ctx.createLinearGradient(0, -7.2, 0, 7.2);
+    barGrad.addColorStop(0, "#FFFFFF");
+    barGrad.addColorStop(0.35, barrelFill);
+    barGrad.addColorStop(1, activeCol);
+
+    ctx.beginPath();
+    ctx.roundRect(10, -7.2, barrelLenPx - 10, 14.4, 2.2);
+    ctx.fillStyle = barGrad;
+    ctx.fill();
+    ctx.lineWidth = 1.6;
+    ctx.strokeStyle = INK;
+    ctx.stroke();
+
+    // Base trunnion & wiper gland collar
+    ctx.fillStyle = "#9AA1AB";
+    ctx.fillRect(0, -4.5, 11, 9);
+    ctx.strokeRect(0, -4.5, 11, 9);
+
+    ctx.fillStyle = "#343940";
+    ctx.fillRect(barrelLenPx - 6, -8.2, 7, 16.4);
+    ctx.strokeRect(barrelLenPx - 6, -8.2, 7, 16.4);
+
+    ctx.restore();
+  }
+
+  // =========================================================================
+  // BAND 1: HEADER & BRAND LOCKUP (PATCH 2 APPLIED)
+  // =========================================================================
+  function renderHeader() {
+    const maxHeaderW = 888; // Strict editorial margins: x = 96 .. 984
+    const fitFont = (text, basePx, weight = 400) => {
+      let sz = basePx;
+      ctx.font = `${weight} ${sz}px ${SERIF}`;
+      while (ctx.measureText(text).width > maxHeaderW && sz > 16) {
+        sz -= 0.5;
+        ctx.font = `${weight} ${sz}px ${SERIF}`;
+      }
+    };
+
+    ctx.textAlign = "center";
+    ctx.fillStyle = INK;
+
+    const titleLine1 = "Bridging a floating ship to a fixed pier:";
+    fitFont(titleLine1, 40, 400);
+    ctx.fillText(titleLine1, 540, 74);
+
+    const titleLine2 = "a rigid bridge, or an active hydraulic gangway?";
+    fitFont(titleLine2, 40, 400);
+    ctx.fillText(titleLine2, 540, 122);
+
+    const subLine = "Telescopic boom (5.15–6.90 m, 1,750 mm stroke) & luffing (−18° to +22°); shown 4× slower.";
+    ctx.fillStyle = MUTED;
+    fitFont(subLine, 21.5, 400);
+    ctx.fillText(subLine, 540, 162);
+
+    renderHeaderBrandLockup(96, 214);
+
+    ctx.textAlign = "right";
+    ctx.fillStyle = INK;
+    ctx.font = `700 28px ${SERIF}`;
+    ctx.fillText("Hydraulic Gangway Tower", 984, 214);
+    ctx.textAlign = "left";
+  }
+
+  // =========================================================================
+  // RIGID BULK CARRIER FRONT ELEVATION (PATCH 1 APPLIED)
+  // =========================================================================
+  const SHIP_PORT_DECK_X = 484; // Fixed horizontal port deck coordinate
+  const SHIP_BEAM_PX = 492;     // Rigid beam breadth (492 px -> stbd edge at 976 px, wing tip at 984 px)
+  const HULL_HEIGHT_PX = 254;   // Rigid hull depth (176 px freeboard + 78 px submerged anti-fouling draft)
+  const ANTIFOUL_H_PX = 78;     // Fixed lower red anti-fouling draft height from keel
+
+  function drawBulkCarrierFrontElevation(shipDeckY, tideWaterY) {
+    const portX = SHIP_PORT_DECK_X;
+    const stbdX = portX + SHIP_BEAM_PX;
+    const midX = portX + SHIP_BEAM_PX * 0.5;
+    const keelY = shipDeckY + HULL_HEIGHT_PX;
+    const antifoulTopY = keelY - ANTIFOUL_H_PX;
+
+    ctx.save();
+
+    // 1. Accommodation Superstructure & Bridge (Fixed dimensions relative to shipDeckY)
+    const houseW = 248;
+    const houseX = midX - houseW / 2;
+    const tier1H = 44;
+    const tier2H = 40;
+    const tier3H = 38;
+    const wheelhouseH = 34;
+
+    const t1Y = shipDeckY - tier1H;
+    const t2Y = t1Y - tier2H;
+    const t3Y = t2Y - tier3H;
+    const whY = t3Y - wheelhouseH;
+
+    // Funnel casing behind superstructure
+    const funnelW = 46;
+    const funnelH = 62;
+    const funnelX = midX - funnelW / 2;
+    const funnelY = whY - funnelH + 6;
+    ctx.fillStyle = "#23272D";
+    ctx.fillRect(funnelX, funnelY, funnelW, funnelH);
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.8;
+    ctx.strokeRect(funnelX, funnelY, funnelW, funnelH);
+
+    // Funnel signature band (KINETIA forest teal)
+    ctx.fillStyle = KINETIA_MID;
+    ctx.fillRect(funnelX + 1, funnelY + 14, funnelW - 2, 16);
+
+    // Radar mast & navigation scanner above wheelhouse
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.moveTo(midX, whY);
+    ctx.lineTo(midX, whY - 96);
+    ctx.moveTo(midX - 24, whY - 72);
+    ctx.lineTo(midX + 24, whY - 72);
+    ctx.moveTo(midX - 16, whY - 88);
+    ctx.lineTo(midX + 16, whY - 88);
+    ctx.stroke();
+
+    // Rotating radar scanner bar
+    ctx.fillStyle = "#FFFFFF";
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.5;
+    ctx.fillRect(midX - 18, whY - 76, 36, 5);
+    ctx.strokeRect(midX - 18, whY - 76, 36, 5);
+
+    // Tiered accommodation blocks
+    const tiers = [
+      { x: houseX,      y: t1Y, w: houseW,       h: tier1H },
+      { x: houseX + 16, y: t2Y, w: houseW - 32,  h: tier2H },
+      { x: houseX + 32, y: t3Y, w: houseW - 64,  h: tier3H }
+    ];
+    tiers.forEach(tr => {
+      ctx.fillStyle = "#F7F8FA";
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 1.8;
+      ctx.fillRect(tr.x, tr.y, tr.w, tr.h);
+      ctx.strokeRect(tr.x, tr.y, tr.w, tr.h);
+
+      // Cabin windows
+      ctx.fillStyle = "#3A4452";
+      const cols = Math.floor((tr.w - 28) / 22);
+      const startWx = tr.x + (tr.w - cols * 22 + 10) / 2;
+      for (let c = 0; c < cols; c++) {
+        ctx.fillRect(startWx + c * 22, tr.y + 12, 11, 13);
+      }
+    });
+
+    // Navigation Wheelhouse + Full-Beam Bridge Wings (stbd tip reaches 984 px)
+    const wingLeftX = portX - 8;
+    const wingRightX = stbdX + 8; // 484 + 492 + 8 = 984 px
+    ctx.fillStyle = "#FFFFFF";
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.9;
+    ctx.beginPath();
+    ctx.moveTo(wingLeftX, whY + 12);
+    ctx.lineTo(houseX + 26, whY + 12);
+    ctx.lineTo(houseX + 34, whY);
+    ctx.lineTo(houseX + houseW - 34, whY);
+    ctx.lineTo(houseX + houseW - 26, whY + 12);
+    ctx.lineTo(wingRightX, whY + 12);
+    ctx.lineTo(wingRightX, whY + wheelhouseH);
+    ctx.lineTo(wingLeftX, whY + wheelhouseH);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Bridge panoramic windows
+    ctx.fillStyle = "#26303D";
+    const whInnerX = houseX + 38;
+    const whInnerW = houseW - 76;
+    const winCount = 7;
+    const winStep = whInnerW / winCount;
+    for (let w = 0; w < winCount; w++) {
+      ctx.fillRect(whInnerX + w * winStep + 3, whY + 7, winStep - 6, 14);
+    }
+
+    // Enclosed free-fall / davit lifeboats on port & starboard sides
+    [houseX - 24, houseX + houseW + 2].forEach(bx => {
+      ctx.fillStyle = "#E86A24";
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.roundRect(bx, t2Y + 8, 22, 14, 6);
+      ctx.fill();
+      ctx.stroke();
+    });
+
+    // 2. Twin Electro-Hydraulic Deck Cranes & Corrugated Hatch Cover
+    const hatchW = 286;
+    const hatchH = 26;
+    const hatchX = midX - hatchW / 2;
+    const hatchY = shipDeckY - hatchH;
+    ctx.fillStyle = "#7D8590";
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.8;
+    ctx.fillRect(hatchX, hatchY, hatchW, hatchH);
+    ctx.strokeRect(hatchX, hatchY, hatchW, hatchH);
+
+    // Hatch corrugation ribs
+    ctx.strokeStyle = "#4E545C";
+    ctx.lineWidth = 1.2;
+    for (let rx = hatchX + 14; rx < hatchX + hatchW - 8; rx += 16) {
+      ctx.beginPath();
+      ctx.moveTo(rx, hatchY + 2);
+      ctx.lineTo(rx, hatchY + hatchH - 2);
+      ctx.stroke();
+    }
+
+    // Twin Deck Cranes (Port & Starboard pedestals)
+    [portX + 76, stbdX - 76].forEach((cx, idx) => {
+      const dir = idx === 0 ? 1 : -1;
+      // Pedestal column
+      ctx.fillStyle = "#D4D8DF";
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 1.7;
+      ctx.fillRect(cx - 8, shipDeckY - 68, 16, 68);
+      ctx.strokeRect(cx - 8, shipDeckY - 68, 16, 68);
+
+      // Operator cab
+      ctx.fillStyle = "#FFFFFF";
+      ctx.fillRect(cx + dir * 6 - 5, shipDeckY - 62, 12, 16);
+      ctx.strokeRect(cx + dir * 6 - 5, shipDeckY - 62, 12, 16);
+
+      // Luffing crane jib
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 3.2;
+      ctx.beginPath();
+      ctx.moveTo(cx, shipDeckY - 66);
+      ctx.lineTo(cx + dir * 56, shipDeckY - 124);
+      ctx.stroke();
+
+      // Topping lift wire
+      ctx.strokeStyle = MUTED;
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(cx, shipDeckY - 74);
+      ctx.lineTo(cx + dir * 56, shipDeckY - 124);
+      ctx.stroke();
+    });
+
+    // 3. Port & Starboard Bulwark Rails + Mooring Bitts along Weather Deck
+    ctx.fillStyle = "#2A3038";
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.8;
+    // Port deck coaming & bulwark (clear landing zone for gangway casters from x = 492 .. 615)
+    ctx.fillRect(portX, shipDeckY - 10, 14, 10);
+    ctx.strokeRect(portX, shipDeckY - 10, 14, 10);
+    ctx.fillRect(stbdX - 14, shipDeckY - 10, 14, 10);
+    ctx.strokeRect(stbdX - 14, shipDeckY - 10, 14, 10);
+
+    // 4. Rigid Bulk Carrier Hull (Topsides + White Boot-Top + Red Anti-Fouling Underwater Hull)
+    const traceHullOuter = () => {
+      ctx.beginPath();
+      ctx.moveTo(portX, shipDeckY);
+      ctx.lineTo(stbdX, shipDeckY);
+      ctx.bezierCurveTo(stbdX + 2, shipDeckY + 78, stbdX - 18, antifoulTopY, stbdX - 54, keelY - 18);
+      ctx.quadraticCurveTo(midX, keelY + 6, portX + 54, keelY - 18);
+      ctx.bezierCurveTo(portX + 18, antifoulTopY, portX - 2, shipDeckY + 78, portX, shipDeckY);
+      ctx.closePath();
+    };
+
+    ctx.save();
+    traceHullOuter();
+    ctx.clip();
+
+    // Upper dark marine steel topsides
+    const topsideGrad = ctx.createLinearGradient(portX, shipDeckY, stbdX, shipDeckY);
+    topsideGrad.addColorStop(0, "#232931");
+    topsideGrad.addColorStop(0.5, "#343D48");
+    topsideGrad.addColorStop(1, "#1D2229");
+    ctx.fillStyle = topsideGrad;
+    ctx.fillRect(portX - 10, shipDeckY, SHIP_BEAM_PX + 20, HULL_HEIGHT_PX - ANTIFOUL_H_PX);
+
+    // White boot-topping waterline band
+    ctx.fillStyle = "#F4F6F8";
+    ctx.fillRect(portX - 10, antifoulTopY - 7, SHIP_BEAM_PX + 20, 7);
+
+    // Lower red anti-fouling underwater hull (ANTIFOUL_H_PX = 78 px fixed from keel)
+    const antiGrad = ctx.createLinearGradient(portX, antifoulTopY, stbdX, keelY);
+    antiGrad.addColorStop(0, "#B8322A");
+    antiGrad.addColorStop(0.5, "#C83228");
+    antiGrad.addColorStop(1, "#96221B");
+    ctx.fillStyle = antiGrad;
+    ctx.fillRect(portX - 10, antifoulTopY, SHIP_BEAM_PX + 20, ANTIFOUL_H_PX + 12);
+
+    // Centerline bulbous bow forefoot contour
+    ctx.strokeStyle = "rgba(255, 255, 255, 0.22)";
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.ellipse(midX, keelY - 38, 22, 34, 0, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.restore();
+
+    // Hull outer contour stroke
+    traceHullOuter();
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 2.3;
+    ctx.stroke();
+
+    // Port & Starboard Hawsepipes + Stocked Anchors
+    [portX + 54, stbdX - 54].forEach((ax, idx) => {
+      const ay = shipDeckY + 42;
+      const s = idx === 0 ? 1 : -1;
+      ctx.fillStyle = "#14171A";
+      ctx.beginPath();
+      ctx.ellipse(ax, ay, 8, 12, s * 0.25, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Anchor shank & flukes
+      ctx.strokeStyle = "#D4D8DF";
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.moveTo(ax, ay + 2);
+      ctx.lineTo(ax + s * 6, ay + 28);
+      ctx.moveTo(ax + s * 6 - 10, ay + 24);
+      ctx.quadraticCurveTo(ax + s * 6, ay + 33, ax + s * 6 + 10, ay + 24);
+      ctx.stroke();
+    });
+
+    // Draft mark ticks on hull bow
+    ctx.strokeStyle = "rgba(255, 255, 255, 0.7)";
+    ctx.lineWidth = 1.3;
+    for (let dy = 24; dy <= HULL_HEIGHT_PX - 26; dy += 24) {
+      ctx.beginPath();
+      ctx.moveTo(midX - 5, shipDeckY + dy);
+      ctx.lineTo(midX + 5, shipDeckY + dy);
+      ctx.stroke();
+    }
+
+    ctx.restore();
+  }
+
+  // =========================================================================
+  // BAND 2: FULL-WIDTH ELEVATION SCENE (x = 96 .. 984, PATCH 3 APPLIED)
+  // =========================================================================
+  function renderLeftFullSystemElevation(state) {
+    const scale = 45.0;
+    const pierDeckY = 825;   // Working platform MSL +5.0 m
+    const seabedY = 1092;    // Seabed / quay wall base datum (18 px margin above 1110)
+
+    const quayX = 372;       // Quay wall seaward face
+    const pivotOx = 278;     // Main boom pivot horizontal coordinate
+    const pivotOy = pierDeckY - CFG.hingeAbovePierM * scale; // 825 - 162 = 663 px
+
+    const kin = state.kin;
+    const deckRelPierM = kin.deckRelPierM;
+    const shipDeckY = pierDeckY - deckRelPierM * scale;
+    const activeAccent = state.mode === "red" ? RED : (state.mode === "blue" ? BLUE : INK);
+
+    // 0. Subtle KINETIA blueprint watermark behind the gangway-ship system
+    ctx.save();
+    ctx.globalAlpha = 0.032;
+    drawKinetiaIsotype(500, 565, 148, KINETIA_DARK);
+    ctx.restore();
+
+    // 1. Dynamic Tidal Water Level (computed early so hull crosses it realistically)
+    const tideWaterY = clamp(895 - (deckRelPierM - 1.97) * 22.3, 838, 945);
+
+    // 2. Draw Rigid Bulk Carrier (behind pier edge & water surface so underwater hull is submerged)
+    drawBulkCarrierFrontElevation(shipDeckY, tideWaterY);
+
+    // 3. Concrete Quay Wall & Pier Working Platform (MSL +5.0 m, x = 96 .. 372)
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(96, pierDeckY);
+    ctx.lineTo(quayX, pierDeckY);
+    ctx.lineTo(quayX, seabedY);
+    ctx.lineTo(96, seabedY);
+    ctx.closePath();
+    ctx.fillStyle = HATCH_BG;
+    ctx.fill();
+
+    ctx.clip();
+    ctx.strokeStyle = "#C7C2B6";
+    ctx.lineWidth = 1.5;
+    for (let s = 60; s < 720; s += 16) {
+      ctx.beginPath();
+      ctx.moveTo(s, pierDeckY - 10);
+      ctx.lineTo(s - 280, seabedY + 10);
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 2.3;
+    ctx.beginPath();
+    ctx.moveTo(96, pierDeckY);
+    ctx.lineTo(quayX, pierDeckY);
+    ctx.lineTo(quayX, seabedY);
+    ctx.stroke();
+
+    // Quay mooring bollard & rubber cylindrical fender on quay face
+    ctx.fillStyle = "#2A2E34";
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.8;
+    ctx.fillRect(quayX - 24, pierDeckY - 18, 12, 18);
+    ctx.strokeRect(quayX - 24, pierDeckY - 18, 12, 18);
+    ctx.beginPath();
+    ctx.roundRect(quayX - 27, pierDeckY - 22, 18, 5, 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Quay fender block
+    ctx.fillStyle = "#23272D";
+    ctx.fillRect(quayX, pierDeckY + 26, 12, 68);
+    ctx.strokeRect(quayX, pierDeckY + 26, 12, 68);
+
+    // Pier datum label
+    ctx.textAlign = "left";
+    ctx.fillStyle = MUTED;
+    ctx.font = `italic 19px ${SERIF}`;
+    ctx.fillText("Pier deck (MSL +5.0 m)", 108, pierDeckY + 28);
+
+    // 4. "4 m" Reference Scale Bar on Pier (x = 122)
+    const scaleBarX = 122;
+    const scaleTopY = pierDeckY - 4.0 * scale; // 825 - 180 = 645 px
+    ctx.save();
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.moveTo(scaleBarX, scaleTopY);
+    ctx.lineTo(scaleBarX, pierDeckY);
+    ctx.moveTo(scaleBarX - 7, scaleTopY);
+    ctx.lineTo(scaleBarX + 7, scaleTopY);
+    ctx.moveTo(scaleBarX - 7, pierDeckY);
+    ctx.lineTo(scaleBarX + 7, pierDeckY);
+    ctx.stroke();
+
+    ctx.fillStyle = INK;
+    ctx.font = `600 20px ${SERIF}`;
+    ctx.textAlign = "right";
+    ctx.fillText("4 m", scaleBarX - 11, (scaleTopY + pierDeckY) * 0.5 + 7);
+    ctx.restore();
+
+    // 5. Hydraulic Gangway Pedestal Tower, HPU, Control Stand & Slewing Turntable
+    const pedW = 34;
+    const basePlateY = pierDeckY - 10;
+    const turntableY = pivotOy + 38; // 701 px
+
+    // M36-bolted base flange & triangular gussets
+    ctx.fillStyle = "#9AA2AE";
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.8;
+    ctx.fillRect(pivotOx - 34, basePlateY, 68, 10);
+    ctx.strokeRect(pivotOx - 34, basePlateY, 68, 10);
+
+    // 45-deg gusset plates
+    ctx.fillStyle = "#B8C0CA";
+    [
+      [pivotOx - 17, basePlateY, pivotOx - 31, basePlateY, pivotOx - 17, basePlateY - 22],
+      [pivotOx + 17, basePlateY, pivotOx + 31, basePlateY, pivotOx + 17, basePlateY - 22]
+    ].forEach(tri => {
+      ctx.beginPath();
+      ctx.moveTo(tri[0], tri[1]);
+      ctx.lineTo(tri[2], tri[3]);
+      ctx.lineTo(tri[4], tri[5]);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    });
+
+    // Main tubular steel pedestal column
+    const pedGrad = ctx.createLinearGradient(pivotOx - pedW / 2, 0, pivotOx + pedW / 2, 0);
+    pedGrad.addColorStop(0, "#E4E7EC");
+    pedGrad.addColorStop(0.5, "#B6BEC8");
+    pedGrad.addColorStop(1, "#7D8590");
+    ctx.fillStyle = pedGrad;
+    ctx.fillRect(pivotOx - pedW / 2, turntableY + 12, pedW, basePlateY - (turntableY + 12));
+    ctx.strokeRect(pivotOx - pedW / 2, turntableY + 12, pedW, basePlateY - (turntableY + 12));
+
+    // Slewing Turntable ring
+    ctx.fillStyle = KINETIA_DARK;
+    ctx.fillRect(pivotOx - 26, turntableY, 52, 12);
+    ctx.strokeRect(pivotOx - 26, turntableY, 52, 12);
+
+    // Upper rotating clevis mast & lower luffing cylinder bracket (LUFF_A)
+    const luffAx = pivotOx + CFG.luffA.x * scale;
+    const luffAy = pivotOy - CFG.luffA.y * scale;
+    ctx.fillStyle = "#AEB6C0";
+    ctx.beginPath();
+    ctx.moveTo(pivotOx - 16, turntableY);
+    ctx.lineTo(pivotOx - 14, pivotOy - 12);
+    ctx.lineTo(pivotOx + 14, pivotOy - 12);
+    ctx.lineTo(luffAx + 6, luffAy + 6);
+    ctx.lineTo(pivotOx + 22, turntableY);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Rear Operator Access Platform & Electro-Hydraulic Power Unit (HPU)
+    const platX = 156;
+    const platW = 104;
+    const platY = turntableY - 8; // 693 px
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 2.0;
+    // Platform support legs
+    ctx.beginPath();
+    ctx.moveTo(platX + 12, platY);
+    ctx.lineTo(platX + 12, pierDeckY);
+    ctx.moveTo(platX + platW - 10, platY);
+    ctx.lineTo(pivotOx - 17, platY + 34);
+    ctx.stroke();
+
+    // Platform deck & safety guardrail
+    ctx.fillStyle = "#C4CBD4";
+    ctx.fillRect(platX, platY, platW, 7);
+    ctx.strokeRect(platX, platY, platW, 7);
+
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.6;
+    ctx.strokeRect(platX + 4, platY - 38, platW - 8, 38);
+    ctx.beginPath();
+    ctx.moveTo(platX + 4, platY - 19);
+    ctx.lineTo(platX + platW - 4, platY - 19);
+    ctx.stroke();
+
+    // Inclined access ladder at rear of platform
+    ctx.beginPath();
+    ctx.moveTo(platX + 4, platY);
+    ctx.lineTo(platX - 24, pierDeckY);
+    ctx.moveTo(platX + 14, platY);
+    ctx.lineTo(platX - 14, pierDeckY);
+    ctx.stroke();
+    for (let step = 1; step <= 6; step++) {
+      const f = step / 7;
+      const rx1 = lerp(platX + 4, platX - 24, f);
+      const rx2 = lerp(platX + 14, platX - 14, f);
+      const ry = lerp(platY, pierDeckY, f);
+      ctx.beginPath();
+      ctx.moveTo(rx1, ry);
+      ctx.lineTo(rx2, ry);
+      ctx.stroke();
+    }
+
+    // 3-spool hydraulic control valve stand on platform
+    ctx.fillStyle = "#DCE1E7";
+    ctx.fillRect(platX + 68, platY - 34, 22, 34);
+    ctx.strokeRect(platX + 68, platY - 34, 22, 34);
+    [73, 79, 85].forEach(lx => {
+      ctx.beginPath();
+      ctx.moveTo(platX + lx, platY - 34);
+      ctx.lineTo(platX + lx + 3, platY - 44);
+      ctx.stroke();
+    });
+
+    // HPU Power Pack on pier deck
+    ctx.fillStyle = "#E4E8EE";
+    ctx.fillRect(172, pierDeckY - 46, 56, 46);
+    ctx.strokeRect(172, pierDeckY - 46, 56, 46);
+    ctx.fillStyle = KINETIA_MID;
+    ctx.fillRect(180, pierDeckY - 64, 34, 18);
+    ctx.strokeRect(180, pierDeckY - 64, 34, 18);
+
+    // 6. Telescopic Gangway Boom (Outer Truss + Sliding Inner Section) & Luffing Cylinder
+    const luffBx = pivotOx + kin.lugWorld.x * scale;
+    const luffBy = pivotOy - kin.lugWorld.y * scale;
+    const luffBarrelPx = 1.18 * scale;
+    drawHydraulicActuator(luffAx, luffAy, luffBx, luffBy, luffBarrelPx, state.mode);
+
+    const outerLenPx = 3.75 * scale; // Fixed outer boom section (3.75 m)
+    const totalLenPx = kin.totalSpanM * scale;
+    const innerLenPx = 3.25 * scale;
+    const innerStartPx = totalLenPx - innerLenPx;
+
+    ctx.save();
+    ctx.translate(pivotOx, pivotOy);
+    ctx.rotate(-kin.thetaRad);
+
+    // Underside luffing lug bracket at x = 2.45 m, y_local = -0.42 m
+    const lugLocalX = CFG.luffBLocal.x * scale;
+    const lugLocalY = -CFG.luffBLocal.y * scale;
+    ctx.fillStyle = "#9AA2AE";
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(lugLocalX - 14, 6);
+    ctx.lineTo(lugLocalX - 5, lugLocalY + 4);
+    ctx.lineTo(lugLocalX + 5, lugLocalY + 4);
+    ctx.lineTo(lugLocalX + 14, 6);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Inner Sliding Telescopic Boom Section
+    const innerGrad = ctx.createLinearGradient(0, -14, 0, 6);
+    innerGrad.addColorStop(0, "#FFFFFF");
+    innerGrad.addColorStop(0.5, state.mode === "red" ? "#F7D9D6" : (state.mode === "blue" ? "#DCE9FA" : "#E6E9EE"));
+    innerGrad.addColorStop(1, "#AEB6C2");
+    ctx.fillStyle = innerGrad;
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.8;
+    ctx.fillRect(innerStartPx, -13, innerLenPx, 19);
+    ctx.strokeRect(innerStartPx, -13, innerLenPx, 19);
+
+    // Inner telescopic handrails & stanchions
+    ctx.strokeStyle = activeAccent;
+    ctx.lineWidth = 1.7;
+    ctx.beginPath();
+    ctx.moveTo(innerStartPx, -44);
+    ctx.lineTo(totalLenPx, -44);
+    ctx.moveTo(innerStartPx, -28);
+    ctx.lineTo(totalLenPx, -28);
+    ctx.stroke();
+
+    for (let sx = innerStartPx + 18; sx <= totalLenPx - 6; sx += 34) {
+      ctx.beginPath();
+      ctx.moveTo(sx, -13);
+      ctx.lineTo(sx, -44);
+      ctx.stroke();
+    }
+
+    // Outer Fixed Box-Truss Boom Section
+    const outerGrad = ctx.createLinearGradient(0, -17, 0, 9);
+    outerGrad.addColorStop(0, "#F4F6F9");
+    outerGrad.addColorStop(0.5, "#C8CFD8");
+    outerGrad.addColorStop(1, "#8D96A3");
+    ctx.fillStyle = outerGrad;
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 2.0;
+    ctx.fillRect(-12, -17, outerLenPx + 12, 26);
+    ctx.strokeRect(-12, -17, outerLenPx + 12, 26);
+
+    // Outer handrail stanchions & 3-tier rails
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.moveTo(-8, -50);
+    ctx.lineTo(outerLenPx, -50);
+    ctx.moveTo(-8, -33);
+    ctx.lineTo(outerLenPx, -33);
+    ctx.stroke();
+
+    for (let sx = 6; sx <= outerLenPx; sx += 36) {
+      ctx.beginPath();
+      ctx.moveTo(sx, -17);
+      ctx.lineTo(sx, -50);
+      ctx.stroke();
+    }
+
+    // Guide roller wheels at outer boom collar
+    [outerLenPx - 8].forEach(rx => {
+      ctx.fillStyle = KINETIA_DARK;
+      ctx.beginPath();
+      ctx.arc(rx, -15, 3.6, 0, Math.PI * 2);
+      ctx.arc(rx, 7, 3.6, 0, Math.PI * 2);
+      ctx.fill();
+    });
+
+    ctx.restore();
+
+    // Pivot pins on tower & luffing cylinder
+    drawMovingJoint(pivotOx, pivotOy, 5.2, activeAccent);
+    drawMovingJoint(luffAx, luffAy, 4.4, INK);
+    drawMovingJoint(luffBx, luffBy, 4.4, activeAccent);
+
+    // 7. Articulated Bulwark Ladder & Deck Caster Wheels (always rolling on shipDeckY)
+    const endX = pivotOx + kin.seawardEndX * scale;
+    const endY = pierDeckY - kin.seawardEndY * scale;
+    const ladderDx = 24; // Slight seaward inclination (0.53 m)
+    const wheelX = endX + ladderDx;
+    const wheelR = 6.5;
+    const wheelCenterY = shipDeckY - wheelR;
+
+    ctx.save();
+    // Ladder stringers
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.moveTo(endX, endY);
+    ctx.lineTo(wheelX, wheelCenterY - 4);
+    ctx.moveTo(endX + 10, endY);
+    ctx.lineTo(wheelX + 10, wheelCenterY - 4);
+    ctx.stroke();
+
+    // Ladder handrail
+    ctx.strokeStyle = activeAccent;
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.moveTo(endX + 4, endY - 34);
+    ctx.lineTo(wheelX + 8, wheelCenterY - 36);
+    ctx.lineTo(wheelX + 8, wheelCenterY - 4);
+    ctx.stroke();
+
+    // 5 horizontal self-leveling steps
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.8;
+    for (let s = 1; s <= 5; s++) {
+      const f = s / 6;
+      const sx = lerp(endX, wheelX, f);
+      const sy = lerp(endY, wheelCenterY - 4, f);
+      ctx.beginPath();
+      ctx.moveTo(sx - 2, sy);
+      ctx.lineTo(sx + 12, sy);
+      ctx.stroke();
+    }
+
+    // Polyurethane caster wheel resting directly on weather deck
+    ctx.fillStyle = activeAccent;
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.arc(wheelX + 5, wheelCenterY, wheelR, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    drawMovingJoint(endX + 4, endY, 4.4, activeAccent);
+    ctx.restore();
+
+    // 8. Dynamic Tidal Harbor Water Layer & Surface Wave Line (Crossed by Rigid Hull)
+    const wavePhase = state.t * 3.1;
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(quayX, tideWaterY);
+    for (let x = quayX; x <= 984; x += 12) {
+      const wy = tideWaterY + Math.sin(x * 0.042 + wavePhase) * 2.6;
+      ctx.lineTo(x, wy);
+    }
+    ctx.lineTo(984, seabedY);
+    ctx.lineTo(quayX, seabedY);
+    ctx.closePath();
+    ctx.fillStyle = "rgba(36, 107, 206, 0.16)";
+    ctx.fill();
+
+    ctx.beginPath();
+    ctx.moveTo(quayX, tideWaterY);
+    for (let x = quayX; x <= 984; x += 12) {
+      const wy = tideWaterY + Math.sin(x * 0.042 + wavePhase) * 2.6;
+      ctx.lineTo(x, wy);
+    }
+    ctx.strokeStyle = BLUE;
+    ctx.lineWidth = 2.0;
+    ctx.stroke();
+    ctx.restore();
+
+    // Subtle seabed datum line
+    ctx.strokeStyle = "#9BA0A6";
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(quayX, seabedY);
+    ctx.lineTo(984, seabedY);
+    ctx.stroke();
+
+    // 9. Top-Right Live State Readout (x = 984, clear of bridge & mast)
+    const signStr = kin.thetaDeg > 0.05 ? "+" : (kin.thetaDeg < -0.05 ? "−" : "");
+    const degAbs = Math.abs(kin.thetaDeg).toFixed(1);
+    ctx.textAlign = "right";
+    ctx.fillStyle = INK;
+    ctx.font = `700 40px ${SERIF}`;
+    ctx.fillText(`θ = ${signStr}${degAbs}°`, 984, 294);
+
+    ctx.fillStyle = activeAccent;
+    ctx.font = `700 22px ${SERIF}`;
+    ctx.fillText(state.phase, 984, 330);
+
+    ctx.fillStyle = MUTED;
+    ctx.font = `400 21px ${SERIF}`;
+    ctx.fillText(`Span L = ${kin.totalSpanM.toFixed(2)} m · ${kin.pressureBar} bar`, 984, 364);
+    ctx.textAlign = "left";
+  }
+
+  // =========================================================================
+  // BAND 3: LIVE TWO-LINE EQUATIONS (y = 1185 & y = 1245)
+  // =========================================================================
+  function renderLiveEquations(state) {
+    const kin = state.kin;
+    const activeColor = state.mode === "red" ? RED : (state.mode === "blue" ? BLUE : KINETIA_DARK);
+
+    const extStr = `${kin.extM.toFixed(2)} m`;
+    const spanStr = `${kin.totalSpanM.toFixed(2)} m`;
+    const luffStr = `${Math.round(kin.luffCylLenMm).toLocaleString("en-US")} mm`;
+    const pressStr = `${kin.pressureBar} bar`;
+
+    // Line 1: Span: 5.15 m + ΔL (2:1 chain) = L
+    ctx.font = `400 34px ${SERIF}`;
+    const l1A = `Span: 5.15 m + `;
+    const l1B = ` (2:1 chain) = `;
+    const w1A = ctx.measureText(l1A).width;
+    const w1B = ctx.measureText(l1B).width;
+
+    ctx.font = `700 34px ${SERIF}`;
+    const w1Val1 = ctx.measureText(extStr).width;
+    const w1Val2 = ctx.measureText(spanStr).width;
+    const x1Start = 540 - (w1A + w1Val1 + w1B + w1Val2) / 2;
+
+    ctx.textAlign = "left";
+    ctx.fillStyle = INK;
+    ctx.font = `400 34px ${SERIF}`;
+    ctx.fillText(l1A, x1Start, 1185);
+
+    ctx.fillStyle = activeColor;
+    ctx.font = `700 34px ${SERIF}`;
+    ctx.fillText(extStr, x1Start + w1A, 1185);
+
+    ctx.fillStyle = INK;
+    ctx.font = `400 34px ${SERIF}`;
+    ctx.fillText(l1B, x1Start + w1A + w1Val1, 1185);
+
+    ctx.fillStyle = activeColor;
+    ctx.font = `700 34px ${SERIF}`;
+    ctx.fillText(spanStr, x1Start + w1A + w1Val1 + w1B, 1185);
+
+    // Line 2: Luff cyl: 1,842 mm (+292 mm)  |  P = 148 bar
+    ctx.font = `400 34px ${SERIF}`;
+    const l2A = `Luff cylinder: `;
+    const l2B = ` (+${Math.round(kin.luffStrokeMm)} mm)  |  P = `;
+    const w2A = ctx.measureText(l2A).width;
+    const w2B = ctx.measureText(l2B).width;
+
+    ctx.font = `700 34px ${SERIF}`;
+    const w2Val1 = ctx.measureText(luffStr).width;
+    const w2Val2 = ctx.measureText(pressStr).width;
+    const x2Start = 540 - (w2A + w2Val1 + w2B + w2Val2) / 2;
+
+    ctx.fillStyle = INK;
+    ctx.font = `400 34px ${SERIF}`;
+    ctx.fillText(l2A, x2Start, 1245);
+
+    ctx.fillStyle = BLUE;
+    ctx.font = `700 34px ${SERIF}`;
+    ctx.fillText(luffStr, x2Start + w2A, 1245);
+
+    ctx.fillStyle = INK;
+    ctx.font = `400 34px ${SERIF}`;
+    ctx.fillText(l2B, x2Start + w2A + w2Val1, 1245);
+
+    ctx.fillStyle = state.mode === "red" ? RED : BLUE;
+    ctx.font = `700 34px ${SERIF}`;
+    ctx.fillText(pressStr, x2Start + w2A + w2Val1 + w2B, 1245);
+  }
+
+  // =========================================================================
+  // BAND 4: DUAL BOTTOM TELEMETRY PANELS (INCLINOMETER + TIDE/HEAVE TIMELINE)
+  // =========================================================================
+  function renderBottomTelemetryPanels(state) {
+    const activeAccent = state.mode === "red" ? RED : (state.mode === "blue" ? BLUE : KINETIA_DARK);
+
+    // -----------------------------------------------------------------------
+    // LEFT PANEL: Semicircular Luffing Pitch Inclinometer (cx = 310, cy = 1585, R = 175)
+    // -----------------------------------------------------------------------
+    const cx = 310;
+    const cy = 1585;
+    const R = 175;
+
+    ctx.textAlign = "center";
+    ctx.fillStyle = INK;
+    ctx.font = `400 23px ${SERIF}`;
+    ctx.fillText("boom luffing pitch θ / °", cx, 1344);
+
+    // Map angle [-25°, +25°] across semicircular arc [PI, 2*PI]
+    const degToDialRad = (deg) => Math.PI + ((deg + 25) / 50) * Math.PI;
+
+    // Base dial arc
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(cx, cy, R, Math.PI, Math.PI * 2, false);
+    ctx.lineWidth = 10;
+    ctx.strokeStyle = "#ECEEF2";
+    ctx.stroke();
+
+    // Negative operational zone (-18° to 0°) in RED
+    ctx.beginPath();
+    ctx.arc(cx, cy, R, degToDialRad(-18), degToDialRad(0), false);
+    ctx.lineWidth = 10;
+    ctx.strokeStyle = "rgba(200, 50, 40, 0.28)";
+    ctx.stroke();
+
+    // Positive operational zone (0° to +22°) in BLUE
+    ctx.beginPath();
+    ctx.arc(cx, cy, R, degToDialRad(0), degToDialRad(22), false);
+    ctx.lineWidth = 10;
+    ctx.strokeStyle = "rgba(36, 107, 206, 0.28)";
+    ctx.stroke();
+
+    // Outer thin rim
+    ctx.beginPath();
+    ctx.arc(cx, cy, R + 5, Math.PI, Math.PI * 2, false);
+    ctx.lineWidth = 1.6;
+    ctx.strokeStyle = INK;
+    ctx.stroke();
+
+    // Radial graduation ticks every 5° (-25° to +25°)
+    for (let deg = -25; deg <= 25; deg += 5) {
+      const a = degToDialRad(deg);
+      const isMajor = deg % 10 === 0 || deg === 0;
+      const rIn = R - (isMajor ? 16 : 9);
+      const rOut = R + 5;
+      ctx.beginPath();
+      ctx.moveTo(cx + rIn * Math.cos(a), cy + rIn * Math.sin(a));
+      ctx.lineTo(cx + rOut * Math.cos(a), cy + rOut * Math.sin(a));
+      ctx.strokeStyle = deg === 0 ? INK : MUTED;
+      ctx.lineWidth = isMajor ? 2.0 : 1.2;
+      ctx.stroke();
+
+      if (deg === -20 || deg === 0 || deg === 20) {
+        const lblR = R - 32;
+        ctx.fillStyle = deg > 0 ? BLUE : (deg < 0 ? RED : INK);
+        ctx.font = `600 18px ${SERIF}`;
+        ctx.fillText(deg > 0 ? `+${deg}°` : `${deg}°`, cx + lblR * Math.cos(a), cy + lblR * Math.sin(a) + 6);
+      }
+    }
+
+    // Operational limit ticks at -18° and +22°
+    [-18, 22].forEach(lim => {
+      const a = degToDialRad(lim);
+      ctx.beginPath();
+      ctx.moveTo(cx + (R - 20) * Math.cos(a), cy + (R - 20) * Math.sin(a));
+      ctx.lineTo(cx + (R + 10) * Math.cos(a), cy + (R + 10) * Math.sin(a));
+      ctx.strokeStyle = lim > 0 ? BLUE : RED;
+      ctx.lineWidth = 2.4;
+      ctx.stroke();
+    });
+
+    // Pivoted inclinometer needle
+    const needleAng = degToDialRad(state.thetaDeg);
+    const tipX = cx + (R - 14) * Math.cos(needleAng);
+    const tipY = cy + (R - 14) * Math.sin(needleAng);
+    const tailX = cx - 22 * Math.cos(needleAng);
+    const tailY = cy - 22 * Math.sin(needleAng);
+
+    ctx.strokeStyle = activeAccent;
+    ctx.lineWidth = 3.6;
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.moveTo(tailX, tailY);
+    ctx.lineTo(tipX, tipY);
+    ctx.stroke();
+
+    // Center pivot hub
+    ctx.beginPath();
+    ctx.arc(cx, cy, 9, 0, Math.PI * 2);
+    ctx.fillStyle = INK;
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(cx, cy, 4, 0, Math.PI * 2);
+    ctx.fillStyle = "#FFFFFF";
+    ctx.fill();
+
+    // Digital readout below dial
+    const signStr = state.thetaDeg > 0.05 ? "+" : (state.thetaDeg < -0.05 ? "−" : "");
+    ctx.fillStyle = activeAccent;
+    ctx.font = `700 32px ${SERIF}`;
+    ctx.fillText(`θ = ${signStr}${Math.abs(state.thetaDeg).toFixed(1)}°`, cx, cy + 48);
+
+    ctx.fillStyle = MUTED;
+    ctx.font = `italic 19px ${SERIF}`;
+    ctx.fillText("operating envelope −18° … +22°", cx, cy + 78);
+    ctx.restore();
+
+    // -----------------------------------------------------------------------
+    // RIGHT PANEL: Tide / Ship Deck-Heave Timeline (gx = 570, gy = 1370, gw = 380, gh = 330)
+    // -----------------------------------------------------------------------
+    const gx = 570;
+    const gy = 1370;
+    const gw = 380;
+    const gh = 330;
+
+    ctx.textAlign = "left";
+    ctx.fillStyle = INK;
+    ctx.font = `400 23px ${SERIF}`;
+    ctx.fillText("ship deck heave Δh / m", gx, 1344);
+
+    // Sample full cycle curve analytically
+    const samples = [];
+    const N = 140;
+    for (let i = 0; i <= N; i++) {
+      const ts = (i / N) * DURATION;
+      const st = getStateAtTime(ts);
+      samples.push({ t: ts, h: st.kin.deckRelPierM, mode: st.mode });
+    }
+
+    const yMin = -0.6;
+    const yMax = 5.0;
+    const toPlotX = (ts) => gx + (ts / DURATION) * gw;
+    const toPlotY = (hm) => gy + gh * (1 - (hm - yMin) / (yMax - yMin));
+
+    const yZero = toPlotY(0.0);
+    const yMid = toPlotY(1.97);
+
+    // Horizontal grid lines & Y-axis ticks
+    [0, 2, 4].forEach(val => {
+      const yy = toPlotY(val);
+      ctx.strokeStyle = FAINT;
+      ctx.lineWidth = 1.3;
+      ctx.beginPath();
+      ctx.moveTo(gx, yy);
+      ctx.lineTo(gx + gw, yy);
+      ctx.stroke();
+
+      ctx.fillStyle = MUTED;
+      ctx.font = `400 18px ${SERIF}`;
+      ctx.textAlign = "right";
+      ctx.fillText(val > 0 ? `+${val}` : `${val}`, gx - 8, yy + 6);
+    });
+
+    // Dashed reference line at Δh = 0.00 m ("pier deck")
+    ctx.save();
+    ctx.setLineDash([4, 4]);
+    ctx.strokeStyle = "#7D828A";
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(gx, yZero);
+    ctx.lineTo(gx + gw, yZero);
+    ctx.stroke();
+    ctx.restore();
+
+    ctx.textAlign = "right";
+    ctx.fillStyle = MUTED;
+    ctx.font = `italic 17px ${SERIF}`;
+    ctx.fillText("pier deck (0 m)", gx + gw - 4, yZero - 6);
+
+    // Soft shaded tidal rise (blue) & tidal drop (red) regions relative to mid-tide baseline (1.97 m)
+    for (let i = 0; i < N; i++) {
+      const p0 = samples[i];
+      const p1 = samples[i + 1];
+      const x0 = toPlotX(p0.t);
+      const x1 = toPlotX(p1.t);
+      const py0 = toPlotY(p0.h);
+      const py1 = toPlotY(p1.h);
+
+      ctx.beginPath();
+      ctx.moveTo(x0, yMid);
+      ctx.lineTo(x0, py0);
+      ctx.lineTo(x1, py1);
+      ctx.lineTo(x1, yMid);
+      ctx.closePath();
+      ctx.fillStyle = (p0.h + p1.h) * 0.5 >= 1.97
+        ? "rgba(36, 107, 206, 0.13)"
+        : "rgba(200, 50, 40, 0.13)";
+      ctx.fill();
+    }
+
+    // Plot curve colored by tidal phase
+    for (let i = 0; i < N; i++) {
+      const p0 = samples[i];
+      const p1 = samples[i + 1];
+      ctx.beginPath();
+      ctx.moveTo(toPlotX(p0.t), toPlotY(p0.h));
+      ctx.lineTo(toPlotX(p1.t), toPlotY(p1.h));
+      ctx.strokeStyle = p0.mode === "red" ? RED : (p0.mode === "blue" ? BLUE : KINETIA_DARK);
+      ctx.lineWidth = 3.0;
+      ctx.stroke();
+    }
+
+    // Axes lines
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 2.0;
+    ctx.beginPath();
+    ctx.moveTo(gx, gy);
+    ctx.lineTo(gx, gy + gh);
+    ctx.lineTo(gx + gw, gy + gh);
+    ctx.stroke();
+
+    // Key State vertical dashed markers (1, 2, 3)
+    CFG.keyStates.forEach(ks => {
+      const mx = toPlotX(ks.tMark);
+      ctx.save();
+      ctx.setLineDash([4, 4]);
+      ctx.strokeStyle = "#9BA0A6";
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(mx, gy + 18);
+      ctx.lineTo(mx, gy + gh);
+      ctx.stroke();
+      ctx.restore();
+
+      ctx.textAlign = "center";
+      ctx.fillStyle = INK;
+      ctx.font = `700 18px ${SERIF}`;
+      ctx.fillText(ks.shortLabel, mx, gy + gh + 22);
+    });
+
+    // Annotated heave range & subtitle
+    ctx.textAlign = "left";
+    ctx.fillStyle = BLUE;
+    ctx.font = `600 18px ${SERIF}`;
+    ctx.fillText("Δh = −0.16 m … +4.55 m", gx + 10, gy + 22);
+
+    ctx.textAlign = "right";
+    ctx.fillStyle = MUTED;
+    ctx.font = `italic 18px ${SERIF}`;
+    ctx.fillText("ship deck vs pier MSL", gx + gw, gy + gh + 48);
+
+    // Live playhead vertical dashed line + active dot
+    const curX = toPlotX(state.t);
+    const curY = toPlotY(state.kin.deckRelPierM);
+    ctx.save();
+    ctx.setLineDash([3, 3]);
+    ctx.strokeStyle = "#6E747D";
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(curX, gy);
+    ctx.lineTo(curX, gy + gh);
+    ctx.stroke();
+    ctx.restore();
+
+    ctx.beginPath();
+    ctx.arc(curX, curY, 6.8, 0, Math.PI * 2);
+    ctx.fillStyle = activeAccent;
+    ctx.fill();
+    ctx.strokeStyle = "#FFFFFF";
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
+  }
+
+  // =========================================================================
+  // MAIN ANIMATION LOOP & KEYBOARD PRODUCTION CONTROLS
+  // =========================================================================
+  function loop(ts) {
+    if (!lastTs) lastTs = ts;
+    const dt = (ts - lastTs) / 1000;
+    lastTs = ts;
+
+    if (!paused && manualHold === null) {
+      simTime = (simTime + dt) % DURATION;
+    } else if (manualHold !== null) {
+      simTime = manualHold;
+    }
+
+    const state = getStateAtTime(simTime);
+    updateSoundEffects(state);
+
+    ctx.fillStyle = BG;
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    renderHeader();
+    renderLeftFullSystemElevation(state);
+    renderLiveEquations(state);
+    renderBottomTelemetryPanels(state);
+
+    // Band 5: One-line summary & footer stamps
+    ctx.textAlign = "center";
+    ctx.fillStyle = MUTED;
+    ctx.font = `400 22px ${SERIF}`;
+    ctx.fillText("blue = tidal rise & boom luffing (+22°); red = tidal drop (−18°); 2:1 chain extends span 5.15–6.90 m.", 540, 1854);
+
+    renderFooterEpisodeCode(96, 1898);
+    renderFooterBrandStamp(984, 1898);
+
+    requestAnimationFrame(loop);
+  }
+
+  try { initAudioEngine(); } catch (_) {}
+  window.addEventListener("pointerdown", () => {
+    initAudioEngine();
+  }, { once: false });
+
+  let isRecording = false;
+  function start14sRecording() {
+    if (isRecording) return;
+    initAudioEngine();
+
+    manualHold = null;
+    paused = false;
+    simTime = 0;
+    soundEngine.prevSimTime = 0;
+    soundEngine.lastDetentId = "";
+
+    const videoStream = canvas.captureStream(60);
+    const combinedStream = new MediaStream([
+      ...videoStream.getVideoTracks(),
+      ...soundEngine.mediaDest.stream.getAudioTracks()
+    ]);
+
+    const mimeTypes = [
+      "video/webm;codecs=vp9,opus",
+      "video/webm;codecs=vp8,opus",
+      "video/webm"
+    ];
+    const mimeType = mimeTypes.find(m => MediaRecorder.isTypeSupported(m)) || "";
+    const recorder = mimeType
+      ? new MediaRecorder(combinedStream, { mimeType, videoBitsPerSecond: 14000000 })
+      : new MediaRecorder(combinedStream);
+
+    const chunks = [];
+    recorder.ondataavailable = (e) => {
+      if (e.data && e.data.size > 0) chunks.push(e.data);
+    };
+    recorder.onstop = () => {
+      const blob = new Blob(chunks, { type: recorder.mimeType || "video/webm" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.style.display = "none";
+      a.href = url;
+      a.download = "LAB-003-01_9x16_en.webm";
+      document.body.appendChild(a);
+      a.click();
+      setTimeout(() => {
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+      }, 250);
+      isRecording = false;
+    };
+
+    isRecording = true;
+    recorder.start();
+    setTimeout(() => {
+      if (recorder.state !== "inactive") recorder.stop();
+    }, DURATION * 1000 + 80);
+  }
+
+  // Headless keyboard shortcuts: [R] Record 14s Video+Audio | [M] Mute | [Space] Pause | [1/2/3/0] Key States
+  window.addEventListener("keydown", (e) => {
+    const key = e.key.toLowerCase();
+    if (key === "r") {
+      start14sRecording();
+    } else if (key === "m") {
+      if (!soundEngine.ctx) {
+        initAudioEngine();
+      } else if (soundEngine.enabled) {
+        soundEngine.enabled = false;
+        const now = soundEngine.ctx.currentTime;
+        soundEngine.harborGain.gain.setTargetAtTime(0, now, 0.04);
+        soundEngine.hpuGain.gain.setTargetAtTime(0, now, 0.04);
+      } else {
+        initAudioEngine();
+      }
+    } else if (e.code === "Space") {
+      e.preventDefault();
+      initAudioEngine();
+      manualHold = null;
+      paused = !paused;
+    } else if (key === "1") {
+      initAudioEngine();
+      manualHold = 1.2;  // Key State 1: Mid tide (0.0 deg, L = 5.15 m)
+      playMechanicalDetent(820, 195, 0.14);
+    } else if (key === "2") {
+      initAudioEngine();
+      manualHold = 5.8;  // Key State 2: High tide peak (+22.0 deg, L = 6.90 m)
+      playMechanicalDetent(920, 210, 0.14);
+    } else if (key === "3") {
+      initAudioEngine();
+      manualHold = 10.6; // Key State 3: Low tide trough (-18.0 deg, L = 6.65 m)
+      playMechanicalDetent(720, 175, 0.17);
+    } else if (key === "0") {
+      initAudioEngine();
+      manualHold = null;
+      paused = false;
+    }
+  });
+
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>
