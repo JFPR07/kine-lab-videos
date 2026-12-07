@@ -1,12 +1,50 @@
-## Social Media Copy
+# LAB-002-01 — Social Media Copy & Metadata
 
-⚓ Stopping a 50,000-ton ship at the dock: rigid concrete wall, or progressive hollow-cylinder buckling? If a 54,500-ton displacement tanker berthing at 0.16 m/s (0.31 knots) struck a bare concrete breasting dolphin, stopping over just a few millimeters would generate catastrophic reaction forces and buckle the vessel's side shell plating—so marine terminals rely on hollow cylindrical rubber cell fenders coupled to symmetric square frontal panels.
-
-• **Hollow-Cylinder Geometry & Symmetric Square Panel:** Anchored to the reinforced concrete pile cap via eight M48 stainless-steel rods on a Ø1,800 mm bolt circle, the Maritime MCS 1600 G2.0 cell fender (H₀ = 1,600 mm, Ø2,000 mm flange, Ø920 mm inner bore) is centered symmetrically behind a 3,000 × 3,000 mm closed-back steel frontal frame faced with a 40 mm low-friction UHMW-PE pad and stabilized by 36 mm tension and 28 mm weight chains.
-• **Progressive Buckling Reaction Plateau:** Unlike a linear coil spring whose force spikes proportionally to stroke, the thick elastomeric walls fold outward radially around 27% deflection (δ = 432 mm) and maintain a nearly constant reaction plateau (~1,453 kN) up to 52.5% rated deflection (δ = 840 mm)—absorbing E = 1,020 kN·m of berthing kinetic energy while spreading hull contact pressure uniformly to 161 kPa (well below the 200 kPa BSI 6349-4 hull limit).
-• **Viscoelastic Hysteresis Damping:** During unloading, natural/SBR elastomer hysteresis dissipates ~40% of the absorbed kinetic energy internally, preventing violent vessel rebound off the pier (1080×1920 vertical cutaway · 4× slower inspection cycle).
+- **Episode ID:** `LAB-002-01`
+- **Topic:** Hollow Cylindrical Rubber Cell Fender — Progressive Buckling Physics
+- **Format:** `1080×1920` (9:16), `60 fps`, `14 Mbps`, `14 s` cycle (4× slower inspection scale)
+- **Scheduled Release:** `2026-12-07` at `18:00` (VET / UTC-4)
+- **Cover / Thumbnail Frame:** `0:09` (Pos 3: `52.5%` rated load, `δ = 839 mm`, `R = 1,452 kN`, `E = 1,019 kN·m`)
 
 ---
+
+## YouTube Shorts
+
+### Title
+```text
+How a Hollow Rubber Cell Fender Stops a 50,000-Ton Ship ⚓ | Progressive Buckling Physics
+```
+
+### Description
+```text
+⚓ Stopping a 50,000-ton ship at the dock: rigid concrete wall, or progressive hollow-cylinder buckling? If a 50,000-ton class tanker (54,500 t displacement) berthing at 0.16 m/s (0.31 knots) struck a bare concrete breasting dolphin, stopping over just a few millimeters would generate catastrophic reaction forces and buckle the vessel's side shell plating—so marine terminals rely on hollow cylindrical rubber cell fenders coupled to symmetric square frontal panels.
+
+• Hollow-Cylinder Geometry & Symmetric Square Panel: Anchored to the reinforced concrete pile cap via eight M48 stainless-steel rods on a Ø1,800 mm bolt circle, the Maritime MCS 1600 G2.0 cell fender (H₀ = 1,600 mm, Ø2,000 mm flange, Ø920 mm inner bore) is centered symmetrically behind a 3,000 × 3,000 mm closed-back steel frontal frame faced with a 40 mm low-friction UHMW-PE pad and stabilized by 36 mm tension and 28 mm weight chains.
+• Progressive Buckling Reaction Plateau: Unlike a linear coil spring whose force spikes proportionally to stroke, the thick elastomeric walls fold outward radially around 27% deflection (δ = 432 mm) and maintain a nearly constant reaction plateau (~1,453 kN) up to 52.5% rated deflection (δ = 840 mm)—absorbing E = 1,020 kN·m of berthing kinetic energy while spreading hull contact pressure uniformly to 161 kPa (well below the 200 kPa BSI 6349-4 hull limit).
+• Viscoelastic Hysteresis Damping: During unloading, natural/SBR elastomer hysteresis dissipates ~40% of the absorbed kinetic energy internally, preventing violent vessel rebound off the pier.
+
+Illustrative marine berthing reference case · 14 s simulation cycle · 4× slower inspection scale — KINE lab | by KINETIA.
+
+#KINElab #KINETIA #MarineEngineering #PortEngineering #MechanicalEngineering #StructuralEngineering #Physics #Simulation
+```
+
+---
+
+## Instagram Reels
+
+### Caption
+```text
+⚓ Stopping a 50,000-ton ship at the dock: rigid concrete wall, or progressive hollow-cylinder buckling? If a 50,000-ton class tanker (54,500 t displacement) berthing at 0.16 m/s (0.31 knots) struck a bare concrete breasting dolphin, stopping over just a few millimeters would generate catastrophic reaction forces and buckle the vessel's side shell plating—so marine terminals rely on hollow cylindrical rubber cell fenders coupled to symmetric square frontal panels.
+
+• Hollow-Cylinder Geometry & Symmetric Square Panel: Anchored to the reinforced concrete pile cap via eight M48 stainless-steel rods on a Ø1,800 mm bolt circle, the Maritime MCS 1600 G2.0 cell fender (H₀ = 1,600 mm, Ø2,000 mm flange, Ø920 mm inner bore) is centered symmetrically behind a 3,000 × 3,000 mm closed-back steel frontal frame faced with a 40 mm low-friction UHMW-PE pad and stabilized by 36 mm tension and 28 mm weight chains.
+• Progressive Buckling Reaction Plateau: Unlike a linear coil spring whose force spikes proportionally to stroke, the thick elastomeric walls fold outward radially around 27% deflection (δ = 432 mm) and maintain a nearly constant reaction plateau (~1,453 kN) up to 52.5% rated deflection (δ = 840 mm)—absorbing E = 1,020 kN·m of berthing kinetic energy while spreading hull contact pressure uniformly to 161 kPa (well below the 200 kPa BSI 6349-4 hull limit).
+• Viscoelastic Hysteresis Damping: During unloading, natural/SBR elastomer hysteresis dissipates ~40% of the absorbed kinetic energy internally, preventing violent vessel rebound off the pier.
+
+Illustrative marine berthing reference case · 14 s simulation cycle · 4× slower inspection scale — KINE lab | by KINETIA.
+Full engineering simulation library on YouTube: @kinelab.kinetia
+
+#KINElab #KINETIA #MarineEngineering #PortEngineering #MechanicalEngineering #StructuralEngineering #Physics #Simulation
+```
 
 ## Technical Parameters
 
