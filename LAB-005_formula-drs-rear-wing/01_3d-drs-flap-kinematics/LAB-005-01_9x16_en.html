@@ -1,1 +1,2848 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>KINE lab | by KINETIA — Formula DRS Rear Wing 3D Kinematics (1080×1920)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=STIX+Two+Text:ital,wght@0,400;0,600;0,700;1,400&family=Space+Grotesk:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    width: 100%;
+    height: 100%;
+    background: #111315;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+  }
+  canvas {
+    width: auto;
+    height: auto;
+    max-width: 100vw;
+    max-height: min(100dvh, 1920px);
+    aspect-ratio: 9 / 16;
+    display: block;
+    background: #FFFFFF;
+    box-shadow: 0 24px 64px rgba(0, 0, 0, 0.7);
+  }
+</style>
+</head>
+<body>
+<canvas id="scene" width="1080" height="1920"></canvas>
 
+<script>
+(() => {
+  const canvas = document.getElementById("scene");
+  const ctx = canvas.getContext("2d");
+
+  // ==================== [ZONE 1: LOCKED CORE — NO TOCAR EN ITERACIONES] ====================
+  const SERIF = "'STIX Two Text', 'Latin Modern Roman', 'CMU Serif', 'Times New Roman', Georgia, serif";
+  const BRAND_FONT = "'Space Grotesk', system-ui, -apple-system, sans-serif";
+
+  // KINETIA & Editorial Technical Palette
+  const BG = "#FFFFFF";
+  const INK = "#16181A";
+  const MUTED = "#555A60";
+  const FAINT = "#D8DADF";
+  const BLUE = "#246BCE";
+  const RED = "#C83228";
+  const HATCH_BG = "#F1EFE9";
+
+  const KINETIA_DARK = "#1F3A34";
+  const KINETIA_MID = "#4D7C71";
+  const KINETIA_LIGHT = "#6BA395";
+
+  // -------------------------------------------------------------------------
+  // 0. PROCEDURAL FOLEY SOUND ENGINE (MOBILE-SPEAKER CALIBRATED, NO VOICE)
+  // -------------------------------------------------------------------------
+  const soundEngine = {
+    ctx: null,
+    masterGain: null,
+    mediaDest: null,
+    enabled: false,
+    aeroGain: null,
+    aeroFilter: null,
+    servoGain: null,
+    servoOsc: null,
+    servoHarmonicOsc: null,
+    prevSimTime: 0,
+    lastDetentId: ""
+  };
+
+  function initAudioEngine(forcedCtx) {
+    if (!soundEngine.ctx) {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      const ac = forcedCtx || new AudioCtx();
+      soundEngine.ctx = ac;
+
+      const master = ac.createGain();
+      master.gain.value = 0.78;
+      master.connect(ac.destination);
+
+      const mediaDest = ac.createMediaStreamDestination ? ac.createMediaStreamDestination() : null;
+      if (mediaDest) master.connect(mediaDest);
+      if (forcedCtx) master.connect(ac.destination);
+
+      soundEngine.masterGain = master;
+      soundEngine.mediaDest = mediaDest;
+
+      // 1. Continuous Aerodynamic Airflow & Wake Turbulence
+      const bufSize = ac.sampleRate * 2;
+      const noiseBuf = ac.createBuffer(1, bufSize, ac.sampleRate);
+      const data = noiseBuf.getChannelData(0);
+      let b0 = 0, b1 = 0, b2 = 0;
+      for (let i = 0; i < bufSize; i++) {
+        const white = Math.random() * 2 - 1;
+        b0 = 0.996 * b0 + white * 0.032;
+        b1 = 0.980 * b1 + white * 0.038;
+        b2 = 0.940 * b2 + white * 0.055;
+        data[i] = (b0 + b1 + b2 + white * 0.03) * 0.85;
+      }
+
+      const noiseSrc = ac.createBufferSource();
+      noiseSrc.buffer = noiseBuf;
+      noiseSrc.loop = true;
+
+      const aeroFilter = ac.createBiquadFilter();
+      aeroFilter.type = "bandpass";
+      aeroFilter.frequency.value = 380;
+      aeroFilter.Q.value = 1.05;
+
+      const aeroGain = ac.createGain();
+      aeroGain.gain.value = 0.0;
+
+      noiseSrc.connect(aeroFilter);
+      aeroFilter.connect(aeroGain);
+      aeroGain.connect(master);
+      noiseSrc.start();
+
+      soundEngine.aeroFilter = aeroFilter;
+      soundEngine.aeroGain = aeroGain;
+
+      // 2. 180-bar Hydraulic Actuator Stroke Whir
+      const servoOsc = ac.createOscillator();
+      servoOsc.type = "triangle";
+      servoOsc.frequency.value = 195;
+
+      const servoHarmonicOsc = ac.createOscillator();
+      servoHarmonicOsc.type = "sine";
+      servoHarmonicOsc.frequency.value = 390;
+
+      const servoFilter = ac.createBiquadFilter();
+      servoFilter.type = "bandpass";
+      servoFilter.frequency.value = 440;
+      servoFilter.Q.value = 1.6;
+
+      const servoGain = ac.createGain();
+      servoGain.gain.value = 0.0;
+
+      servoOsc.connect(servoFilter);
+      servoHarmonicOsc.connect(servoFilter);
+      servoFilter.connect(servoGain);
+      servoGain.connect(master);
+
+      servoOsc.start();
+      servoHarmonicOsc.start();
+
+      soundEngine.servoOsc = servoOsc;
+      soundEngine.servoHarmonicOsc = servoHarmonicOsc;
+      soundEngine.servoGain = servoGain;
+    }
+
+    if (!forcedCtx && soundEngine.ctx.state === "suspended") {
+      soundEngine.ctx.resume();
+    }
+    soundEngine.enabled = true;
+  }
+
+  function playMechanicalDetent(freq = 940, bodyFreq = 215, gainLevel = 0.16) {
+    if (!soundEngine.enabled || !soundEngine.ctx) return;
+    const ac = soundEngine.ctx;
+    const now = ac.currentTime;
+
+    const osc = ac.createOscillator();
+    const g = ac.createGain();
+    osc.type = "sine";
+    osc.frequency.setValueAtTime(freq, now);
+    osc.frequency.exponentialRampToValueAtTime(freq * 0.28, now + 0.028);
+
+    g.gain.setValueAtTime(gainLevel, now);
+    g.gain.exponentialRampToValueAtTime(0.0008, now + 0.032);
+
+    osc.connect(g);
+    g.connect(soundEngine.masterGain);
+    osc.start(now);
+    osc.stop(now + 0.035);
+
+    const bodyOsc = ac.createOscillator();
+    const bodyG = ac.createGain();
+    bodyOsc.type = "triangle";
+    bodyOsc.frequency.setValueAtTime(bodyFreq, now);
+    bodyOsc.frequency.exponentialRampToValueAtTime(95, now + 0.048);
+
+    bodyG.gain.setValueAtTime(gainLevel * 0.85, now);
+    bodyG.gain.exponentialRampToValueAtTime(0.0008, now + 0.052);
+
+    bodyOsc.connect(bodyG);
+    bodyG.connect(soundEngine.masterGain);
+    bodyOsc.start(now);
+    bodyOsc.stop(now + 0.056);
+  }
+
+  function playOpticalFocusPing(isAlert = false) {
+    if (!soundEngine.enabled || !soundEngine.ctx) return;
+    const ac = soundEngine.ctx;
+    const now = ac.currentTime;
+
+    const baseFreq = isAlert ? 880 : 740;
+    const osc = ac.createOscillator();
+    const g = ac.createGain();
+    osc.type = "sine";
+    osc.frequency.setValueAtTime(baseFreq, now);
+    osc.frequency.exponentialRampToValueAtTime(baseFreq * 1.22, now + 0.15);
+
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(0.052, now + 0.018);
+    g.gain.exponentialRampToValueAtTime(0.0005, now + 0.22);
+
+    osc.connect(g);
+    g.connect(soundEngine.masterGain);
+    osc.start(now);
+    osc.stop(now + 0.24);
+  }
+
+  function updateSoundEffects(state) {
+    if (!soundEngine.enabled || !soundEngine.ctx) return;
+    if (soundEngine.ctx.state === "suspended") return;
+
+    const ac = soundEngine.ctx;
+    const now = ac.currentTime;
+
+    const speedNorm = Math.max(0, Math.min(1, (state.speedKmh - 230) / 105));
+    // Turbulence drops cleanly when DRS opens (u -> 1), spikes when closed under braking
+    const closedTurbulence = (1 - state.u) * 0.052;
+    const brakeBoost = state.mode === "red" ? 0.035 : 0.0;
+    const targetAeroGain = Math.min(0.18, 0.035 + speedNorm * 0.075 + closedTurbulence + brakeBoost);
+    const targetAeroFreq = state.u > 0.5
+      ? 520 + speedNorm * 320
+      : 340 + speedNorm * 280;
+
+    soundEngine.aeroGain.gain.setTargetAtTime(targetAeroGain, now, 0.055);
+    soundEngine.aeroFilter.frequency.setTargetAtTime(targetAeroFreq, now, 0.055);
+    soundEngine.aeroFilter.Q.setTargetAtTime(state.u > 0.5 ? 1.55 : 0.85, now, 0.07);
+
+    const rateAbs = Math.abs(state.uRate);
+    const isMoving = !paused && manualHold === null && rateAbs > 0.04;
+    const targetServoGain = isMoving ? Math.min(0.088, 0.028 + rateAbs * 0.025) : 0.0;
+    const baseServoHz = state.uRate >= 0 ? 205 : 172;
+
+    soundEngine.servoGain.gain.setTargetAtTime(targetServoGain, now, 0.03);
+    soundEngine.servoOsc.frequency.setTargetAtTime(baseServoHz, now, 0.035);
+    soundEngine.servoHarmonicOsc.frequency.setTargetAtTime(baseServoHz * 2.0, now, 0.035);
+
+    const t = state.t;
+    const prevT = soundEngine.prevSimTime;
+    if (!paused && manualHold === null) {
+      if (prevT > t) {
+        soundEngine.lastDetentId = "";
+      }
+      const events = [
+        { id: "drs_open_ping", mark: 2.15, fn: () => playOpticalFocusPing(false) },
+        { id: "drs_open_snap", mark: 2.22, fn: () => playMechanicalDetent(980, 225, 0.17) },
+        { id: "drs_open_lock", mark: 2.68, fn: () => playMechanicalDetent(820, 195, 0.14) },
+        { id: "brake_ping",    mark: 9.55, fn: () => playOpticalFocusPing(true) },
+        { id: "brake_snap",    mark: 9.62, fn: () => playMechanicalDetent(1080, 240, 0.19) },
+        { id: "brake_seat",    mark: 9.96, fn: () => playMechanicalDetent(740, 180, 0.18) }
+      ];
+      for (const ev of events) {
+        if (prevT < ev.mark && t >= ev.mark && soundEngine.lastDetentId !== ev.id) {
+          soundEngine.lastDetentId = ev.id;
+          ev.fn();
+        }
+      }
+    }
+    soundEngine.prevSimTime = t;
+  }
+
+  // -------------------------------------------------------------------------
+  // OFFICIAL BRAND LOCKUP: "KINE lab | by [Isotype] KINETIA"
+  // -------------------------------------------------------------------------
+  function traceExactKinetiaTriangle(cx, cy, apothem, cornerR, rotDeg, ccw = false) {
+    const rotRad = (rotDeg * Math.PI) / 180;
+    const dc = 2 * apothem - 2 * cornerR;
+    const indices = ccw ? [0, 2, 1] : [0, 1, 2];
+
+    for (let idx = 0; idx < 3; idx++) {
+      const k = indices[idx];
+      const theta = rotRad + (k * Math.PI * 2) / 3;
+      const fcx = cx + dc * Math.cos(theta);
+      const fcy = cy + dc * Math.sin(theta);
+
+      if (!ccw) {
+        const aStart = theta - Math.PI / 3;
+        const aEnd = theta + Math.PI / 3;
+        if (idx === 0) {
+          ctx.moveTo(fcx + cornerR * Math.cos(aStart), fcy + cornerR * Math.sin(aStart));
+        }
+        ctx.arc(fcx, fcy, cornerR, aStart, aEnd, false);
+      } else {
+        const aStart = theta + Math.PI / 3;
+        const aEnd = theta - Math.PI / 3;
+        if (idx === 0) {
+          ctx.moveTo(fcx + cornerR * Math.cos(aStart), fcy + cornerR * Math.sin(aStart));
+        }
+        ctx.arc(fcx, fcy, cornerR, aStart, aEnd, true);
+      }
+    }
+    ctx.closePath();
+  }
+
+  function drawKinetiaIsotype(cx, cy, aOut, color = KINETIA_DARK) {
+    const rcOut = 0.5692 * aOut;
+    const aIn = 0.4833 * aOut;
+    const rcIn = 0.2343 * aOut;
+
+    ctx.save();
+    ctx.beginPath();
+    traceExactKinetiaTriangle(cx, cy, aOut, rcOut, -90.0, false);
+    traceExactKinetiaTriangle(cx, cy, aIn, rcIn, -49.84, true);
+    ctx.fillStyle = color;
+    ctx.fill("evenodd");
+    ctx.restore();
+  }
+
+  function renderHeaderBrandLockup(x, y) {
+    ctx.save();
+    ctx.textAlign = "left";
+
+    ctx.fillStyle = KINETIA_DARK;
+    ctx.font = `700 26px ${BRAND_FONT}`;
+    ctx.fillText("KINE", x, y);
+    const wKine = ctx.measureText("KINE").width;
+
+    ctx.fillStyle = KINETIA_MID;
+    ctx.font = `400 26px ${BRAND_FONT}`;
+    ctx.fillText(" lab", x + wKine, y);
+    const wLab = ctx.measureText(" lab").width;
+
+    const sepX = x + wKine + wLab + 14;
+    ctx.strokeStyle = KINETIA_LIGHT;
+    ctx.lineWidth = 1.9;
+    ctx.beginPath();
+    ctx.moveTo(sepX, y - 21);
+    ctx.lineTo(sepX, y + 4);
+    ctx.stroke();
+
+    const byX = sepX + 14;
+    ctx.fillStyle = KINETIA_MID;
+    ctx.font = `400 20px ${BRAND_FONT}`;
+    ctx.fillText("by", byX, y - 1.5);
+    const wBy = ctx.measureText("by").width;
+
+    const aOut = 12.6;
+    const isoCx = byX + wBy + 12 + aOut * 1.25;
+    const isoCy = y - 8.5;
+    drawKinetiaIsotype(isoCx, isoCy, aOut, KINETIA_DARK);
+
+    const kinetiaX = isoCx + aOut * 1.25 + 9;
+    ctx.fillStyle = KINETIA_DARK;
+    ctx.font = `700 26px ${BRAND_FONT}`;
+    ctx.fillText("KINETIA", kinetiaX, y);
+
+    ctx.restore();
+  }
+
+  function renderFooterEpisodeCode(leftX, baselineY, codeStr) {
+    ctx.save();
+    ctx.textAlign = "left";
+    ctx.fillStyle = KINETIA_MID;
+    ctx.font = `700 13.5px ${BRAND_FONT}`;
+    ctx.fillText(codeStr, leftX, baselineY);
+    ctx.restore();
+  }
+
+  function renderFooterBrandStamp(rightX, baselineY) {
+    ctx.save();
+
+    ctx.font = `700 13.5px ${BRAND_FONT}`;
+    const wKinetia = ctx.measureText("KINETIA").width;
+
+    const aOut = 6.4;
+    const isoHalfW = aOut * 1.25;
+
+    ctx.font = `400 11.5px ${BRAND_FONT}`;
+    const wBy = ctx.measureText("by").width;
+
+    ctx.font = `700 13.5px ${BRAND_FONT}`;
+    const wKine = ctx.measureText("KINE").width;
+    ctx.font = `400 13.5px ${BRAND_FONT}`;
+    const wLab = ctx.measureText(" lab").width;
+
+    const kinetiaX = rightX - wKinetia;
+    const isoCx = kinetiaX - 5 - isoHalfW;
+    const byX = isoCx - isoHalfW - 6 - wBy;
+    const sepX = byX - 8;
+    const labX = sepX - 8 - wLab;
+    const kineX = labX - wKine;
+
+    ctx.textAlign = "left";
+    ctx.fillStyle = KINETIA_DARK;
+    ctx.font = `700 13.5px ${BRAND_FONT}`;
+    ctx.fillText("KINE", kineX, baselineY);
+
+    ctx.fillStyle = KINETIA_MID;
+    ctx.font = `400 13.5px ${BRAND_FONT}`;
+    ctx.fillText(" lab", labX, baselineY);
+
+    ctx.strokeStyle = KINETIA_LIGHT;
+    ctx.lineWidth = 1.3;
+    ctx.beginPath();
+    ctx.moveTo(sepX, baselineY - 11);
+    ctx.lineTo(sepX, baselineY + 2);
+    ctx.stroke();
+
+    ctx.fillStyle = KINETIA_MID;
+    ctx.font = `400 11.5px ${BRAND_FONT}`;
+    ctx.fillText("by", byX, baselineY - 0.5);
+
+    drawKinetiaIsotype(isoCx, baselineY - 4.5, aOut, KINETIA_DARK);
+
+    ctx.fillStyle = KINETIA_DARK;
+    ctx.font = `700 13.5px ${BRAND_FONT}`;
+    ctx.fillText("KINETIA", kinetiaX, baselineY);
+
+    ctx.restore();
+  }
+
+  // ==================== [ZONE 2: EPISODE MODULE — EDITABLE] ====================
+  const CFG = {
+    episodeCode: "LAB-005-01",
+    systemTitle: "Formula DRS Rear Wing",
+    exportFilename: "LAB-005-01_9x16_en.webm",
+    duration: 14.0,
+    timeScale: 6,
+
+    // Physical & Aerodynamic Parameters
+    slotGapClosedMm: 12.0,
+    slotGapOpenMm: 85.0,
+    strokeMaxMm: 28.0,
+    pressureBar: 180,
+    pistonBoreMm: 18.0,
+    pistonAreaCm2: 2.54,
+    flapClosedAngleDeg: 42.0,
+    flapPitchDeltaDeg: -34.0, // 42 deg -> 8 deg (horizontal low-drag)
+    airDensity: 1.225,
+    wingAreaM2: 0.88,
+    cdClosed: 0.480,
+    cdOpen: 0.3936,           // Exact -18.0% drag coefficient reduction
+    dragReductionPct: 18,
+    topSpeedGainKmh: 14,
+
+    // Key Timestamps & Speeds
+    tPos1: 1.1,               // Corner exit (265 km/h, 12 mm closed)
+    tOpenStart: 2.2,          // Straight-line DRS activation
+    tOpenEnd: 2.68,
+    tPos2: 6.2,               // Straight-line cruise (328 km/h, 85 mm open)
+    tBrakeStart: 9.6,         // Braking zone fail-safe closure
+    tBrakeEnd: 9.96,
+    tPos3: 11.2,              // Heavy braking (245 km/h, 12 mm closed)
+    tRecoverStart: 12.6,
+
+    vCornerExitKmh: 265,
+    vActivateKmh: 278,
+    vTopStraightKmh: 328,
+    vBrakingExitKmh: 245,
+
+    // Chart Axis Limits & Ticks
+    yLeftMax: 95,
+    yLeftTicks: [12, 50, 85],
+    yRightMax: 2400,
+    yRightTicks: [0, 1200, 1800, 2200]
+  };
+
+  let simTime = 0;
+  let paused = false;
+  let manualHold = null;
+  let lastTs = null;
+  let exporting = false;   // true mientras se exporta el MP4 (el bucle en vivo no dibuja)
+
+  function clamp(v, min, max) {
+    return Math.max(min, Math.min(max, v));
+  }
+
+  function lerp(a, b, t) {
+    return a + (b - a) * t;
+  }
+
+  function smoothstep(t0, t1, t) {
+    const u = clamp((t - t0) / (t1 - t0), 0, 1);
+    return u * u * (3 - 2 * u);
+  }
+
+  function smoothstepDeriv(t0, t1, t) {
+    if (t <= t0 || t >= t1) return 0;
+    const span = t1 - t0;
+    const u = (t - t0) / span;
+    return (6 * u * (1 - u)) / span;
+  }
+
+  function transitionPulse(t, tStart, span = 1.35) {
+    if (t < tStart || t > tStart + span) return 0;
+    const p = (t - tStart) / span;
+    return Math.sin(p * Math.PI);
+  }
+
+  function getStateAtTime(t) {
+    let u = 0;       // Normalized DRS opening: 0 = closed (12 mm), 1 = open (85 mm)
+    let uRate = 0;
+    let speedKmh = CFG.vCornerExitKmh;
+    let phase = "Corner exit: DRS closed";
+    let mode = "neutral";
+
+    if (t < CFG.tOpenStart) {
+      // 0.0 - 2.2 s: Corner exit (265 -> 278 km/h), DRS closed (12 mm)
+      const k = smoothstep(1.15, CFG.tOpenStart, t);
+      u = 0;
+      uRate = 0;
+      speedKmh = lerp(CFG.vCornerExitKmh, CFG.vActivateKmh, k);
+      phase = "Corner exit: DRS closed";
+      mode = "neutral";
+    } else if (t < CFG.tBrakeStart) {
+      // 2.2 - 9.6 s: Straight-line activation (28 mm stroke -> 85 mm slot gap, -18% drag)
+      const openK = smoothstep(CFG.tOpenStart, CFG.tOpenEnd, t);
+      u = openK;
+      uRate = smoothstepDeriv(CFG.tOpenStart, CFG.tOpenEnd, t);
+      const accelK = smoothstep(CFG.tOpenStart, 5.9, t);
+      speedKmh = lerp(CFG.vActivateKmh, CFG.vTopStraightKmh, accelK);
+      phase = "Straight: DRS open (85 mm)";
+      mode = "blue";
+    } else if (t < CFG.tRecoverStart) {
+      // 9.6 - 12.6 s: Braking zone fail-safe snap closure (85 mm -> 12 mm)
+      const closeK = smoothstep(CFG.tBrakeStart, CFG.tBrakeEnd, t);
+      u = 1.0 - closeK;
+      uRate = -smoothstepDeriv(CFG.tBrakeStart, CFG.tBrakeEnd, t);
+      const decelK = smoothstep(CFG.tBrakeStart, 11.05, t);
+      speedKmh = lerp(CFG.vTopStraightKmh, CFG.vBrakingExitKmh, decelK);
+      phase = "Braking: auto-close";
+      mode = "red";
+    } else {
+      // 12.6 - 14.0 s: Corner entry stabilization for seamless loop
+      const recK = smoothstep(CFG.tRecoverStart, CFG.duration, t);
+      u = 0;
+      uRate = 0;
+      speedKmh = lerp(CFG.vBrakingExitKmh, CFG.vCornerExitKmh, recK);
+      phase = "Corner exit: DRS closed";
+      mode = "neutral";
+    }
+
+    const strokeMm = u * CFG.strokeMaxMm;
+    const slotGapMm = lerp(CFG.slotGapClosedMm, CFG.slotGapOpenMm, u);
+    const flapAngleDeg = CFG.flapClosedAngleDeg + u * CFG.flapPitchDeltaDeg;
+
+    const cdCurrent = lerp(CFG.cdClosed, CFG.cdOpen, u);
+    const vMs = speedKmh / 3.6;
+    const qDyn = 0.5 * CFG.airDensity * vMs * vMs;
+    const dragN = Math.round(qDyn * CFG.wingAreaM2 * cdCurrent);
+    const dragReductionPct = Math.round(u * CFG.dragReductionPct);
+
+    const focusEmphasis = Math.max(
+      transitionPulse(t, 2.05, 1.45),
+      transitionPulse(t, 9.45, 1.45)
+    );
+
+    return {
+      t,
+      u,
+      uRate,
+      strokeMm,
+      slotGapMm,
+      flapAngleDeg,
+      speedKmh: Math.round(speedKmh),
+      dragN,
+      dragReductionPct,
+      drsOpen: u > 0.5,
+      phase,
+      mode,
+      focusEmphasis
+    };
+  }
+
+  // -------------------------------------------------------------------------
+  // GEOMETRIC HELPERS & 30-DEGREE ISOMETRIC 3D PROJECTION ENGINE
+  // -------------------------------------------------------------------------
+  function drawArrow(x1, y1, x2, y2, color, lw = 2.6, head = 9.0) {
+    const ang = Math.atan2(y2 - y1, x2 - x1);
+    ctx.save();
+    ctx.strokeStyle = color;
+    ctx.fillStyle = color;
+    ctx.lineWidth = lw;
+    ctx.beginPath();
+    ctx.moveTo(x1, y1);
+    ctx.lineTo(x2, y2);
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.moveTo(x2, y2);
+    ctx.lineTo(x2 - head * Math.cos(ang - 0.38), y2 - head * Math.sin(ang - 0.38));
+    ctx.lineTo(x2 - head * Math.cos(ang + 0.38), y2 - head * Math.sin(ang + 0.38));
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function getExternalTangents(x1, y1, r1, x2, y2, r2) {
+    const dx = x2 - x1;
+    const dy = y2 - y1;
+    const D = Math.hypot(dx, dy);
+    const theta = Math.atan2(dy, dx);
+    const cosAlpha = clamp((r1 - r2) / D, -1, 1);
+    const alpha = Math.acos(cosAlpha);
+
+    const phi1 = theta + alpha;
+    const phi2 = theta - alpha;
+
+    return [
+      {
+        a: { x: x1 + r1 * Math.cos(phi1), y: y1 + r1 * Math.sin(phi1) },
+        b: { x: x2 + r2 * Math.cos(phi1), y: y2 + r2 * Math.sin(phi1) }
+      },
+      {
+        a: { x: x1 + r1 * Math.cos(phi2), y: y1 + r1 * Math.sin(phi2) },
+        b: { x: x2 + r2 * Math.cos(phi2), y: y2 + r2 * Math.sin(phi2) }
+      }
+    ];
+  }
+
+  // True 30° isometric projection:
+  // x: chordwise (+ = rearward / trailing edge)
+  // y: vertical (+ = upward)
+  // z: spanwise (- = far endplate, + = near endplate)
+  const ISO_COS = Math.cos(Math.PI / 6); // 0.8660254
+  const ISO_SIN = 0.5;
+  const ISO_SCALE = 0.94;
+  const ISO_CX = 540;
+  const ISO_CY = 856;
+
+  function isoProject(x, y, z) {
+    return {
+      u: ISO_CX + (x - z) * ISO_COS * ISO_SCALE,
+      v: ISO_CY + (x + z) * ISO_SIN * ISO_SCALE - y * ISO_SCALE,
+      depth: x + y + z
+    };
+  }
+
+  // Painter's algorithm polygon list builder
+  function drawSortedPolys(polyList) {
+    polyList.sort((a, b) => a.depth - b.depth);
+    for (const p of polyList) {
+      ctx.save();
+      ctx.beginPath();
+      p.pts.forEach((pt, idx) => {
+        if (idx === 0) ctx.moveTo(pt.u, pt.v);
+        else ctx.lineTo(pt.u, pt.v);
+      });
+      if (p.close !== false) ctx.closePath();
+
+      if (p.dash) ctx.setLineDash(p.dash);
+      if (p.fill) {
+        ctx.fillStyle = p.fill;
+        ctx.fill();
+      }
+      if (p.stroke) {
+        ctx.strokeStyle = p.stroke;
+        ctx.lineWidth = p.lw || 1.4;
+        ctx.lineJoin = "round";
+        ctx.lineCap = "round";
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+  }
+
+  function buildExtrudedRibbon(polyList, profile2D, z0, z1, options) {
+    const { topFill, botFill, capFill, stroke, lw = 1.4, dash = null, splitTopIdx = profile2D.length } = options;
+    const n = profile2D.length;
+
+    // Extruded quad strips along span z0 -> z1
+    for (let i = 0; i < n; i++) {
+      const a = profile2D[i];
+      const b = profile2D[(i + 1) % n];
+      const p00 = isoProject(a.x, a.y, z0);
+      const p10 = isoProject(b.x, b.y, z0);
+      const p11 = isoProject(b.x, b.y, z1);
+      const p01 = isoProject(a.x, a.y, z1);
+
+      const isUpper = i < splitTopIdx;
+      const ny = b.x - a.x;
+      const fill = isUpper
+        ? (typeof topFill === "function" ? topFill(i, splitTopIdx) : topFill)
+        : (typeof botFill === "function" ? botFill(i, n, ny) : botFill);
+
+      polyList.push({
+        pts: [p00, p10, p11, p01],
+        depth: (p00.depth + p10.depth + p11.depth + p01.depth) * 0.25,
+        fill,
+        stroke: null
+      });
+    }
+
+    // Far cap (z0) & Near cap (z1)
+    [z0, z1].forEach(zCap => {
+      const pts = profile2D.map(pt => isoProject(pt.x, pt.y, zCap));
+      const avgDepth = pts.reduce((acc, q) => acc + q.depth, 0) / pts.length;
+      polyList.push({
+        pts,
+        depth: avgDepth,
+        fill: capFill,
+        stroke,
+        lw,
+        dash
+      });
+    });
+
+    // Leading-edge & trailing-edge silhouette generator lines along span
+    const lePt = profile2D[0];
+    const tePt = profile2D[splitTopIdx];
+    [lePt, tePt].forEach(edgePt => {
+      if (!edgePt) return;
+      const e0 = isoProject(edgePt.x, edgePt.y, z0);
+      const e1 = isoProject(edgePt.x, edgePt.y, z1);
+      polyList.push({
+        pts: [e0, e1],
+        close: false,
+        depth: (e0.depth + e1.depth) * 0.5 + 0.5,
+        fill: null,
+        stroke,
+        lw: lw * 0.95,
+        dash
+      });
+    });
+  }
+
+  // -------------------------------------------------------------------------
+  // 1. BAND 1: HEADER & BRAND LOCKUP (y = 0 .. 230)
+  // -------------------------------------------------------------------------
+  function renderHeader() {
+    ctx.textAlign = "center";
+    ctx.fillStyle = INK;
+
+    const line1 = "Cutting straight-line drag on a Formula car:";
+    const line2 = "tilting the whole rear wing, or pivoting just the upper flap by 85 mm?";
+
+    let titleSize = 41;
+    ctx.font = `400 ${titleSize}px ${SERIF}`;
+    const maxW = Math.max(ctx.measureText(line1).width, ctx.measureText(line2).width);
+    if (maxW > 936) {
+      titleSize = Math.floor(titleSize * (936 / maxW));
+      ctx.font = `400 ${titleSize}px ${SERIF}`;
+    }
+
+    ctx.fillText(line1, 540, 74);
+    ctx.fillText(line2, 540, 122);
+
+    // === PATCH: actualizar subtitulo en renderHeader() ===
+    const subText = "85 mm regulatory slot gap, 180-bar central hydraulic actuator, single swan-neck pylon & 328 km/h activation; shown 6× slower.";
+    let subSize = 22;
+    ctx.font = `400 ${subSize}px ${SERIF}`;
+    const subW = ctx.measureText(subText).width;
+    if (subW > 936) {
+      subSize = Number((subSize * (936 / subW)).toFixed(1));
+      ctx.font = `400 ${subSize}px ${SERIF}`;
+    }
+    ctx.fillStyle = MUTED;
+    ctx.fillText(subText, 540, 162);
+
+    renderHeaderBrandLockup(96, 214);
+
+    ctx.textAlign = "right";
+    ctx.fillStyle = INK;
+    ctx.font = `700 28px ${SERIF}`;
+    ctx.fillText(CFG.systemTitle, 984, 214);
+    ctx.textAlign = "left";
+  }
+
+  // === PATCH: reemplazar funcion renderMacroSideView() ===
+  // -------------------------------------------------------------------------
+  // 2. BAND 2: UPPER SIDE-VIEW FORMULA CAR + OPTICAL CONE (y = 255 .. 460)
+  // -------------------------------------------------------------------------
+  function renderMacroSideView(state, lensCx, lensCy, lensR) {
+    const accent = state.mode === "red" ? RED : (state.mode === "blue" ? BLUE : INK);
+
+    // Track surface line (y = 442)
+    const roadY = 442;
+    ctx.strokeStyle = "#7D828A";
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.moveTo(96, roadY);
+    ctx.lineTo(984, roadY);
+    ctx.stroke();
+
+    const dashOffset = (state.t * state.speedKmh * 0.92) % 76;
+    ctx.strokeStyle = "#B4B8C0";
+    ctx.lineWidth = 2.6;
+    for (let x = 110 - dashOffset; x < 965; x += 76) {
+      if (x > 96 && x < 952) {
+        ctx.beginPath();
+        ctx.moveTo(x, roadY + 12);
+        ctx.lineTo(x + 30, roadY + 12);
+        ctx.stroke();
+      }
+    }
+
+    // High-Detail Formula Single-Seater Technical Side Profile (IP-clean racing livery)
+    const carX = 378;
+    const carY = 398;
+    ctx.save();
+    ctx.translate(carX, carY);
+
+    // Ground aerodynamic shadow
+    const shadowGrad = ctx.createRadialGradient(0, 43, 20, 0, 43, 260);
+    shadowGrad.addColorStop(0, "rgba(0,0,0,0.22)");
+    shadowGrad.addColorStop(1, "rgba(0,0,0,0)");
+    ctx.fillStyle = shadowGrad;
+    ctx.beginPath();
+    ctx.ellipse(0, 43, 260, 7.5, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Carbon floor plank, bargeboard splitter & rear Venturi diffuser
+    ctx.fillStyle = "#181B20";
+    ctx.beginPath();
+    ctx.moveTo(-252, 25);
+    ctx.lineTo(-124, 25);
+    ctx.lineTo(-116, 17);
+    ctx.lineTo(-96, 25);
+    ctx.lineTo(184, 25);
+    ctx.lineTo(236, 9);
+    ctx.lineTo(236, 20);
+    ctx.lineTo(186, 30);
+    ctx.lineTo(-252, 30);
+    ctx.closePath();
+    ctx.fill();
+
+    // Exposed carbon suspension wishbones & pushrods (Front & Rear)
+    ctx.strokeStyle = "#2C323B";
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    // Front wishbones
+    ctx.moveTo(-132, -2);
+    ctx.lineTo(-168, 7);
+    ctx.moveTo(-124, 12);
+    ctx.lineTo(-168, 17);
+    ctx.moveTo(-112, -3);
+    ctx.lineTo(-166, 12);
+    // Rear wishbones
+    ctx.moveTo(128, 3);
+    ctx.lineTo(158, 7);
+    ctx.moveTo(124, 15);
+    ctx.lineTo(158, 17);
+    ctx.stroke();
+
+    // Main sculpted monocoque, nose cone & engine cover (Scuderia Crimson Red gradient)
+    const bodyGrad = ctx.createLinearGradient(0, -40, 0, 24);
+    bodyGrad.addColorStop(0, "#E6242B");
+    bodyGrad.addColorStop(0.55, "#C2141A");
+    bodyGrad.addColorStop(1, "#850A0F");
+
+    ctx.beginPath();
+    ctx.moveTo(-256, 19); // Nose tip
+    ctx.bezierCurveTo(-226, 11, -172, -3, -108, -10); // Nose upper deck
+    ctx.lineTo(-42, -13); // Cockpit rim
+    ctx.lineTo(8, -32);   // Roll-hoop airbox intake hood
+    ctx.bezierCurveTo(64, -36, 134, -27, 200, -11); // Engine cover & dorsal spine
+    ctx.lineTo(194, 4);
+    ctx.lineTo(148, 23);
+    ctx.lineTo(-104, 23);
+    ctx.bezierCurveTo(-148, 13, -206, 17, -256, 19);
+    ctx.closePath();
+    ctx.fillStyle = bodyGrad;
+    ctx.fill();
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.9;
+    ctx.stroke();
+
+    // Carbon dorsal shark-fin & rear crash structure
+    ctx.beginPath();
+    ctx.moveTo(46, -33);
+    ctx.lineTo(194, -13);
+    ctx.lineTo(186, -21);
+    ctx.lineTo(68, -34);
+    ctx.closePath();
+    ctx.fillStyle = "#1D2127";
+    ctx.fill();
+
+    // Rear crash structure & flashing rain light under braking
+    ctx.fillStyle = "#1B1F24";
+    ctx.fillRect(194, -5, 22, 10);
+    const rainBlink = state.mode === "red" && Math.sin(state.t * 28) > -0.2;
+    ctx.fillStyle = rainBlink ? "#FF2A1F" : (state.mode === "red" ? RED : "#6E1818");
+    ctx.fillRect(214, -4, 4.5, 8);
+    if (rainBlink) {
+      ctx.beginPath();
+      ctx.arc(218, 0, 10, 0, Math.PI * 2);
+      ctx.fillStyle = "rgba(255, 42, 31, 0.32)";
+      ctx.fill();
+    }
+
+    // Deep sculpted sidepod with carbon Venturi undercut
+    const sidepodGrad = ctx.createLinearGradient(0, -12, 0, 20);
+    sidepodGrad.addColorStop(0, "#D91E25");
+    sidepodGrad.addColorStop(0.65, "#9C0E14");
+    sidepodGrad.addColorStop(1, "#1D2127");
+
+    ctx.beginPath();
+    ctx.moveTo(-54, -6);
+    ctx.bezierCurveTo(6, -12, 72, -9, 128, 6);
+    ctx.lineTo(116, 21);
+    ctx.lineTo(-64, 21);
+    ctx.bezierCurveTo(-56, 12, -52, 2, -54, -6);
+    ctx.closePath();
+    ctx.fillStyle = sidepodGrad;
+    ctx.fill();
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.4;
+    ctx.stroke();
+
+    // Crisp white & racing gold livery accent stripes
+    ctx.beginPath();
+    ctx.moveTo(-234, 15);
+    ctx.bezierCurveTo(-140, 2, -25, -4, 178, -5);
+    ctx.strokeStyle = "#FFFFFF";
+    ctx.lineWidth = 2.2;
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.moveTo(-48, -4);
+    ctx.quadraticCurveTo(32, -8, 122, 5);
+    ctx.strokeStyle = "#F5C242";
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
+
+    // Engine cover cooling gill louvers
+    ctx.strokeStyle = "#16181A";
+    ctx.lineWidth = 1.5;
+    for (let g = 0; g < 5; g++) {
+      const gx = 38 + g * 12;
+      ctx.beginPath();
+      ctx.moveTo(gx, -22);
+      ctx.lineTo(gx + 6, -15);
+      ctx.stroke();
+    }
+
+    // Airbox intake & yellow T-cam pod above roll hoop
+    ctx.fillStyle = "#181B20";
+    ctx.beginPath();
+    ctx.moveTo(-2, -31);
+    ctx.lineTo(12, -31);
+    ctx.lineTo(10, -22);
+    ctx.lineTo(-2, -22);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.fillStyle = "#F5C242";
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.1;
+    ctx.fillRect(1, -37, 11, 4);
+    ctx.strokeRect(1, -37, 11, 4);
+
+    // Driver racing helmet, tinted visor & titanium Halo hoop
+    ctx.beginPath();
+    ctx.arc(-26, -21, 9.5, 0, Math.PI * 2);
+    ctx.fillStyle = "#F7F8FA";
+    ctx.fill();
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
+
+    // Helmet crimson crown stripe & dark iridium visor
+    ctx.beginPath();
+    ctx.arc(-26, -21, 7.6, -Math.PI * 0.85, -Math.PI * 0.15);
+    ctx.strokeStyle = "#D91E25";
+    ctx.lineWidth = 2.6;
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.arc(-28, -22, 8.2, Math.PI * 0.85, Math.PI * 1.35);
+    ctx.strokeStyle = "#1E293B";
+    ctx.lineWidth = 3.2;
+    ctx.stroke();
+
+    // Titanium Halo hoop & forward central pillar
+    ctx.beginPath();
+    ctx.moveTo(-54, -13);
+    ctx.quadraticCurveTo(-30, -34, -4, -27);
+    ctx.strokeStyle = "#8C94A0";
+    ctx.lineWidth = 3.4;
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(-48, -14);
+    ctx.lineTo(-42, -23);
+    ctx.strokeStyle = "#5C6470";
+    ctx.lineWidth = 2.4;
+    ctx.stroke();
+
+    // Multi-element Front Wing & sculpted carbon endplate
+    ctx.fillStyle = "#181B20";
+    ctx.beginPath();
+    ctx.moveTo(-268, 12);
+    ctx.lineTo(-230, 14);
+    ctx.lineTo(-228, 26);
+    ctx.lineTo(-266, 26);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.4;
+    ctx.stroke();
+
+    // Front wing red upper cascade flap
+    ctx.strokeStyle = "#E6242B";
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.moveTo(-264, 15);
+    ctx.lineTo(-234, 17);
+    ctx.stroke();
+
+    // Structural spine mount for lower beam wing & intermediate mainplane
+    ctx.strokeStyle = "#2E343D";
+    ctx.lineWidth = 3.2;
+    ctx.beginPath();
+    ctx.moveTo(182, -10);
+    ctx.lineTo(197, -36);
+    ctx.stroke();
+
+    // Central exhaust tailpipe exiting at mid-span of the lower beam wing
+    ctx.fillStyle = "#59616E";
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(192, -11);
+    ctx.lineTo(222, -13);
+    ctx.lineTo(222, -7);
+    ctx.lineTo(192, -5);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Lower beam wing (supports the bottom edge of the tall endplate)
+    ctx.beginPath();
+    ctx.moveTo(192, -10);
+    ctx.quadraticCurveTo(215, -13, 238, -17);
+    ctx.strokeStyle = "#2E343D";
+    ctx.lineWidth = 3.6;
+    ctx.stroke();
+
+    // Side-view rear wing endplate (supported directly on the lower beam wing)
+    ctx.beginPath();
+    ctx.moveTo(192, -64);
+    ctx.lineTo(234, -64);
+    ctx.lineTo(238, -17);
+    ctx.lineTo(204, -13);
+    ctx.closePath();
+    ctx.fillStyle = "rgba(180, 186, 194, 0.34)";
+    ctx.fill();
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
+
+    // Intermediate fixed mainplane (dark gray, concave-upward)
+    ctx.beginPath();
+    ctx.moveTo(195, -36);
+    ctx.quadraticCurveTo(214, -30, 234, -40);
+    ctx.strokeStyle = "#3B424E";
+    ctx.lineWidth = 4.0;
+    ctx.stroke();
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.1;
+    ctx.stroke();
+
+    // Central DRS mechanism support positioned IN FRONT of the upper movable flap
+    ctx.strokeStyle = "#232830";
+    ctx.lineWidth = 3.2;
+    ctx.beginPath();
+    ctx.moveTo(199, -35);
+    ctx.lineTo(198, -53);
+    ctx.lineTo(202, -53);
+    ctx.stroke();
+
+    // Pivoting upper DRS flap in side view (concave-upward, trailing behind the DRS support)
+    const flapPitchRad = (-state.flapAngleDeg * Math.PI) / 180;
+    ctx.save();
+    ctx.translate(220, -52);
+    ctx.rotate(flapPitchRad);
+    ctx.beginPath();
+    ctx.moveTo(-18, -2);
+    ctx.quadraticCurveTo(-1, 6.5, 15, -3);
+    ctx.strokeStyle = state.drsOpen ? BLUE : "#E6242B";
+    ctx.lineWidth = 4.0;
+    ctx.stroke();
+    ctx.restore();
+
+    // Open-wheel tires (Front x = -168, Rear x = +158) with red sidewall stripe & glowing brakes
+    [-168, 158].forEach((wx, idx) => {
+      const rTire = idx === 1 ? 33.5 : 31.5;
+      const wy = 44 - rTire;
+
+      ctx.beginPath();
+      ctx.arc(wx, wy, rTire, 0, Math.PI * 2);
+      ctx.fillStyle = "#17191D";
+      ctx.fill();
+      ctx.strokeStyle = "#0B0C0E";
+      ctx.lineWidth = 2.0;
+      ctx.stroke();
+
+      // Racing soft-compound red sidewall ring
+      ctx.beginPath();
+      ctx.arc(wx, wy, rTire - 5.2, 0, Math.PI * 2);
+      ctx.strokeStyle = "#E6242B";
+      ctx.lineWidth = 2.1;
+      ctx.stroke();
+
+      // Carbon wheel cover / metallic rim
+      ctx.beginPath();
+      ctx.arc(wx, wy, rTire * 0.56, 0, Math.PI * 2);
+      ctx.fillStyle = "#252A32";
+      ctx.fill();
+      ctx.strokeStyle = "#8C95A2";
+      ctx.lineWidth = 1.4;
+      ctx.stroke();
+
+      // Brake caliper & glowing carbon-ceramic rotor under braking
+      if (state.mode === "red") {
+        ctx.beginPath();
+        ctx.arc(wx, wy, rTire * 0.43, 0, Math.PI * 2);
+        ctx.strokeStyle = "rgba(255, 72, 36, 0.78)";
+        ctx.lineWidth = 4.5;
+        ctx.stroke();
+      } else {
+        ctx.beginPath();
+        ctx.arc(wx, wy, rTire * 0.44, -0.6, 0.6);
+        ctx.strokeStyle = "#D4AF37";
+        ctx.lineWidth = 3.8;
+        ctx.stroke();
+      }
+
+      // Rotating multi-spokes
+      const spin = (state.t * state.speedKmh * 0.11) % (Math.PI * 2);
+      ctx.strokeStyle = "#CBD1DA";
+      ctx.lineWidth = 1.7;
+      for (let k = 0; k < 6; k++) {
+        const ang = spin + (k * Math.PI) / 3;
+        ctx.beginPath();
+        ctx.moveTo(wx + 4 * Math.cos(ang), wy + 4 * Math.sin(ang));
+        ctx.lineTo(wx + (rTire * 0.52) * Math.cos(ang), wy + (rTire * 0.52) * Math.sin(ang));
+        ctx.stroke();
+      }
+
+      // Center wheel nut
+      ctx.beginPath();
+      ctx.arc(wx, wy, 4.2, 0, Math.PI * 2);
+      ctx.fillStyle = idx === 0 ? BLUE : RED;
+      ctx.fill();
+    });
+
+    // Dynamic Aerodynamic Streamlines over Car & Rear Wing
+    const flowCol = state.mode === "blue" ? BLUE : (state.mode === "red" ? RED : "#6E7580");
+    const wave = (state.t * 175) % 46;
+
+    for (let i = 0; i < 3; i++) {
+      const yBase = -56 - i * 14;
+      const upwash = (1 - state.u) * (24 - i * 5);
+
+      ctx.strokeStyle = flowCol;
+      ctx.lineWidth = i === 0 ? 2.3 : 1.85;
+      ctx.beginPath();
+      ctx.moveTo(-270, yBase + 46);
+      ctx.bezierCurveTo(-110, yBase + 6, 40, yBase - 2, 196, yBase + 10);
+      ctx.quadraticCurveTo(245, yBase + 10 - upwash * 0.75, 298, yBase + 8 - upwash * 1.25);
+      ctx.stroke();
+
+      const ax = 248 + wave * 1.1;
+      const ay = yBase + 9 - upwash * 0.88;
+      drawArrow(ax - 12, ay + upwash * 0.14, ax, ay, flowCol, 1.9, 7.2);
+    }
+
+    ctx.restore();
+
+    // Optical Reticle (r = 37 px) centered over Rear Wing Assembly
+    const retX = carX + 214;
+    const retY = carY - 46;
+    const retR = 37;
+
+    const tangents = getExternalTangents(retX, retY, retR, lensCx, lensCy, lensR);
+    const activeStroke = state.mode === "red" ? RED : (state.mode === "blue" ? BLUE : INK);
+
+    if (state.focusEmphasis > 0.01) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.moveTo(tangents[0].a.x, tangents[0].a.y);
+      ctx.lineTo(tangents[0].b.x, tangents[0].b.y);
+      ctx.lineTo(tangents[1].b.x, tangents[1].b.y);
+      ctx.lineTo(tangents[1].a.x, tangents[1].a.y);
+      ctx.closePath();
+      ctx.fillStyle = state.mode === "red"
+        ? `rgba(200, 50, 40, ${(0.045 * state.focusEmphasis).toFixed(3)})`
+        : `rgba(36, 107, 206, ${(0.045 * state.focusEmphasis).toFixed(3)})`;
+      ctx.fill();
+      ctx.restore();
+    }
+
+    ctx.save();
+    ctx.setLineDash([4, 4]);
+    ctx.lineWidth = 1.3;
+    ctx.strokeStyle = state.focusEmphasis > 0.05 ? activeStroke : "rgba(22, 24, 26, 0.30)";
+    ctx.globalAlpha = state.focusEmphasis > 0.05 ? (0.35 + 0.45 * state.focusEmphasis) : 1.0;
+    tangents.forEach(seg => {
+      ctx.beginPath();
+      ctx.moveTo(seg.a.x, seg.a.y);
+      ctx.lineTo(seg.b.x, seg.b.y);
+      ctx.stroke();
+    });
+    ctx.restore();
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(retX, retY, retR, 0, Math.PI * 2);
+    ctx.fillStyle = "rgba(255, 255, 255, 0.04)";
+    ctx.fill();
+    ctx.lineWidth = 1.6;
+    ctx.strokeStyle = state.mode === "neutral" ? "rgba(22, 24, 26, 0.50)" : activeStroke;
+    ctx.stroke();
+
+    if (state.focusEmphasis > 0.01) {
+      ctx.beginPath();
+      ctx.arc(retX, retY, retR + 11 * state.focusEmphasis, 0, Math.PI * 2);
+      ctx.lineWidth = 1.7;
+      ctx.strokeStyle = activeStroke;
+      ctx.globalAlpha = 0.65 * (1 - state.focusEmphasis * 0.45);
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    // Right-Side Telemetry Readouts (x = 720)
+    ctx.textAlign = "left";
+    ctx.fillStyle = INK;
+    ctx.font = `700 40px ${SERIF}`;
+    ctx.fillText(`${state.speedKmh} km/h`, 720, 294);
+
+    ctx.fillStyle = state.mode === "neutral" ? INK : accent;
+    ctx.font = `700 21px ${SERIF}`;
+    ctx.fillText(state.phase, 720, 330);
+
+    ctx.fillStyle = state.drsOpen ? BLUE : MUTED;
+    ctx.font = `400 21px ${SERIF}`;
+    const dragTxt = state.drsOpen
+      ? `Drag reduction: −${state.dragReductionPct}%`
+      : "Drag reduction: 0% (high DF)";
+    ctx.fillText(dragTxt, 720, 364);
+  }
+
+  // === PATCH: reemplazar funcion renderCircularDetailLens() ===
+  // -------------------------------------------------------------------------
+  // 3. BAND 3: CIRCULAR DETAIL LENS WITH 30° ISOMETRIC 3D CAD PROJECTION
+  // -------------------------------------------------------------------------
+  function renderCircularDetailLens(state, lensCx, lensCy, lensR) {
+    const activeStroke = state.mode === "red" ? RED : (state.mode === "blue" ? BLUE : INK);
+
+    // Subtle elevation shadow
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(lensCx, lensCy + 6, lensR, 0, Math.PI * 2);
+    ctx.fillStyle = "rgba(0, 0, 0, 0.04)";
+    ctx.fill();
+    ctx.restore();
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(lensCx, lensCy, lensR, 0, Math.PI * 2);
+    ctx.fillStyle = "#FAFAF8";
+    ctx.fill();
+    ctx.clip();
+
+    // Subtle KINETIA blueprint watermark
+    ctx.save();
+    ctx.globalAlpha = 0.032;
+    drawKinetiaIsotype(lensCx, lensCy - 45, 114, KINETIA_DARK);
+    ctx.restore();
+
+    // Compact phase caption at y = 572
+    ctx.textAlign = "center";
+    ctx.fillStyle = state.drsOpen ? BLUE : RED;
+    ctx.font = `italic 600 19.5px ${SERIF}`;
+    ctx.fillText(
+      state.drsOpen
+        ? "3D Isometric CAD · DRS Open (85 mm)"
+        : state.mode === "red"
+        ? "3D Isometric CAD · Brake Close (12 mm)"
+        : "3D Isometric CAD · DRS Closed (12 mm)",
+      lensCx,
+      572
+    );
+
+    const zFar = -162;
+    const zNear = 162;
+    const polyList = [];
+
+    // Subtle spanwise concave-upward spoon curve
+    const spoonRise = (z) => 4.5 * Math.pow(z / zNear, 2);
+
+    // Continuous spanwise curved airfoil builder with camera-facing culling & layer sorting
+    function buildCurvedAirfoilSpan(profileFn, zStart, zEnd, steps, options) {
+      const {
+        topFill,
+        botFill,
+        capFill,
+        stroke,
+        capStartStroke = stroke,
+        capEndStroke = stroke,
+        lw = 1.45,
+        splitTopIdx,
+        layerBias = 0,
+        capStart = true,
+        capEnd = true
+      } = options;
+      const dz = (zEnd - zStart) / steps;
+
+      for (let s = 0; s < steps; s++) {
+        const za = zStart + s * dz;
+        const zb = za + dz;
+        const profA = profileFn(za);
+        const profB = profileFn(zb);
+        const n = profA.length;
+
+        for (let i = 0; i < n; i++) {
+          const a0 = profA[i];
+          const a1 = profA[(i + 1) % n];
+          const b0 = profB[i];
+          const b1 = profB[(i + 1) % n];
+
+          const dx = a1.x - a0.x;
+          const dy = a1.y - a0.y;
+          const segLen = Math.hypot(dx, dy) || 1;
+          const nx = -dy / segLen;
+          const ny = dx / segLen;
+
+          if (nx + ny <= 0.02) continue;
+
+          const p00 = isoProject(a0.x, a0.y, za);
+          const p10 = isoProject(a1.x, a1.y, za);
+          const p11 = isoProject(b1.x, b1.y, zb);
+          const p01 = isoProject(b0.x, b0.y, zb);
+
+          const isUpper = i < splitTopIdx;
+          const fill = isUpper
+            ? (typeof topFill === "function" ? topFill(i, splitTopIdx) : topFill)
+            : (typeof botFill === "function" ? botFill(i, n) : botFill);
+
+          const faceBias = isUpper ? layerBias : layerBias - 120;
+
+          polyList.push({
+            pts: [p00, p10, p11, p01],
+            depth: (p00.depth + p10.depth + p11.depth + p01.depth) * 0.25 + faceBias,
+            fill,
+            stroke: null
+          });
+        }
+      }
+
+      // Leading edge & trailing edge continuous silhouette curves
+      [0, splitTopIdx].forEach(edgeIdx => {
+        const edgePts = [];
+        for (let s = 0; s <= steps; s++) {
+          const z = zStart + s * dz;
+          const pt = profileFn(z)[edgeIdx];
+          edgePts.push(isoProject(pt.x, pt.y, z));
+        }
+        polyList.push({
+          pts: edgePts,
+          close: false,
+          depth: edgePts.reduce((acc, q) => acc + q.depth, 0) / edgePts.length + layerBias + 1.5,
+          fill: null,
+          stroke,
+          lw
+        });
+      });
+
+      // Outer end caps
+      if (capFill) {
+        [
+          { zCap: zStart, enabled: capStart, bias: layerBias + 2.5, capStroke: capStartStroke },
+          { zCap: zEnd, enabled: capEnd, bias: layerBias + 2.5, capStroke: capEndStroke }
+        ].forEach(c => {
+          if (!c.enabled) return;
+          const pts = profileFn(c.zCap).map(pt => isoProject(pt.x, pt.y, c.zCap));
+          polyList.push({
+            pts,
+            depth: pts.reduce((acc, q) => acc + q.depth, 0) / pts.length + c.bias,
+            fill: capFill,
+            stroke: c.capStroke,
+            lw: lw + 0.2
+          });
+        });
+      }
+    }
+
+    // 3D Cylindrical Exhaust Tailpipe Builder at Mid-Span (z = 0)
+    function buildExhaustTailpipe3D(xStart, xEnd, yCenter, zCenter, radius, baseDepth) {
+      const segs = 28;
+      const ringA = [];
+      const ringB = [];
+      const boreRim = [];
+      const innerThroat = [];
+
+      for (let k = 0; k < segs; k++) {
+        const theta = (k * Math.PI * 2) / segs;
+        const ny = Math.cos(theta);
+        const nz = Math.sin(theta);
+
+        ringA.push({ y: yCenter + radius * ny, z: zCenter + radius * nz, ny, nz });
+        ringB.push({ y: yCenter + radius * ny, z: zCenter + radius * nz, ny, nz });
+        boreRim.push(isoProject(xEnd, yCenter + radius * 0.80 * ny, zCenter + radius * 0.80 * nz));
+        innerThroat.push(isoProject(xEnd - 6, yCenter + radius * 0.56 * ny, zCenter + radius * 0.56 * nz));
+      }
+
+      // Camera-facing cylindrical barrel strips (ny + nz > 0)
+      for (let k = 0; k < segs; k++) {
+        const kn = (k + 1) % segs;
+        const a0 = ringA[k];
+        const a1 = ringA[kn];
+        const midNy = (a0.ny + a1.ny) * 0.5;
+        const midNz = (a0.nz + a1.nz) * 0.5;
+
+        if (midNy + midNz <= -0.05) continue;
+
+        const p00 = isoProject(xStart, a0.y, a0.z);
+        const p10 = isoProject(xEnd, a0.y, a0.z);
+        const p11 = isoProject(xEnd, a1.y, a1.z);
+        const p01 = isoProject(xStart, a1.y, a1.z);
+
+        const shade = midNy * 0.65 + midNz * 0.35;
+        const fill =
+          shade > 0.55 ? "#B8C1CE" :
+          shade > 0.15 ? "#8D96A5" :
+          shade > -0.25 ? "#636B78" : "#383E47";
+
+        polyList.push({
+          pts: [p00, p10, p11, p01],
+          depth: baseDepth + (midNy + midNz) * 0.4,
+          fill,
+          stroke: null
+        });
+      }
+
+      // Top-right and bottom-left tangent generator lines
+      [Math.PI * 0.25, -Math.PI * 0.75].forEach(ang => {
+        const py = yCenter + radius * Math.cos(ang);
+        const pz = zCenter + radius * Math.sin(ang);
+        polyList.push({
+          pts: [isoProject(xStart, py, pz), isoProject(xEnd, py, pz)],
+          close: false,
+          depth: baseDepth + 1.2,
+          fill: null,
+          stroke: INK,
+          lw: 1.55
+        });
+      });
+
+      // Outer exhaust outlet metallic lip ring at xEnd
+      const outerOutletPts = ringB.map(pt => isoProject(xEnd, pt.y, pt.z));
+      polyList.push({
+        pts: outerOutletPts,
+        depth: baseDepth + 2.0,
+        fill: "#C4B9AA",
+        stroke: INK,
+        lw: 1.65
+      });
+
+      // Dark soot-lined hollow exhaust bore
+      polyList.push({
+        pts: boreRim,
+        depth: baseDepth + 3.0,
+        fill: "#171A20",
+        stroke: INK,
+        lw: 1.3
+      });
+
+      // Inner recessed baffle ring for 3D depth inside the tailpipe
+      polyList.push({
+        pts: innerThroat,
+        depth: baseDepth + 3.6,
+        fill: "#0E1014",
+        stroke: "rgba(255, 255, 255, 0.16)",
+        lw: 1.0
+      });
+    }
+
+    // -----------------------------------------------------------------------
+    // COMPONENT 1: TALL FAR ENDPLATE (y = -114 .. +88) — Supported by Deep Beam Wing
+    // -----------------------------------------------------------------------
+    const endplateOutline = [
+      { x: -102, y:   88 },
+      { x:   86, y:   88 },
+      { x:   90, y:   26 },
+      { x:   72, y:  -32 },
+      { x:   58, y:  -84 },
+      { x:   46, y: -114 },
+      { x:  -54, y: -114 },
+      { x:  -72, y:  -74 },
+      { x:  -88, y:  -18 },
+      { x:  -98, y:   22 }
+    ];
+
+    buildExtrudedRibbon(polyList, endplateOutline, zFar - 7, zFar, {
+      topFill: "#3B424E",
+      botFill: "#1A1E24",
+      capFill: "#2B303A",
+      stroke: INK,
+      lw: 1.6,
+      splitTopIdx: 2
+    });
+    for (const p of polyList) p.depth -= 500;
+
+    // Subtle carbon-weave diagonal shading rib across tall far endplate
+    const epCrease = [
+      { x: -94, y: 12 },
+      { x: -12, y:  8 },
+      { x:  85, y: 24 }
+    ].map(pt => isoProject(pt.x, pt.y, zFar + 0.35));
+    polyList.push({
+      pts: epCrease,
+      close: false,
+      depth: -497,
+      fill: null,
+      stroke: "rgba(255, 255, 255, 0.14)",
+      lw: 1.4
+    });
+
+    // 4 aerodynamic vortex louvers on upper-rear far endplate
+    for (let lv = 0; lv < 4; lv++) {
+      const lx = 26 + lv * 12;
+      const ly = 78 - lv * 6.0;
+      const a0 = isoProject(lx, ly, zFar + 0.5);
+      const a1 = isoProject(lx + 18, ly - 9.5, zFar + 0.5);
+      polyList.push({
+        pts: [a0, a1],
+        close: false,
+        depth: -496,
+        fill: null,
+        stroke: "#121417",
+        lw: 2.1
+      });
+    }
+
+    // -----------------------------------------------------------------------
+    // COMPONENT 2: DEEP LOWER BEAM WING + SMOOTH BLEND INTO CENTRAL EXHAUST (z = 0)
+    // -----------------------------------------------------------------------
+    const exhaustY = -94;
+    const exhaustR = 13.0;
+    const zRootEmbed = 9.8;   // Embedded inside exhaust cylinder radius (13.0) -> zero white gap
+    const zBlendSpan = 38.0;  // Smooth C1 cosine transition zone from wing to exhaust fairing
+
+    // Outer beam-wing airfoil profile (high contrast against dark rear endplate)
+    const outerBeamWing = [
+      { x: -64, y:  -90 }, // 0: Leading edge
+      { x: -34, y:  -95 }, // 1: Forward concave scoop
+      { x:   0, y:  -94 }, // 2: Mid-chord belly
+      { x:  32, y:  -87 }, // 3: Rising rear ramp
+      { x:  54, y:  -79 }, // 4: Trailing edge
+      { x:  30, y:  -96 }, // 5: Lower surface rear
+      { x:  -6, y: -107 }, // 6: Lower surface mid
+      { x: -42, y: -104 }  // 7: Lower leading-edge radius
+    ];
+
+    // Inner exhaust-shroud teardrop profile at |z| = zRootEmbed (wraps seamlessly around exhaust barrel)
+    const innerShroudProfile = [
+      { x: -72, y: exhaustY + 2.0 },             // 0: Smooth aerodynamic nose ahead of exhaust
+      { x: -42, y: exhaustY + exhaustR + 0.6 },  // 1: Upper forward shroud
+      { x:  -8, y: exhaustY + exhaustR + 0.8 },  // 2: Upper barrel crown
+      { x:  14, y: exhaustY + exhaustR + 0.5 },  // 3: Upper collar near outlet
+      { x:  22, y: exhaustY },                   // 4: Sculpted wrap-around collar behind nozzle
+      { x:  14, y: exhaustY - exhaustR - 0.5 },  // 5: Lower collar near outlet
+      { x: -12, y: exhaustY - exhaustR - 0.8 },  // 6: Lower barrel belly
+      { x: -46, y: exhaustY - exhaustR - 0.4 }   // 7: Lower forward shroud
+    ];
+
+    const beamWingAtZ = (z) => {
+      const dy = spoonRise(z) * 0.55;
+      const distFromRoot = Math.max(0, Math.abs(z) - zRootEmbed);
+      const u = clamp(distFromRoot / zBlendSpan, 0, 1);
+      // C1-continuous cosine blend weight: 1 at exhaust root -> 0 on outer wing
+      const w = 0.5 * (1 + Math.cos(Math.PI * u));
+
+      return outerBeamWing.map((opt, idx) => {
+        const ipt = innerShroudProfile[idx];
+        return {
+          x: lerp(opt.x, ipt.x, w),
+          y: lerp(opt.y + dy, ipt.y, w)
+        };
+      });
+    };
+
+    // 2A. Far Beam Wing Half (zFar .. -zRootEmbed)
+    // capStart: true draws the exact airfoil border where the beam wing meets the rear endplate!
+    buildCurvedAirfoilSpan(beamWingAtZ, zFar, -zRootEmbed, 12, {
+      topFill: (i) => (i <= 1 ? "#636D7E" : i <= 3 ? "#515A69" : "#3E4653"),
+      botFill: "#232831",
+      capFill: "#4A5260",
+      stroke: INK,
+      capStartStroke: INK,
+      lw: 1.5,
+      splitTopIdx: 4,
+      layerBias: -260,
+      capStart: true,
+      capEnd: false
+    });
+
+    // Crisp light-metallic rim highlight along the rear-endplate junction border (z = zFar + 0.6)
+    const rearJunctionPts = beamWingAtZ(zFar + 0.6).map(pt => isoProject(pt.x, pt.y, zFar + 0.6));
+    polyList.push({
+      pts: rearJunctionPts,
+      depth: -255,
+      fill: null,
+      stroke: "rgba(226, 232, 240, 0.72)",
+      lw: 1.35
+    });
+
+    // 2B. Central Rear Gearbox / Crash-Structure Spine + Central Exhaust Pipe at Mid-Span (z = 0)
+    const rootStrutStart = polyList.length;
+    const chassisRootProfile = [
+      { x: -122, y: -110 },
+      { x: -122, y:  -78 },
+      { x:  -86, y:   16 },
+      { x:  -70, y:   14 },
+      { x:  -94, y:  -82 },
+      { x:  -64, y:  -84 },
+      { x:  -64, y: -110 }
+    ];
+    buildExtrudedRibbon(polyList, chassisRootProfile, -11.5, 11.5, {
+      topFill: "#4A525F",
+      botFill: "#20252C",
+      capFill: "#353C46",
+      stroke: INK,
+      lw: 1.5,
+      splitTopIdx: 3
+    });
+    for (let idx = rootStrutStart; idx < polyList.length; idx++) {
+      polyList[idx].depth = -175;
+    }
+
+    // Cylindrical Formula Exhaust Tailpipe emerging seamlessly out of the sculpted beam-wing shroud
+    buildExhaustTailpipe3D(-116, 32, exhaustY, 0, exhaustR, -162);
+
+    // 2C. Near Beam Wing Half (+zRootEmbed .. zNear)
+    // Smoothly flares out of the exhaust cylinder at +zRootEmbed (capStart: false) and closes at zNear (capEnd: true)
+    buildCurvedAirfoilSpan(beamWingAtZ, zRootEmbed, zNear, 12, {
+      topFill: (i) => (i <= 1 ? "#636D7E" : i <= 3 ? "#515A69" : "#3E4653"),
+      botFill: "#232831",
+      capFill: "#4A5260",
+      stroke: INK,
+      lw: 1.55,
+      splitTopIdx: 4,
+      layerBias: 20,
+      capStart: false,
+      capEnd: true
+    });
+
+    // -----------------------------------------------------------------------
+    // COMPONENT 3: INTERMEDIATE FIXED MAINPLANE (y = +8 .. +40) — Dark Gray, Concave-Upward
+    // -----------------------------------------------------------------------
+    const baseMainplane = [
+      { x: -94, y: 24 }, // 0: Leading edge
+      { x: -64, y: 11 }, // 1: Forward concave entry
+      { x: -28, y:  7 }, // 2: Lowest concave belly
+      { x:  12, y: 13 }, // 3: Rising mid-rear scoop
+      { x:  44, y: 25 }, // 4: Upward sweep
+      { x:  68, y: 38 }, // 5: High rear trailing edge
+      { x:  42, y: 16 }, // 6: Lower surface rear
+      { x:   2, y:  2 }, // 7: Lower surface mid
+      { x: -46, y: -2 }, // 8: Lower surface forward belly
+      { x: -80, y:  8 }  // 9: Lower leading-edge radius
+    ];
+    const mainplaneAtZ = (z) => {
+      const dy = spoonRise(z);
+      return baseMainplane.map(pt => ({ x: pt.x, y: pt.y + dy }));
+    };
+
+    buildCurvedAirfoilSpan(mainplaneAtZ, zFar, zNear, 12, {
+      topFill: (i) => (i <= 1 ? "#4B5360" : i <= 3 ? "#3B424E" : "#2D333D"),
+      botFill: "#1A1E24",
+      capFill: "#323844",
+      stroke: INK,
+      lw: 1.5,
+      splitTopIdx: 5,
+      layerBias: 140
+    });
+
+    // Crisp silver-gray leading-edge highlight along dark-gray intermediate mainplane
+    const mpStripePts = [];
+    for (let s = 0; s <= 12; s++) {
+      const z = zFar + (s / 12) * (zNear - zFar);
+      const pt = mainplaneAtZ(z)[0];
+      mpStripePts.push(isoProject(pt.x + 1.5, pt.y + 0.5, z));
+    }
+    polyList.push({
+      pts: mpStripePts,
+      close: false,
+      depth: 330,
+      fill: null,
+      stroke: "rgba(226, 232, 240, 0.55)",
+      lw: 1.5
+    });
+
+    // -----------------------------------------------------------------------
+    // COMPONENT 4: CENTRAL DRS MECHANISM SUPPORT — Mounted on Mainplane IN FRONT of Flap
+    // -----------------------------------------------------------------------
+    const pylonStartIdx = polyList.length;
+    const centralSupportProfile = [
+      { x: -80, y: 18 }, // Forward base on intermediate mainplane
+      { x: -72, y: 68 }, // Rises up in front of upper flap leading edge
+      { x: -56, y: 86 }, // Top of DRS actuator pod (ahead of flap LE)
+      { x: -24, y: 84 }, // Pod nose facing flap leading edge
+      { x: -20, y: 70 },
+      { x: -48, y: 66 }, // Swan-neck undercut clearing the movable flap leading edge
+      { x: -52, y: 11 }  // Rear base anchored on intermediate mainplane
+    ];
+    buildExtrudedRibbon(polyList, centralSupportProfile, -7.5, 7.5, {
+      topFill: "#E4E9F0",
+      botFill: "#7E8796",
+      capFill: "#C6CEDB",
+      stroke: INK,
+      lw: 1.8,
+      splitTopIdx: 4
+    });
+
+    // Crisp 3D edge connectors on central DRS support
+    [0, 1, 2, 3, 4, 5].forEach(vIdx => {
+      const pt = centralSupportProfile[vIdx];
+      polyList.push({
+        pts: [isoProject(pt.x, pt.y, -7.5), isoProject(pt.x, pt.y, 7.5)],
+        close: false,
+        depth: 10,
+        fill: null,
+        stroke: INK,
+        lw: 1.5
+      });
+    });
+
+    // Base mounting collar bolted onto the forward deck of the intermediate fixed mainplane
+    const baseFlangePts = [
+      { x: -84, y: 20 },
+      { x: -48, y: 13 },
+      { x: -48, y:  8 },
+      { x: -84, y: 15 }
+    ].map(pt => isoProject(pt.x, pt.y, 8.2));
+    polyList.push({
+      pts: baseFlangePts,
+      depth: 14,
+      fill: "#9AA4B4",
+      stroke: INK,
+      lw: 1.4
+    });
+
+    // Top specular highlight & hydraulic wiper collar on forward DRS actuator pod
+    polyList.push({
+      pts: [
+        isoProject(-70, 69, 7.7),
+        isoProject(-55, 84, 7.7),
+        isoProject(-25, 82.2, 7.7)
+      ],
+      close: false,
+      depth: 14,
+      fill: null,
+      stroke: "rgba(255, 255, 255, 0.85)",
+      lw: 1.4
+    });
+
+    [
+      { x: -54, y: 74 },
+      { x: -34, y: 74 }
+    ].forEach(bp => {
+      const proj = isoProject(bp.x, bp.y, 7.8);
+      const bPts = [];
+      for (let k = 0; k < 8; k++) {
+        const a = (k * Math.PI * 2) / 8;
+        bPts.push({ u: proj.u + 2.4 * Math.cos(a), v: proj.v + 2.4 * Math.sin(a) });
+      }
+      polyList.push({
+        pts: bPts,
+        depth: 15,
+        fill: "#5E6673",
+        stroke: INK,
+        lw: 1.1
+      });
+    });
+
+    const collarPts = [
+      { x: -22, y: 81 },
+      { x: -17, y: 81 },
+      { x: -17, y: 73 },
+      { x: -22, y: 73 }
+    ].map(pt => isoProject(pt.x, pt.y, 7.9));
+    polyList.push({
+      pts: collarPts,
+      depth: 16,
+      fill: "#FFFFFF",
+      stroke: INK,
+      lw: 1.4
+    });
+
+    for (let idx = pylonStartIdx; idx < polyList.length; idx++) {
+      polyList[idx].depth += 460;
+    }
+
+    // -----------------------------------------------------------------------
+    // COMPONENT 5: PIVOTING UPPER DRS FLAP — Concave-Upward, Behind DRS Support
+    // -----------------------------------------------------------------------
+    const hingeX = 56;
+    const hingeY = 72;
+    const rotRad = (-state.u * 34.0 * Math.PI) / 180;
+    const cosR = Math.cos(rotRad);
+    const sinR = Math.sin(rotRad);
+
+    const flapLocal = [
+      { x: -54, y: -24 }, // 0: High flap leading edge
+      { x: -36, y: -38 }, // 1: Forward concave drop
+      { x: -14, y: -41 }, // 2: Deepest concave-upward belly
+      { x:   8, y: -29 }, // 3: Rising rear scoop
+      { x:  22, y:  -6 }, // 4: High concave trailing edge
+      { x:   6, y: -35 }, // 5: Lower surface rear
+      { x: -16, y: -48 }, // 6: Lower surface mid
+      { x: -40, y: -45 }  // 7: Lower leading-edge radius
+    ];
+
+    const flapAtZ = (z) => {
+      const dy = spoonRise(z);
+      return flapLocal.map(pt => ({
+        x: hingeX + pt.x * cosR - pt.y * sinR,
+        y: hingeY + dy + pt.x * sinR + pt.y * cosR
+      }));
+    };
+
+    // Hydraulic Actuator Push-Rod connecting forward DRS Pod to Flap Leading-Edge Horn at z = 0
+    const actCol = state.drsOpen ? BLUE : RED;
+    const rodBase = isoProject(-19, 77, 0);
+    const flapCentralHorn = {
+      x: hingeX + (-46) * cosR - (-24) * sinR,
+      y: hingeY + (-46) * sinR + (-24) * cosR
+    };
+    const hornProj = isoProject(flapCentralHorn.x, flapCentralHorn.y, 0);
+
+    polyList.push({
+      pts: [rodBase, hornProj],
+      close: false,
+      depth: 860,
+      fill: null,
+      stroke: INK,
+      lw: 6.4
+    });
+    polyList.push({
+      pts: [rodBase, hornProj],
+      close: false,
+      depth: 861,
+      fill: null,
+      stroke: actCol,
+      lw: 3.8
+    });
+
+    const clevisPinPts = [];
+    for (let k = 0; k < 10; k++) {
+      const a = (k * Math.PI * 2) / 10;
+      clevisPinPts.push({ u: hornProj.u + 3.8 * Math.cos(a), v: hornProj.v + 3.8 * Math.sin(a) });
+    }
+    polyList.push({
+      pts: clevisPinPts,
+      depth: 865,
+      fill: "#FFFFFF",
+      stroke: INK,
+      lw: 1.6
+    });
+
+    // Continuous Upper DRS Flap across entire span
+    buildCurvedAirfoilSpan(flapAtZ, zFar, zNear, 12, {
+      topFill: (i) =>
+        state.drsOpen
+          ? (i <= 1 ? "#4B8CE8" : i === 2 ? "#246BCE" : "#1C56AB")
+          : (i <= 1 ? "#DF3E34" : i === 2 ? "#C83228" : "#9E2119"),
+      botFill: state.drsOpen ? "#16448A" : "#7A1812",
+      capFill: state.drsOpen ? "#246BCE" : "#C83228",
+      stroke: INK,
+      lw: 1.55,
+      splitTopIdx: 4,
+      layerBias: 640
+    });
+
+    // Subtle chordwise aerodynamic rib lines along Upper Flap
+    [-130, -96, -62, -28, 28, 62, 96, 130].forEach(zRib => {
+      const prof = flapAtZ(zRib);
+      const ribPts = prof.slice(0, 5).map(pt => isoProject(pt.x, pt.y + 0.35, zRib));
+      polyList.push({
+        pts: ribPts,
+        close: false,
+        depth: 840,
+        fill: null,
+        stroke: "rgba(255, 255, 255, 0.28)",
+        lw: 1.1
+      });
+    });
+
+    // Crisp white Gurney flap trim along upper trailing edge
+    const gPts = [];
+    for (let s = 0; s <= 12; s++) {
+      const z = zFar + (s / 12) * (zNear - zFar);
+      const te = flapAtZ(z)[4];
+      gPts.push(isoProject(te.x, te.y + 1.3, z));
+    }
+    polyList.push({
+      pts: gPts,
+      close: false,
+      depth: 850,
+      fill: null,
+      stroke: "#FFFFFF",
+      lw: 1.9
+    });
+
+    // Lateral hinge pin journals & endplate pivot bushings at zFar and zNear
+    [zFar, zNear].forEach((zPin, idx) => {
+      const hp = isoProject(hingeX, hingeY + spoonRise(zPin), zPin);
+      const outerPts = [];
+      const innerPts = [];
+      for (let k = 0; k < 14; k++) {
+        const a = (k * Math.PI * 2) / 14;
+        outerPts.push({ u: hp.u + 6.4 * Math.cos(a), v: hp.v + 6.4 * Math.sin(a) });
+        innerPts.push({ u: hp.u + 2.9 * Math.cos(a), v: hp.v + 2.9 * Math.sin(a) });
+      }
+      const pinLayer = idx === 0 ? -490 : 880;
+      polyList.push({
+        pts: outerPts,
+        depth: pinLayer,
+        fill: "#DCE2EC",
+        stroke: INK,
+        lw: 1.5
+      });
+      polyList.push({
+        pts: innerPts,
+        depth: pinLayer + 2,
+        fill: state.drsOpen ? BLUE : RED,
+        stroke: INK,
+        lw: 1.1
+      });
+    });
+
+    // -----------------------------------------------------------------------
+    // COMPONENT 6: GHOSTED TALL NEAR ENDPLATE (Supported by Deep Beam Wing)
+    // -----------------------------------------------------------------------
+    const nearEpStart = polyList.length;
+    buildExtrudedRibbon(polyList, endplateOutline, zNear, zNear + 6, {
+      topFill: "rgba(59, 66, 78, 0.04)",
+      botFill: "rgba(26, 30, 36, 0.04)",
+      capFill: "rgba(255, 255, 255, 0.06)",
+      stroke: "rgba(22, 24, 26, 0.62)",
+      lw: 1.6,
+      dash: [5, 4],
+      splitTopIdx: 2
+    });
+
+    // Dashed structural mounting profile of the Beam Wing projected onto the ghosted front endplate
+    const nearBeamPocketPts = beamWingAtZ(zNear).map(pt => isoProject(pt.x, pt.y, zNear + 6));
+    polyList.push({
+      pts: nearBeamPocketPts,
+      depth: 1060,
+      fill: "rgba(59, 66, 78, 0.14)",
+      stroke: "rgba(22, 24, 26, 0.78)",
+      lw: 1.55,
+      dash: [4, 3]
+    });
+
+    for (let idx = nearEpStart; idx < polyList.length; idx++) {
+      polyList[idx].depth += 1050;
+    }
+
+    // Render all 3D CAD faces sorted back-to-front
+    drawSortedPolys(polyList);
+
+    // -----------------------------------------------------------------------
+    // OVERLAY: 3D STREAMLINES & GUARANTEED NON-CLIPPED CALLOUTS
+    // -----------------------------------------------------------------------
+    const tipDy = spoonRise(zNear);
+    const nearHinge = isoProject(hingeX, hingeY + tipDy, zNear + 6);
+    const leClosed = isoProject(hingeX - 54, hingeY + tipDy - 24, zNear + 6);
+    const leOpen = isoProject(flapAtZ(zNear)[0].x, flapAtZ(zNear)[0].y, zNear + 6);
+
+    ctx.save();
+    ctx.setLineDash([3, 3]);
+    ctx.strokeStyle = state.drsOpen ? BLUE : RED;
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(nearHinge.u, nearHinge.v);
+    ctx.lineTo(leOpen.u, leOpen.v);
+    ctx.stroke();
+
+    // Arcuate leading-edge travel track on ghosted near endplate
+    ctx.beginPath();
+    for (let s = 0; s <= 12; s++) {
+      const a = (-(s / 12) * 34.0 * Math.PI) / 180;
+      const px = hingeX + (-54) * Math.cos(a) - (-24) * Math.sin(a);
+      const py = hingeY + tipDy + (-54) * Math.sin(a) + (-24) * Math.cos(a);
+      const pr = isoProject(px, py, zNear + 6);
+      if (s === 0) ctx.moveTo(pr.u, pr.v);
+      else ctx.lineTo(pr.u, pr.v);
+    }
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.arc(leClosed.u, leClosed.v, 3.2, 0, Math.PI * 2);
+    ctx.fillStyle = MUTED;
+    ctx.fill();
+    ctx.restore();
+
+    // Three 3D Streamlines passing through the concave-upward slot gap
+    const streamCol = state.drsOpen ? BLUE : RED;
+    const streamPhase = (state.t * 1.45) % 1;
+    [-104, 0, 104].forEach((zStream, idx) => {
+      const upDeflect = (1 - state.u) * 28;
+      const s0 = isoProject(-124, 30 + idx * 2, zStream);
+      const s1 = isoProject(-22, 20 + state.u * 8, zStream);
+      const s2 = isoProject(46, 28 + state.u * 14, zStream);
+      const s3 = isoProject(128, 46 + upDeflect, zStream);
+
+      ctx.save();
+      ctx.strokeStyle = streamCol;
+      ctx.lineWidth = idx === 1 ? 2.3 : 1.85;
+      ctx.beginPath();
+      ctx.moveTo(s0.u, s0.v);
+      ctx.bezierCurveTo(s1.u, s1.v, s2.u, s2.v, s3.u, s3.v);
+      ctx.stroke();
+
+      const tau = (streamPhase + idx * 0.28) % 1;
+      const omt = 1 - tau;
+      const bx = omt * omt * omt * s0.u + 3 * omt * omt * tau * s1.u + 3 * omt * tau * tau * s2.u + tau * tau * tau * s3.u;
+      const by = omt * omt * omt * s0.v + 3 * omt * omt * tau * s1.v + 3 * omt * tau * tau * s2.v + tau * tau * tau * s3.v;
+      const dx = 3 * omt * omt * (s1.u - s0.u) + 6 * omt * tau * (s2.u - s1.u) + 3 * tau * tau * (s3.u - s2.u);
+      const dy = 3 * omt * omt * (s1.v - s0.v) + 6 * omt * tau * (s2.v - s1.v) + 3 * tau * tau * (s3.v - s2.v);
+      const ang = Math.atan2(dy, dx);
+
+      ctx.translate(bx, by);
+      ctx.rotate(ang);
+      ctx.fillStyle = streamCol;
+      ctx.beginPath();
+      ctx.moveTo(6, 0);
+      ctx.lineTo(-4.5, -4.5);
+      ctx.lineTo(-2.2, 0);
+      ctx.lineTo(-4.5, 4.5);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    });
+
+    // Clean Leader Callouts positioned strictly inside safe lens chord margins
+    ctx.save();
+    ctx.strokeStyle = "rgba(85, 90, 96, 0.58)";
+    ctx.lineWidth = 1.15;
+    ctx.font = `italic 16.5px ${SERIF}`;
+    ctx.fillStyle = MUTED;
+    ctx.textAlign = "left";
+
+    // 1. Upper-left -> points directly to forward Central DRS support
+    const podAnchor = isoProject(-58, 78, 0);
+    ctx.beginPath();
+    ctx.moveTo(podAnchor.u, podAnchor.v);
+    ctx.lineTo(438, 666);
+    ctx.lineTo(428, 666);
+    ctx.stroke();
+    ctx.fillText("Central DRS support", 282, 671);
+
+    // 2. Mid-left -> points directly to dark-gray intermediate fixed mainplane
+    const mpAnchor = isoProject(-74, 16, 134);
+    ctx.beginPath();
+    ctx.moveTo(mpAnchor.u, mpAnchor.v);
+    ctx.lineTo(340, 822);
+    ctx.lineTo(330, 822);
+    ctx.stroke();
+    ctx.fillText("Mainplane (fixed)", 208, 827);
+
+    // 3. Lower-left -> points directly to deep lower Beam Wing
+    const bwAnchor = isoProject(-34, -95, 118);
+    ctx.beginPath();
+    ctx.moveTo(bwAnchor.u, bwAnchor.v);
+    ctx.lineTo(354, 984);
+    ctx.lineTo(344, 984);
+    ctx.stroke();
+    ctx.fillText("Beam wing", 264, 989);
+
+    // 4. Bottom-left -> points directly to mid-span Central Exhaust Tailpipe
+    const exAnchor = isoProject(4, -99, 0);
+    ctx.beginPath();
+    ctx.moveTo(exAnchor.u, exAnchor.v);
+    ctx.lineTo(458, 1072);
+    ctx.lineTo(448, 1072);
+    ctx.stroke();
+    ctx.fillText("Central exhaust", 334, 1077);
+    ctx.restore();
+
+    // 5. Live Isometric Slot Gap Dimension Callout ("12 mm" -> "85 mm")
+    const zDim = 92;
+    const mpTe = isoProject(68, mainplaneAtZ(zDim)[5].y, zDim);
+    const flTe = isoProject(flapAtZ(zDim)[4].x, flapAtZ(zDim)[4].y, zDim);
+    const dimOffU = 38;
+    const dimOffV = 16;
+
+    const d1u = mpTe.u + dimOffU;
+    const d1v = mpTe.v + dimOffV;
+    const d2u = flTe.u + dimOffU;
+    const d2v = flTe.v + dimOffV;
+
+    ctx.save();
+    ctx.strokeStyle = state.drsOpen ? BLUE : INK;
+    ctx.lineWidth = 1.4;
+    ctx.setLineDash([3, 3]);
+    ctx.beginPath();
+    ctx.moveTo(mpTe.u, mpTe.v);
+    ctx.lineTo(d1u + 5, d1v + 2);
+    ctx.moveTo(flTe.u, flTe.v);
+    ctx.lineTo(d2u + 5, d2v + 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    ctx.beginPath();
+    ctx.moveTo(d1u, d1v);
+    ctx.lineTo(d2u, d2v);
+    ctx.stroke();
+
+    [
+      { x: d1u, y: d1v },
+      { x: d2u, y: d2v }
+    ].forEach(pt => {
+      ctx.beginPath();
+      ctx.arc(pt.x, pt.y, 2.8, 0, Math.PI * 2);
+      ctx.fillStyle = state.drsOpen ? BLUE : INK;
+      ctx.fill();
+    });
+
+    const midDimU = (d1u + d2u) * 0.5 + 10;
+    const midDimV = (d1v + d2v) * 0.5 + 5;
+    ctx.textAlign = "left";
+    ctx.fillStyle = state.drsOpen ? BLUE : INK;
+    ctx.font = `700 19.5px ${SERIF}`;
+    ctx.fillText(`slot gap: ${Math.round(state.slotGapMm)} mm`, midDimU, midDimV);
+    ctx.restore();
+
+    // 6. Live Aerodynamic Drag Vector F_D in upper-right clear white space
+    const dragOriginU = 610;
+    const dragOriginV = 626;
+    const dragLen = 40 + (state.dragN / 2200) * 38;
+    const dragEndU = dragOriginU + dragLen * ISO_COS;
+    const dragEndV = dragOriginV + dragLen * ISO_SIN;
+    const dragCol = state.drsOpen ? BLUE : RED;
+
+    drawArrow(dragOriginU, dragOriginV, dragEndU, dragEndV, dragCol, 2.8, 9.5);
+    ctx.textAlign = "center";
+    ctx.fillStyle = dragCol;
+    ctx.font = `italic 700 18.5px ${SERIF}`;
+    const fLabel = state.drsOpen
+      ? `F_D = ${state.dragN.toLocaleString("en-US")} N (−18%)`
+      : `F_D = ${state.dragN.toLocaleString("en-US")} N`;
+    ctx.fillText(fLabel, 640, 612);
+
+    ctx.restore(); // End circular lens clip
+
+    // Outer precision rim of the circular detail lens
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(lensCx, lensCy, lensR, 0, Math.PI * 2);
+    ctx.lineWidth = 2.3;
+    ctx.strokeStyle = INK;
+    ctx.stroke();
+
+    if (state.focusEmphasis > 0.01) {
+      ctx.beginPath();
+      ctx.arc(lensCx, lensCy, lensR + 4.5, 0, Math.PI * 2);
+      ctx.lineWidth = 2.1;
+      ctx.strokeStyle = activeStroke;
+      ctx.globalAlpha = 0.55 * state.focusEmphasis;
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  // -------------------------------------------------------------------------
+  // 4. BAND 4: LIVE TWO-LINE EQUATIONS (y = 1232 & y = 1286)
+  // -------------------------------------------------------------------------
+  function renderLiveEquations(state) {
+    const strokeStr = `${state.strokeMm.toFixed(1)} mm`;
+    const gapStr = `${Math.round(state.slotGapMm)} mm`;
+
+    // Line 1 (y = 1232): Actuator stroke (28 mm): slot gap = 12 mm -> 85 mm
+    const l1A = `Actuator stroke (`;
+    const l1B = `): slot gap = `;
+
+    ctx.font = `400 33px ${SERIF}`;
+    const w1A = ctx.measureText(l1A).width;
+    const w1B = ctx.measureText(l1B).width;
+    ctx.font = `700 33px ${SERIF}`;
+    const w1V1 = ctx.measureText(strokeStr).width;
+    const w1V2 = ctx.measureText(gapStr).width;
+    const x1Start = 540 - (w1A + w1V1 + w1B + w1V2) / 2;
+
+    ctx.textAlign = "left";
+    ctx.fillStyle = INK;
+    ctx.font = `400 33px ${SERIF}`;
+    ctx.fillText(l1A, x1Start, 1232);
+
+    ctx.fillStyle = BLUE;
+    ctx.font = `700 33px ${SERIF}`;
+    ctx.fillText(strokeStr, x1Start + w1A, 1232);
+
+    ctx.fillStyle = INK;
+    ctx.font = `400 33px ${SERIF}`;
+    ctx.fillText(l1B, x1Start + w1A + w1V1, 1232);
+
+    ctx.fillStyle = state.drsOpen ? BLUE : INK;
+    ctx.font = `700 33px ${SERIF}`;
+    ctx.fillText(gapStr, x1Start + w1A + w1V1 + w1B, 1232);
+
+    // Line 2 (y = 1286): At 328 km/h: drag F_D drops 18% (+14 km/h top speed)
+    const dragValStr = `${state.dragN.toLocaleString("en-US")} N`;
+    const effectStr = state.drsOpen
+      ? `−${CFG.dragReductionPct}% (+${CFG.topSpeedGainKmh} km/h top speed)`
+      : `0% (full downforce load)`;
+
+    const l2A = `At ${state.speedKmh} km/h: drag F_D = `;
+    const l2B = ` · `;
+
+    ctx.font = `400 32px ${SERIF}`;
+    const w2A = ctx.measureText(l2A).width;
+    const w2B = ctx.measureText(l2B).width;
+    ctx.font = `700 32px ${SERIF}`;
+    const w2V1 = ctx.measureText(dragValStr).width;
+    const w2V2 = ctx.measureText(effectStr).width;
+    const x2Start = 540 - (w2A + w2V1 + w2B + w2V2) / 2;
+
+    ctx.fillStyle = INK;
+    ctx.font = `400 32px ${SERIF}`;
+    ctx.fillText(l2A, x2Start, 1286);
+
+    ctx.fillStyle = state.drsOpen ? BLUE : RED;
+    ctx.font = `700 32px ${SERIF}`;
+    ctx.fillText(dragValStr, x2Start + w2A, 1286);
+
+    ctx.fillStyle = INK;
+    ctx.font = `400 32px ${SERIF}`;
+    ctx.fillText(l2B, x2Start + w2A + w2V1, 1286);
+
+    ctx.fillStyle = state.drsOpen ? BLUE : RED;
+    ctx.font = `700 32px ${SERIF}`;
+    ctx.fillText(effectStr, x2Start + w2A + w2V1 + w2B, 1286);
+  }
+
+  // -------------------------------------------------------------------------
+  // 5. BAND 5 & 6: SYNCHRONIZED CHART (0-14 s) + ONE-LINE SUMMARY + FOOTER
+  // -------------------------------------------------------------------------
+  function renderBottomChart(state) {
+    const gx = 178;
+    const gy = 1380;
+    const gw = 710;
+    const gh = 335;
+
+    ctx.textAlign = "left";
+    ctx.fillStyle = INK;
+    ctx.font = `400 24px ${SERIF}`;
+    ctx.fillText("slot gap / mm   |   aerodynamic drag F_D / N", gx - 24, gy - 22);
+
+    // Horizontal grid lines & Left Y-axis (Slot Gap 0..95 mm)
+    ctx.strokeStyle = FAINT;
+    ctx.lineWidth = 1.4;
+    CFG.yLeftTicks.forEach(mm => {
+      const yy = gy + gh * (1 - mm / CFG.yLeftMax);
+      ctx.beginPath();
+      ctx.moveTo(gx, yy);
+      ctx.lineTo(gx + gw, yy);
+      ctx.stroke();
+
+      ctx.fillStyle = BLUE;
+      ctx.font = `400 21px ${SERIF}`;
+      ctx.textAlign = "right";
+      ctx.fillText(`${mm}`, gx - 14, yy + 7);
+    });
+
+    // Right Y-axis (Aerodynamic Drag F_D 0..2400 N)
+    CFG.yRightTicks.forEach(dragVal => {
+      const yy = gy + gh * (1 - dragVal / CFG.yRightMax);
+      ctx.fillStyle = RED;
+      ctx.font = `400 21px ${SERIF}`;
+      ctx.textAlign = "left";
+      ctx.fillText(`${dragVal}`, gx + gw + 14, yy + 7);
+    });
+
+    // Primary axes
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.moveTo(gx, gy);
+    ctx.lineTo(gx, gy + gh);
+    ctx.lineTo(gx + gw, gy + gh);
+    ctx.stroke();
+
+    // 3 Key State vertical dashed markers
+    [
+      { tMark: CFG.tPos1, label: "1: closed (12 mm)" },
+      { tMark: CFG.tPos2, label: "2: DRS open (85 mm)" },
+      { tMark: CFG.tPos3, label: "3: brake close" }
+    ].forEach(m => {
+      const mx = gx + (m.tMark / CFG.duration) * gw;
+      ctx.save();
+      ctx.setLineDash([5, 5]);
+      ctx.strokeStyle = "#9BA0A6";
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(mx, gy + 10);
+      ctx.lineTo(mx, gy + gh);
+      ctx.stroke();
+      ctx.restore();
+
+      ctx.textAlign = "center";
+      ctx.fillStyle = MUTED;
+      ctx.font = `400 21px ${SERIF}`;
+      ctx.fillText(m.label, mx, gy + gh + 32);
+    });
+
+    ctx.textAlign = "right";
+    ctx.fillStyle = INK;
+    ctx.font = `400 22px ${SERIF}`;
+    ctx.fillText("cycle (14 s)", gx + gw, gy + gh + 62);
+
+    // Blue Curve: DRS Slot Gap (12 mm -> 85 mm)
+    ctx.beginPath();
+    for (let i = 0; i <= 240; i++) {
+      const ts = (i / 240) * CFG.duration;
+      const st = getStateAtTime(ts);
+      const px = gx + (ts / CFG.duration) * gw;
+      const py = gy + gh * (1 - st.slotGapMm / CFG.yLeftMax);
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.strokeStyle = BLUE;
+    ctx.lineWidth = 3.2;
+    ctx.stroke();
+
+    // Red Curve: Aerodynamic Drag Force F_D (N)
+    ctx.beginPath();
+    for (let i = 0; i <= 240; i++) {
+      const ts = (i / 240) * CFG.duration;
+      const st = getStateAtTime(ts);
+      const px = gx + (ts / CFG.duration) * gw;
+      const py = gy + gh * (1 - st.dragN / CFG.yRightMax);
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.strokeStyle = RED;
+    ctx.lineWidth = 3.2;
+    ctx.stroke();
+
+    // Inline curve labels
+    ctx.textAlign = "left";
+    ctx.fillStyle = BLUE;
+    ctx.font = `italic 23px ${SERIF}`;
+    ctx.fillText("slot gap (85 mm)", gx + gw * 0.30, gy + 26);
+
+    ctx.fillStyle = RED;
+    ctx.fillText("drag F_D (−18%)", gx + gw * 0.30, gy + gh * 0.45);
+
+    // Synchronized vertical playhead cursor & tracking dots
+    const curX = gx + (state.t / CFG.duration) * gw;
+    const curYBlue = gy + gh * (1 - state.slotGapMm / CFG.yLeftMax);
+    const curYRed = gy + gh * (1 - state.dragN / CFG.yRightMax);
+
+    ctx.save();
+    ctx.setLineDash([4, 4]);
+    ctx.strokeStyle = "#7D8288";
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.moveTo(curX, gy);
+    ctx.lineTo(curX, gy + gh);
+    ctx.stroke();
+    ctx.restore();
+
+    ctx.beginPath();
+    ctx.arc(curX, curYBlue, 7.2, 0, Math.PI * 2);
+    ctx.fillStyle = BLUE;
+    ctx.fill();
+
+    ctx.beginPath();
+    ctx.arc(curX, curYRed, 7.2, 0, Math.PI * 2);
+    ctx.fillStyle = RED;
+    ctx.fill();
+
+    // Single-line physical synthesis (y = 1854)
+    ctx.textAlign = "center";
+    ctx.fillStyle = MUTED;
+    ctx.font = `400 22px ${SERIF}`;
+    ctx.fillText("blue = 28 mm hydraulic stroke opens flap to 85 mm (−18% drag); red = braking triggers instant fail-safe closure.", 540, 1854);
+
+    // Standard Footer (y = 1898)
+    renderFooterEpisodeCode(96, 1898, CFG.episodeCode);
+    renderFooterBrandStamp(984, 1898);
+  }
+
+  // -------------------------------------------------------------------------
+  // MAIN ANIMATION LOOP & HEADLESS KEYBOARD PRODUCTION CONTROLS
+  // -------------------------------------------------------------------------
+  function drawFrame(state) {
+    ctx.fillStyle = BG;
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    const lensCx = 540;
+    const lensCy = 842;
+    const lensR = 338;
+
+    renderHeader();
+    renderMacroSideView(state, lensCx, lensCy, lensR);
+    renderCircularDetailLens(state, lensCx, lensCy, lensR);
+    renderLiveEquations(state);
+    renderBottomChart(state);
+
+    
+  }
+
+  function loop(ts) {
+    if (exporting) { requestAnimationFrame(loop); return; }   // el export dibuja por su cuenta
+    if (!lastTs) lastTs = ts;
+    const dt = (ts - lastTs) / 1000;
+    lastTs = ts;
+
+    if (!paused && manualHold === null) {
+      simTime = (simTime + dt) % CFG.duration;
+    } else if (manualHold !== null) {
+      simTime = manualHold;
+    }
+
+    const state = getStateAtTime(simTime);
+    updateSoundEffects(state);
+    drawFrame(state);
+
+    requestAnimationFrame(loop);
+  }
+
+  try { initAudioEngine(); } catch (_) {}
+  window.addEventListener("pointerdown", () => {
+    initAudioEngine();
+  }, { once: false });
+
+  // === PATCH: reemplazar start14sRecording() para descarga en MP4 ===
+  let isRecording = false;
+  function startRealtimeRecording() {
+    if (isRecording) return;
+    initAudioEngine();
+
+    manualHold = null;
+    paused = false;
+    simTime = 0;
+    soundEngine.prevSimTime = 0;
+    soundEngine.lastDetentId = "";
+
+    const cycleSec = (typeof CFG !== "undefined" && CFG.duration)
+      ? CFG.duration
+      : (typeof DURATION !== "undefined" ? DURATION : 14.0);
+
+    const videoStream = canvas.captureStream(60);
+    const combinedStream = new MediaStream([
+      ...videoStream.getVideoTracks(),
+      ...soundEngine.mediaDest.stream.getAudioTracks()
+    ]);
+
+    const PREFERRED_MIMES = [
+      "video/mp4;codecs=avc1.640028,mp4a.40.2",
+      "video/mp4;codecs=avc1.42E01E,mp4a.40.2",
+      "video/mp4",
+      "video/webm;codecs=vp9,opus",
+      "video/webm"
+    ];
+    const MIME = PREFERRED_MIMES.find(m => MediaRecorder.isTypeSupported(m)) || "video/webm";
+    const EXT  = MIME.startsWith("video/mp4") ? "mp4" : "webm";
+
+    const recorder = new MediaRecorder(combinedStream, {
+      mimeType: MIME,
+      videoBitsPerSecond: 14_000_000
+    });
+
+    const chunks = [];
+    recorder.ondataavailable = (e) => {
+      if (e.data && e.data.size > 0) chunks.push(e.data);
+    };
+    recorder.onstop = () => {
+      const blob = new Blob(chunks, { type: recorder.mimeType || MIME });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.style.display = "none";
+      a.href = url;
+
+      const rawName = (typeof CFG !== "undefined" && (CFG.exportFilename || CFG.outputFilename))
+        ? (CFG.exportFilename || CFG.outputFilename)
+        : (typeof CFG !== "undefined" && CFG.episodeCode)
+        ? `${CFG.episodeCode}_9x16_en`
+        : "LAB-005-01_9x16_en";
+      const baseName = rawName.replace(/\.(webm|mp4)$/i, "");
+      a.download = `${baseName}.${EXT}`;
+
+      document.body.appendChild(a);
+      a.click();
+      setTimeout(() => {
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+      }, 250);
+      isRecording = false;
+    };
+
+    isRecording = true;
+    recorder.start();
+    setTimeout(() => {
+      if (recorder.state !== "inactive") recorder.stop();
+    }, cycleSec * 1000 + 80);
+  }
+
+  // =========================================================================
+  // EXPORT MP4 FOTOGRAMA A FOTOGRAMA (WebCodecs, NO en tiempo real)
+  //   - Cada frame se dibuja en su instante exacto (i/30 s) y se codifica.
+  //   - El audio se renderiza aparte (OfflineAudioContext) con el mismo motor.
+  //   - Se escribe un MP4 normal (moov al inicio): con duración y barra de avance.
+  //   Si el navegador no soporta H.264 por WebCodecs, cae al grabador en tiempo real.
+  // =========================================================================
+  class MiniMp4Muxer {
+    constructor(o) {
+      this.w = o.width; this.h = o.height; this.fps = o.fps;
+      this.audio = o.audio || null;        // { codec: "aac"|"opus", sampleRate, channels }
+      this.v = []; this.vKey = []; this.avcC = null;
+      this.a = []; this.aDur = []; this.aDesc = null;
+    }
+    static _copyDesc(d) {
+      if (!d) return null;
+      const u = (d instanceof ArrayBuffer) ? new Uint8Array(d)
+        : new Uint8Array(d.buffer, d.byteOffset || 0, d.byteLength);
+      return new Uint8Array(u);            // copia
+    }
+    addVideo(chunk, meta) {
+      const d = new Uint8Array(chunk.byteLength); chunk.copyTo(d);
+      this.v.push(d); this.vKey.push(chunk.type === "key");
+      if (!this.avcC && meta && meta.decoderConfig && meta.decoderConfig.description) {
+        this.avcC = MiniMp4Muxer._copyDesc(meta.decoderConfig.description);
+      }
+    }
+    addAudio(chunk, meta) {
+      const d = new Uint8Array(chunk.byteLength); chunk.copyTo(d);
+      this.a.push(d);
+      const sr = this.audio.sampleRate;
+      this.aDur.push(Math.max(1, Math.round((chunk.duration || 0) * sr / 1e6)) || (this.audio.codec === "aac" ? 1024 : 960));
+      if (!this.aDesc && meta && meta.decoderConfig && meta.decoderConfig.description) {
+        this.aDesc = MiniMp4Muxer._copyDesc(meta.decoderConfig.description);
+      }
+    }
+    finalize() {
+      const cat = (arrs) => {
+        let n = 0; for (const a of arrs) n += a.length;
+        const out = new Uint8Array(n); let p = 0;
+        for (const a of arrs) { out.set(a, p); p += a.length; }
+        return out;
+      };
+      const U = (x) => (x instanceof Uint8Array ? x : Uint8Array.from(x));
+      const be32 = (n) => [(n >>> 24) & 255, (n >>> 16) & 255, (n >>> 8) & 255, n & 255];
+      const be16 = (n) => [(n >>> 8) & 255, n & 255];
+      const fcc = (s) => [...s].map(c => c.charCodeAt(0));
+      const box = (type, ...parts) => {
+        const body = cat(parts.map(U));
+        const out = new Uint8Array(8 + body.length);
+        out.set(be32(out.length), 0); out.set(fcc(type), 4); out.set(body, 8);
+        return out;
+      };
+      const full = (type, ver, flags, ...parts) =>
+        box(type, [ver, (flags >> 16) & 255, (flags >> 8) & 255, flags & 255], ...parts);
+      const MATRIX = [].concat(be32(0x00010000), be32(0), be32(0), be32(0), be32(0x00010000), be32(0), be32(0), be32(0), be32(0x40000000));
+
+      const fps = this.fps, nV = this.v.length, nA = this.a.length;
+      const hasA = !!(this.audio && nA > 0);
+      const sr = hasA ? this.audio.sampleRate : 48000;
+      const vTimescale = fps * 1000, vDelta = 1000;
+      const vDurTs = nV * vDelta;
+      const vDurMs = Math.round(nV * 1000 / fps);
+      let aTotal = 0; for (const d of this.aDur) aTotal += d;
+      const aDurMs = hasA ? Math.round(aTotal * 1000 / sr) : 0;
+      const movDurMs = Math.max(vDurMs, aDurMs);
+
+      // ---- reparto en chunks de 1 s e intercalado audio/video ----
+      const vCh = []; for (let i = 0; i < nV; i++) { const c = Math.floor(i / fps); (vCh[c] = vCh[c] || []).push(i); }
+      const aCh = []; let cum = 0;
+      for (let i = 0; i < nA; i++) { const c = Math.floor(cum / sr); (aCh[c] = aCh[c] || []).push(i); cum += this.aDur[i]; }
+      const nC = Math.max(vCh.length, hasA ? aCh.length : 0);
+      const order = []; let local = 0;
+      const vOff = [], aOff = [], vCnt = [], aCnt = [];
+      const samples = [];
+      for (let c = 0; c < nC; c++) {
+        if (vCh[c]) { vOff.push(local); vCnt.push(vCh[c].length); for (const i of vCh[c]) { samples.push(this.v[i]); local += this.v[i].length; } }
+        if (hasA && aCh[c]) { aOff.push(local); aCnt.push(aCh[c].length); for (const i of aCh[c]) { samples.push(this.a[i]); local += this.a[i].length; } }
+      }
+      const mdatSize = local;
+
+      const rle = (arr) => { const out = []; for (const x of arr) { const l = out[out.length - 1]; if (l && l[1] === x) l[0]++; else out.push([1, x]); } return out; };
+      const stscBox = (counts) => {
+        const ent = []; let prev = -1;
+        counts.forEach((n, i) => { if (n !== prev) { ent.push(be32(i + 1), be32(n), be32(1)); prev = n; } });
+        return full("stsc", 0, 0, be32(ent.length / 3), ...ent);
+      };
+      const sttsBox = (pairs) => full("stts", 0, 0, be32(pairs.length), ...pairs.map(p => [].concat(be32(p[0]), be32(p[1]))));
+      const stszBox = (arrs) => full("stsz", 0, 0, be32(0), be32(arrs.length), ...arrs.map(a => be32(a.length)));
+      const stcoBox = (offs, base) => full("stco", 0, 0, be32(offs.length), ...offs.map(o => be32(base + o)));
+
+      const dinf = box("dinf", full("dref", 0, 0, be32(1), full("url ", 0, 1)));
+
+      const buildVideoTrak = (base) => {
+        const avc1 = box("avc1", new Uint8Array(6), be16(1), be16(0), be16(0), new Uint8Array(12),
+          be16(this.w), be16(this.h), be32(0x00480000), be32(0x00480000), be32(0), be16(1),
+          new Uint8Array(32), be16(0x18), be16(0xFFFF), box("avcC", this.avcC));
+        const keys = []; this.vKey.forEach((k, i) => { if (k) keys.push(i + 1); });
+        const stbl = box("stbl",
+          full("stsd", 0, 0, be32(1), avc1),
+          sttsBox([[nV, vDelta]]),
+          full("stss", 0, 0, be32(keys.length), ...keys.map(be32)),
+          stscBox(vCnt),
+          stszBox(this.v),
+          stcoBox(vOff, base));
+        return box("trak",
+          full("tkhd", 0, 7, be32(0), be32(0), be32(1), be32(0), be32(movDurMs), be32(0), be32(0), be16(0), be16(0), be16(0), be16(0), MATRIX, be32((this.w * 65536) >>> 0), be32((this.h * 65536) >>> 0)),
+          box("mdia",
+            full("mdhd", 0, 0, be32(0), be32(0), be32(vTimescale), be32(vDurTs), be16(0x55C4), be16(0)),
+            full("hdlr", 0, 0, be32(0), fcc("vide"), be32(0), be32(0), be32(0), [...fcc("VideoHandler"), 0]),
+            box("minf", full("vmhd", 0, 1, be16(0), be16(0), be16(0), be16(0)), dinf, stbl)));
+      };
+
+      const audioEntry = () => {
+        const ch = this.audio.channels;
+        let fourcc, ext;
+        if (this.audio.codec === "aac") {
+          fourcc = "mp4a";
+          let asc = this.aDesc;
+          if (!asc) {
+            const rates = [96000, 88200, 64000, 48000, 44100, 32000, 24000, 22050, 16000, 12000, 11025, 8000, 7350];
+            const idx = Math.max(0, rates.indexOf(sr));
+            asc = Uint8Array.from([(2 << 3) | (idx >> 1), ((idx & 1) << 7) | (ch << 3)]);
+          }
+          const dsi = [0x05, asc.length, ...asc];
+          const dcd = [0x04, 13 + dsi.length, 0x40, 0x15, 0, 0, 0, ...be32(192000), ...be32(128000), ...dsi];
+          const sl = [0x06, 1, 0x02];
+          const es = [0x03, 3 + dcd.length + sl.length, 0, 0, 0, ...dcd, ...sl];
+          ext = full("esds", 0, 0, es);
+        } else {
+          fourcc = "Opus";
+          let pre = 312, chn = ch;
+          const d = this.aDesc;
+          if (d && d.length >= 19 && fcc("OpusHead").every((c, i) => d[i] === c)) { chn = d[9]; pre = d[10] | (d[11] << 8); }
+          ext = box("dOps", [0, chn], be16(pre), be32(sr), be16(0), [0]);
+        }
+        return box(fourcc, new Uint8Array(6), be16(1), be32(0), be32(0), be16(ch), be16(16), be16(0), be16(0), be32((sr * 65536) >>> 0), ext);
+      };
+
+      const buildAudioTrak = (base) => {
+        const stbl = box("stbl",
+          full("stsd", 0, 0, be32(1), audioEntry()),
+          sttsBox(rle(this.aDur)),
+          stscBox(aCnt),
+          stszBox(this.a),
+          stcoBox(aOff, base));
+        return box("trak",
+          full("tkhd", 0, 7, be32(0), be32(0), be32(2), be32(0), be32(movDurMs), be32(0), be32(0), be16(0), be16(0), be16(0x0100), be16(0), MATRIX, be32(0), be32(0)),
+          box("mdia",
+            full("mdhd", 0, 0, be32(0), be32(0), be32(sr), be32(aTotal), be16(0x55C4), be16(0)),
+            full("hdlr", 0, 0, be32(0), fcc("soun"), be32(0), be32(0), be32(0), [...fcc("SoundHandler"), 0]),
+            box("minf", full("smhd", 0, 0, be16(0), be16(0)), dinf, stbl)));
+      };
+
+      const buildMoov = (base) => box("moov",
+        full("mvhd", 0, 0, be32(0), be32(0), be32(1000), be32(movDurMs), be32(0x00010000), be16(0x0100), be16(0), be32(0), be32(0), MATRIX, new Uint8Array(24), be32(hasA ? 3 : 2)),
+        buildVideoTrak(base),
+        ...(hasA ? [buildAudioTrak(base)] : []));
+
+      const ftyp = box("ftyp", fcc("isom"), be32(512), fcc("isom"), fcc("iso2"), fcc("avc1"), fcc("mp41"));
+      const moovLen = buildMoov(0).length;
+      const base = ftyp.length + moovLen + 8;
+      const moov = buildMoov(base);
+      const mdatHdr = Uint8Array.from([...be32(mdatSize + 8), ...fcc("mdat")]);
+      return new Blob([ftyp, moov, mdatHdr, ...samples], { type: "video/mp4" });
+    }
+  }
+
+  // Duracion del ciclo: usa DURATION si existe; si no, CFG.duration (Regla B)
+  function exportDuration() {
+    if (typeof DURATION !== "undefined") return DURATION;
+    return CFG.duration;
+  }
+
+  // Audio completo (14 s) con el MISMO motor de sonido, sin tiempo real.
+  async function renderOfflineAudio(sr) {
+    const oc = new OfflineAudioContext(2, Math.ceil(exportDuration() * sr), sr);
+    let fakeNow = 0;
+    Object.defineProperty(oc, "currentTime", { get: () => fakeNow, configurable: true });
+    Object.defineProperty(oc, "state", { get: () => "running", configurable: true });
+
+    const saved = Object.assign({}, soundEngine);
+    const savedFlags = { paused, manualHold, simTime };
+    try {
+      for (const k of Object.keys(soundEngine)) soundEngine[k] = null;
+      soundEngine.enabled = false; soundEngine.prevSimTime = 0; soundEngine.lastDetentId = "";
+      initAudioEngine(oc);
+      paused = false; manualHold = null;
+      const STEP = 1 / 60;
+      for (let k = 0; k * STEP < exportDuration(); k++) {
+        fakeNow = k * STEP;
+        updateSoundEffects(getStateAtTime(fakeNow));
+      }
+    } finally {
+      Object.assign(soundEngine, saved);
+      paused = savedFlags.paused; manualHold = savedFlags.manualHold; simTime = savedFlags.simTime;
+    }
+    return await oc.startRendering();
+  }
+
+  // Nombre del MP4: 1) codigo LAB-XXX-YY_<formato>_<idioma> del <title>;
+  // 2) CFG.exportFilename sin extension; 3) primer segmento del <title>.
+  function exportFileName(title) {
+    const t = String(title || "");
+    const m = t.match(/LAB-\d+-\d+_[A-Za-z0-9]+_[A-Za-z0-9]+/);
+    if (m) return m[0] + ".mp4";
+    if (typeof CFG !== "undefined" && CFG && CFG.exportFilename) {
+      return String(CFG.exportFilename).replace(/\.[A-Za-z0-9]+$/, "") + ".mp4";
+    }
+    const code = t.split(/\s+[—–-]\s+/)[0].trim().replace(/[^\w.\-]+/g, "_");
+    return (code || "kine-lab") + ".mp4";
+  }
+
+  async function exportMp4Offline() {
+    const FPS = 60, W = canvas.width, H = canvas.height, N = Math.round(exportDuration() * FPS), SR = 48000;
+
+    // --- soporte ---
+    let vCfg = null;
+    // 1080×1920 a 60 fps exige nivel H.264 ≥ 4.2 (0x2A); 5.0/5.1 como alternativas
+    for (const codec of ["avc1.64002A", "avc1.640032", "avc1.640033", "avc1.4D002A", "avc1.42E02A"]) {
+      const cfg = { codec, width: W, height: H, bitrate: 12_000_000, framerate: FPS, latencyMode: "quality", avc: { format: "avc" } };
+      try { if ((await VideoEncoder.isConfigSupported(cfg)).supported) { vCfg = cfg; break; } } catch (_) {}
+    }
+    if (!vCfg) return false;
+    let aKind = null, aCfg = null;
+    for (const [kind, codec] of [["aac", "mp4a.40.2"], ["opus", "opus"]]) {
+      const cfg = { codec, sampleRate: SR, numberOfChannels: 2, bitrate: 128000 };
+      try { if ((await AudioEncoder.isConfigSupported(cfg)).supported) { aKind = kind; aCfg = cfg; break; } } catch (_) {}
+    }
+    if (!aKind) return false;
+
+    exporting = true;
+    const baseTitle = document.title;
+    try {
+      // --- audio ---
+      document.title = "⏳ Renderizando audio…";
+      const abuf = await renderOfflineAudio(SR);
+
+      const muxer = new MiniMp4Muxer({ width: W, height: H, fps: FPS, audio: { codec: aKind, sampleRate: SR, channels: 2 } });
+      let encError = null;
+      const venc = new VideoEncoder({ output: (c, m) => muxer.addVideo(c, m), error: (e) => { encError = e; } });
+      venc.configure(vCfg);
+      const aenc = new AudioEncoder({ output: (c, m) => muxer.addAudio(c, m), error: (e) => { encError = e; } });
+      aenc.configure(aCfg);
+
+      // --- audio al encoder ---
+      const L = abuf.getChannelData(0), R = abuf.getChannelData(abuf.numberOfChannels > 1 ? 1 : 0);
+      const CH = 4800;
+      for (let off = 0; off < abuf.length; off += CH) {
+        const n = Math.min(CH, abuf.length - off);
+        const data = new Float32Array(n * 2);
+        data.set(L.subarray(off, off + n), 0); data.set(R.subarray(off, off + n), n);
+        const ad = new AudioData({ format: "f32-planar", sampleRate: SR, numberOfFrames: n, numberOfChannels: 2, timestamp: Math.round(off * 1e6 / SR), data });
+        aenc.encode(ad); ad.close();
+      }
+
+      // --- video, frame a frame ---
+      for (let i = 0; i < N; i++) {
+        if (encError) throw encError;
+        drawFrame(getStateAtTime(i / FPS));
+        const frame = new VideoFrame(canvas, { timestamp: Math.round(i * 1e6 / FPS), duration: Math.round(1e6 / FPS) });
+        venc.encode(frame, { keyFrame: i % FPS === 0 });
+        frame.close();
+        while (venc.encodeQueueSize > 6) await new Promise(r => setTimeout(r, 2));
+        if (i % 12 === 0) {
+          document.title = `⏳ Exportando MP4… ${Math.round(100 * i / N)}%`;
+          await new Promise(r => setTimeout(r, 0));   // deja respirar a la página
+        }
+      }
+      await venc.flush(); await aenc.flush();
+      venc.close(); aenc.close();
+      if (encError) throw encError;
+
+      const blob = muxer.finalize();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.style.display = "none"; a.href = url; a.download = exportFileName(baseTitle);
+      document.body.appendChild(a); a.click();
+      setTimeout(() => { document.body.removeChild(a); URL.revokeObjectURL(url); }, 1000);
+      return true;
+    } finally {
+      exporting = false; lastTs = null; simTime = 0;
+      document.title = baseTitle;
+    }
+  }
+
+  async function start14sRecording() {
+    if (isRecording) return;
+    isRecording = true;
+    let done = false;
+    try {
+      if (window.VideoEncoder && window.AudioEncoder && window.VideoFrame && window.AudioData && window.OfflineAudioContext) {
+        done = await exportMp4Offline();
+      }
+    } catch (err) {
+      console.warn("Export offline falló, uso grabación en tiempo real:", err);
+    }
+    isRecording = false;
+    if (!done) startRealtimeRecording();     // respaldo: grabador en tiempo real original
+  }
+
+  // Headless keyboard shortcuts: [R] Record 14s Video+Audio | [M] Mute | [Space] Pause | [1/2/3/0] States
+  window.addEventListener("keydown", (e) => {
+    const key = e.key.toLowerCase();
+    if (key === "r") {
+      start14sRecording();
+    } else if (key === "m") {
+      if (!soundEngine.ctx) {
+        initAudioEngine();
+      } else if (soundEngine.enabled) {
+        soundEngine.enabled = false;
+        const now = soundEngine.ctx.currentTime;
+        soundEngine.aeroGain.gain.setTargetAtTime(0, now, 0.04);
+        soundEngine.servoGain.gain.setTargetAtTime(0, now, 0.04);
+      } else {
+        initAudioEngine();
+      }
+    } else if (e.code === "Space") {
+      e.preventDefault();
+      initAudioEngine();
+      manualHold = null;
+      paused = !paused;
+    } else if (key === "1") {
+      initAudioEngine();
+      manualHold = CFG.tPos1;
+      playMechanicalDetent(760, 185, 0.14);
+    } else if (key === "2") {
+      initAudioEngine();
+      manualHold = CFG.tPos2;
+      playMechanicalDetent(980, 225, 0.16);
+    } else if (key === "3") {
+      initAudioEngine();
+      manualHold = CFG.tPos3;
+      playMechanicalDetent(1080, 240, 0.18);
+    } else if (key === "0") {
+      initAudioEngine();
+      manualHold = null;
+      paused = false;
+    }
+  });
+
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>
