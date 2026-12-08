@@ -1,9 +1,12 @@
-## (A) YouTube Shorts (Vertical 9:16)
+## YouTube Shorts (Vertical 9:16)
 
 **Title:**
+```text
 How a 50,000 m³ Floating Roof Tank Cuts Vapor Loss by 97%
+```
 
 **Description:**
+```text
 Instead of leaving a volatile vapor headspace beneath a fixed cone roof, an API 650 Annex C external floating roof tank rides directly on the crude oil surface using an annular hollow rim pontoon and dual rim seals. Watch how the 2,400 kN deck lifts off its 2.2 m maintenance support legs at 2.5 m liquid level, rises to 18.2 m with zero vapor space (−97% VOC evaporative loss), and articulates its submerged swivel-joint rainwater drain and rolling ladder across a 14-second fill-and-drain cycle (shown 1,800× slower).
 
 #Shorts #Engineering #KINElab #MechanicalEngineering #FluidMechanics
@@ -13,33 +16,15 @@ external floating roof tank, API 650 storage tank, crude oil storage tank, float
 
 **Pinned Comment:**
 Why must the roof rainwater drain pipe articulate through sealed swivel joints submerged inside the crude oil instead of draining through an open standpipe? Share your engineering take below.
+```
 
 ---
 
-## (B) YouTube Long-form (16:9 Chapter Breakdown)
 
-**Title:**
-External Floating Roof Tank (API 650 Annex C): Buoyant Pontoon, Swivel Drain & Support Legs
-
-**Description:**
-A quantitative engineering cutaway of a Ø56 m × 20 m (50,000 m³ nominal) external floating roof storage tank built on a concrete ringwall foundation with an 8-course staggered steel shell. This simulation tracks liquid elevation h(t) from 2.2 m to 18.2 m, buoyancy liftoff at 2.5 m, axial load transfer across the 2.2 m tubular support legs (2,400 kN landed vs. 0 kN buoyant), articulated swivel-joint rainwater drainage from the central roof sump, and rolling ladder kinematics across a 14.0-second cycle (shown 1,800× slower).
-
-**Chapters:**
-- `00:00` — Pos 1 (2.2 m Level): Roof landed on 2.2 m tubular support legs (2,400 kN axial load; lower shell manhole clear below deck)
-- `00:02` — Filling & Liftoff (2.5 → 18.2 m): Buoyancy unloads legs to 0 kN; pontoon deck eliminates vapor headspace (−97% VOC loss)
-- `00:07` — Draining & Pos 3 Touchdown (18.2 → 2.2 m): Swivel-joint drain folds cleanly as support legs land back on floor bearing pads
-
-**Thumbnail Brief:**
-Cutaway cross-section of the Ø56 m external floating roof tank showing the buoyant blue pontoon deck at 18.2 m, submerged swivel-joint roof drain, and bold callout "Zero Vapor Space · −97% VOC Loss".
-
-**End-Screen CTA:**
-Watch LAB-006-02 next to see how an internal floating roof tank adds a fixed geodesic dome and perimeter vents to shield fuel from rainwater and wind.
-
----
-
-## (C) Instagram Reels (Vertical 9:16)
+## (Instagram Reels (Vertical 9:16)
 
 **Caption:**
+```text
 Storing 50,000 m³ of crude oil without an explosive vapor headspace: a fixed cone roof, or a buoyant pontoon deck that rides the liquid level? ⚙️
 
 In an API 650 Annex C external floating roof tank (Ø56 m × 20 m), an annular hollow rim pontoon and primary/secondary rim seals float directly on the crude oil surface—eliminating the vapor space above the liquid and cutting volatile organic compound (VOC) evaporative losses by 97%.
@@ -55,10 +40,10 @@ Floating Roof Tank: −97% Vapor Loss
 
 **Alt Text:**
 Technical cutaway animation of an API 650 external floating roof storage tank showing a Ø56 m steel shell on a concrete ringwall, a buoyant pontoon deck rising from 2.2 m to 18.2 m with zero vapor headspace, an articulated swivel-joint roof drain, a rolling ladder, and tubular support legs unloading from 2,400 kN to 0 kN.
-
+```
 ---
 
-## (D) Technical Parameters
+## Technical Parameters
 
 ### Modeling Mode Declaration
 - **Calibrated Real-World Design:** Tank geometry ($\varnothing 56.0\text{ m} \times 20.0\text{ m}$, $8$ staggered shell courses of $2.5\text{ m}$, $50{,}000\text{ m}^3$ nominal capacity), $2.2\text{ m}$ maintenance support-leg clearance, $0.30\text{ m}$ pontoon draft ($2.5\text{ m}$ liftoff), $2{,}400\text{ kN}$ floating roof deadweight, and $-97\%$ evaporative VOC reduction represent standard API 650 Annex C bulk storage specifications, animated across a deterministic $14.0\text{ s}$ cycle ($1{,}800\times$ slower).
