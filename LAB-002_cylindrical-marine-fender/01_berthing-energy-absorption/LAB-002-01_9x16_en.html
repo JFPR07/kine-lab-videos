@@ -74,18 +74,19 @@
     lastDetentId: ""
   };
 
-  function initAudioEngine() {
+  function initAudioEngine(forcedCtx) {
     if (!soundEngine.ctx) {
       const AudioCtx = window.AudioContext || window.webkitAudioContext;
-      const ac = new AudioCtx();
+      const ac = forcedCtx || new AudioCtx();
       soundEngine.ctx = ac;
 
       const master = ac.createGain();
       master.gain.value = 0.78;
       master.connect(ac.destination);
 
-      const mediaDest = ac.createMediaStreamDestination();
-      master.connect(mediaDest);
+      const mediaDest = ac.createMediaStreamDestination ? ac.createMediaStreamDestination() : null;
+      if (mediaDest) master.connect(mediaDest);
+      if (forcedCtx) master.connect(ac.destination);
 
       soundEngine.masterGain = master;
       soundEngine.mediaDest = mediaDest;
@@ -182,7 +183,7 @@
       soundEngine.rubberGain = rubberGain;
     }
 
-    if (soundEngine.ctx.state === "suspended") {
+    if (!forcedCtx && soundEngine.ctx.state === "suspended") {
       soundEngine.ctx.resume();
     }
     soundEngine.enabled = true;
@@ -357,6 +358,7 @@
   let paused = false;
   let manualHold = null;
   let lastTs = null;
+  let exporting = false;   // true mientras se exporta el MP4 (el bucle en vivo no dibuja)
 
   function clamp(v, min, max) {
     return Math.max(min, Math.min(max, v));
@@ -683,19 +685,71 @@
     ];
   }
 
-  // =========================================================================
+    // =========================================================================
   // 5. BAND 1: HEADER & BRAND LOCKUP
   // =========================================================================
+  const HEADER_MAX_W = 888;                 // márgenes x = 96 .. 984
+  const HEADER_FIT_CACHE = new Map();
+
+  function measureHeaderW(text, sizePx, weight) {
+    ctx.font = `${weight} ${sizePx}px ${SERIF}`;
+    return ctx.measureText(text).width;
+  }
+
+  // Mayor tamaño <= basePx que hace caber `text` en maxW (con caché).
+  function fitHeaderSize(text, basePx, weight, maxW = HEADER_MAX_W) {
+    const key = `${weight}|${basePx}|${maxW}|${text}`;
+    const hit = HEADER_FIT_CACHE.get(key);
+    if (hit !== undefined) return hit;
+
+    let size = basePx;
+    const w0 = measureHeaderW(text, basePx, weight);
+    if (w0 > maxW) {
+      size = basePx * (maxW / w0);          // estimación en 1 medición
+      for (let i = 0; i < 5; i++) {         // refinado (kerning no es lineal)
+        const w = measureHeaderW(text, size, weight);
+        if (w <= maxW) break;
+        size *= (maxW / w) * 0.997;
+      }
+      size = Math.max(12, Math.floor(size * 2) / 2); // paso de 0.5 px
+    }
+    HEADER_FIT_CACHE.set(key, size);
+    return size;
+  }
+
+  // Un solo tamaño para todas las líneas del bloque -> titular homogéneo.
+  function fitHeaderBlock(lines, basePx, weight, maxW = HEADER_MAX_W) {
+    let s = basePx;
+    for (const t of lines) s = Math.min(s, fitHeaderSize(t, basePx, weight, maxW));
+    return s;
+  }
+
   function renderHeader() {
+    const lh = 1.17;                        // interlineado relativo
+
+    const headline = [
+      "Stopping a 50,000-ton ship at the dock:",
+      "rigid concrete wall, or progressive hollow-cylinder buckling?"
+    ];
+    const subLine =
+      "MCS 1600 G2.0 cell fender (H₀ = 1,600 mm), 3,000 × 3,000 mm square panel; shown 4× slower.";
+
+    const hSize = fitHeaderBlock(headline, 41, 400);
+    const sSize = fitHeaderSize(subLine, 22, 400);
+
+    const y1 = 74;
+    const y2 = y1 + hSize * lh;
+    const y3 = y2 + 40;
+
     ctx.textAlign = "center";
     ctx.fillStyle = INK;
-    ctx.font = `400 41px ${SERIF}`;
-    ctx.fillText("Stopping a 50,000-ton ship at the dock:", 540, 74);
-    ctx.fillText("rigid concrete wall, or progressive hollow-cylinder buckling?", 540, 122);
+    ctx.font = `400 ${hSize}px ${SERIF}`;
+    ctx.fillText(headline[0], 540, y1);
+    ctx.fillText(headline[1], 540, y2);
 
     ctx.fillStyle = MUTED;
-    ctx.font = `400 22px ${SERIF}`;
-    ctx.fillText("MCS 1600 G2.0 cell fender (H₀ = 1,600 mm), 3,000 × 3,000 mm square panel; shown 4× slower.", 540, 162);
+    ctx.font = `400 ${sSize}px ${SERIF}`;
+    ctx.fillText(subLine, 540, y3);
 
     renderHeaderBrandLockup(96, 214);
 
@@ -704,6 +758,12 @@
     ctx.font = `700 28px ${SERIF}`;
     ctx.fillText("Marine Cell Fender", 984, 214);
     ctx.textAlign = "left";
+  }
+
+  // Las webfonts cargan en diferido: si medimos con la de respaldo, el tamaño
+  // cacheado queda mal -> invalidamos caché cuando estén listas.
+  if (document.fonts && document.fonts.ready) {
+    document.fonts.ready.then(() => HEADER_FIT_CACHE.clear());
   }
 
   // =========================================================================
@@ -2228,20 +2288,7 @@
   // =========================================================================
   // 10. MAIN ANIMATION LOOP & HEADLESS KEYBOARD PRODUCTION CONTROLS
   // =========================================================================
-  function loop(ts) {
-    if (!lastTs) lastTs = ts;
-    const dt = (ts - lastTs) / 1000;
-    lastTs = ts;
-
-    if (!paused && manualHold === null) {
-      simTime = (simTime + dt) % DURATION;
-    } else if (manualHold !== null) {
-      simTime = manualHold;
-    }
-
-    const state = getStateAtTime(simTime);
-    updateSoundEffects(state);
-
+  function drawFrame(state) {
     ctx.fillStyle = BG;
     ctx.fillRect(0, 0, canvas.width, canvas.height);
 
@@ -2254,6 +2301,23 @@
     renderCircularDetailLens(state, lensCx, lensCy, lensR);
     renderLiveEquations(state);
     renderBottomChart(state);
+  }
+
+  function loop(ts) {
+    if (exporting) { requestAnimationFrame(loop); return; }   // el export dibuja por su cuenta
+    if (!lastTs) lastTs = ts;
+    const dt = (ts - lastTs) / 1000;
+    lastTs = ts;
+
+    if (!paused && manualHold === null) {
+      simTime = (simTime + dt) % DURATION;
+    } else if (manualHold !== null) {
+      simTime = manualHold;
+    }
+
+    const state = getStateAtTime(simTime);
+    updateSoundEffects(state);
+    drawFrame(state);
 
     requestAnimationFrame(loop);
   }
@@ -2263,44 +2327,70 @@
     initAudioEngine();
   }, { once: false });
 
+    // =========================================================================
+  // RESPALDO: grabación en tiempo real (MediaRecorder)
+  // =========================================================================
   let isRecording = false;
-  function start14sRecording() {
+
+  async function startRealtimeRecording() {
     if (isRecording) return;
     initAudioEngine();
 
+    // 1) Esperar que las webfonts carguen antes de grabar.
+    //    Si medimos/renderizamos con fuente de respaldo, el primer segundo se traba.
+    if (document.fonts && document.fonts.ready) {
+      try { await document.fonts.ready; } catch (_) {}
+    }
+
+    // 2) Reanudar el AudioContext ANTES de crear el MediaRecorder.
+    //    Un resume() síncrono a mitad de grabación congela el primer frame.
+    if (soundEngine.ctx && soundEngine.ctx.state === "suspended") {
+      try { await soundEngine.ctx.resume(); } catch (_) {}
+    }
+
+    // 3) Reset del estado de simulación
     manualHold = null;
     paused = false;
     simTime = 0;
     soundEngine.prevSimTime = 0;
     soundEngine.lastDetentId = "";
 
-    const videoStream = canvas.captureStream(60);
+    // 4) Capturar canvas a 30 fps (mitad de trabajo para el encoder que a 60)
+    const videoStream = canvas.captureStream(30);
     const combinedStream = new MediaStream([
       ...videoStream.getVideoTracks(),
       ...soundEngine.mediaDest.stream.getAudioTracks()
     ]);
 
+    // 5) MP4 primero, WebM solo como fallback si el navegador no soporta MP4
     const mimeTypes = [
-      "video/mp4;codecs=avc1.42E01E,mp4a.40.2", "video/mp4;codecs=avc1,mp4a.40.2", "video/mp4", "video/webm;codecs=vp9,opus",
+      "video/mp4;codecs=avc1.42E01E,mp4a.40.2",
+      "video/mp4;codecs=avc1,mp4a.40.2",
+      "video/mp4",
+      "video/webm;codecs=vp9,opus",
       "video/webm;codecs=vp8,opus",
       "video/webm"
     ];
     const mimeType = mimeTypes.find(m => MediaRecorder.isTypeSupported(m)) || "";
+
+    // 6) Bitrate 8 Mbps (suficiente para 1080×1920 con sólidos planos y texto)
     const recorder = mimeType
-      ? new MediaRecorder(combinedStream, { mimeType, videoBitsPerSecond: 14000000 })
+      ? new MediaRecorder(combinedStream, { mimeType, videoBitsPerSecond: 8_000_000 })
       : new MediaRecorder(combinedStream);
 
     const chunks = [];
     recorder.ondataavailable = (e) => {
       if (e.data && e.data.size > 0) chunks.push(e.data);
     };
+
     recorder.onstop = () => {
+      const isMp4 = (recorder.mimeType || mimeType || "").includes("mp4");
       const blob = new Blob(chunks, { type: recorder.mimeType || mimeType || "video/mp4" });
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.style.display = "none";
       a.href = url;
-      a.download = "LAB-002-01_9x16_en.mp4";
+      a.download = isMp4 ? "LAB-002-01_9x16_en.mp4" : "LAB-002-01_9x16_en.webm";
       document.body.appendChild(a);
       a.click();
       setTimeout(() => {
@@ -2311,10 +2401,297 @@
     };
 
     isRecording = true;
-    recorder.start();
+
+    // 7) TIMESLICE = 1000 ms. ESTO ES LA CLAVE DEL FIX.
+    //    Sin timeslice el encoder bufferiza todo hasta stop() y en móvil
+    //    se atraganta -> primer keyframe sale a t≈1.5s -> freeze al inicio.
+    recorder.start(1000);
+
     setTimeout(() => {
       if (recorder.state !== "inactive") recorder.stop();
     }, DURATION * 1000 + 80);
+  }
+
+  // =========================================================================
+  // EXPORT MP4 FOTOGRAMA A FOTOGRAMA (WebCodecs, NO en tiempo real)
+  //   - Cada frame se dibuja en su instante exacto (i/30 s) y se codifica.
+  //   - El audio se renderiza aparte (OfflineAudioContext) con el mismo motor.
+  //   - Se escribe un MP4 normal (moov al inicio): con duración y barra de avance.
+  //   Si el navegador no soporta H.264 por WebCodecs, cae al grabador en tiempo real.
+  // =========================================================================
+  class MiniMp4Muxer {
+    constructor(o) {
+      this.w = o.width; this.h = o.height; this.fps = o.fps;
+      this.audio = o.audio || null;        // { codec: "aac"|"opus", sampleRate, channels }
+      this.v = []; this.vKey = []; this.avcC = null;
+      this.a = []; this.aDur = []; this.aDesc = null;
+    }
+    static _copyDesc(d) {
+      if (!d) return null;
+      const u = (d instanceof ArrayBuffer) ? new Uint8Array(d)
+        : new Uint8Array(d.buffer, d.byteOffset || 0, d.byteLength);
+      return new Uint8Array(u);            // copia
+    }
+    addVideo(chunk, meta) {
+      const d = new Uint8Array(chunk.byteLength); chunk.copyTo(d);
+      this.v.push(d); this.vKey.push(chunk.type === "key");
+      if (!this.avcC && meta && meta.decoderConfig && meta.decoderConfig.description) {
+        this.avcC = MiniMp4Muxer._copyDesc(meta.decoderConfig.description);
+      }
+    }
+    addAudio(chunk, meta) {
+      const d = new Uint8Array(chunk.byteLength); chunk.copyTo(d);
+      this.a.push(d);
+      const sr = this.audio.sampleRate;
+      this.aDur.push(Math.max(1, Math.round((chunk.duration || 0) * sr / 1e6)) || (this.audio.codec === "aac" ? 1024 : 960));
+      if (!this.aDesc && meta && meta.decoderConfig && meta.decoderConfig.description) {
+        this.aDesc = MiniMp4Muxer._copyDesc(meta.decoderConfig.description);
+      }
+    }
+    finalize() {
+      const cat = (arrs) => {
+        let n = 0; for (const a of arrs) n += a.length;
+        const out = new Uint8Array(n); let p = 0;
+        for (const a of arrs) { out.set(a, p); p += a.length; }
+        return out;
+      };
+      const U = (x) => (x instanceof Uint8Array ? x : Uint8Array.from(x));
+      const be32 = (n) => [(n >>> 24) & 255, (n >>> 16) & 255, (n >>> 8) & 255, n & 255];
+      const be16 = (n) => [(n >>> 8) & 255, n & 255];
+      const fcc = (s) => [...s].map(c => c.charCodeAt(0));
+      const box = (type, ...parts) => {
+        const body = cat(parts.map(U));
+        const out = new Uint8Array(8 + body.length);
+        out.set(be32(out.length), 0); out.set(fcc(type), 4); out.set(body, 8);
+        return out;
+      };
+      const full = (type, ver, flags, ...parts) =>
+        box(type, [ver, (flags >> 16) & 255, (flags >> 8) & 255, flags & 255], ...parts);
+      const MATRIX = [].concat(be32(0x00010000), be32(0), be32(0), be32(0), be32(0x00010000), be32(0), be32(0), be32(0), be32(0x40000000));
+
+      const fps = this.fps, nV = this.v.length, nA = this.a.length;
+      const hasA = !!(this.audio && nA > 0);
+      const sr = hasA ? this.audio.sampleRate : 48000;
+      const vTimescale = fps * 1000, vDelta = 1000;
+      const vDurTs = nV * vDelta;
+      const vDurMs = Math.round(nV * 1000 / fps);
+      let aTotal = 0; for (const d of this.aDur) aTotal += d;
+      const aDurMs = hasA ? Math.round(aTotal * 1000 / sr) : 0;
+      const movDurMs = Math.max(vDurMs, aDurMs);
+
+      // ---- reparto en chunks de 1 s e intercalado audio/video ----
+      const vCh = []; for (let i = 0; i < nV; i++) { const c = Math.floor(i / fps); (vCh[c] = vCh[c] || []).push(i); }
+      const aCh = []; let cum = 0;
+      for (let i = 0; i < nA; i++) { const c = Math.floor(cum / sr); (aCh[c] = aCh[c] || []).push(i); cum += this.aDur[i]; }
+      const nC = Math.max(vCh.length, hasA ? aCh.length : 0);
+      const order = []; let local = 0;
+      const vOff = [], aOff = [], vCnt = [], aCnt = [];
+      const samples = [];
+      for (let c = 0; c < nC; c++) {
+        if (vCh[c]) { vOff.push(local); vCnt.push(vCh[c].length); for (const i of vCh[c]) { samples.push(this.v[i]); local += this.v[i].length; } }
+        if (hasA && aCh[c]) { aOff.push(local); aCnt.push(aCh[c].length); for (const i of aCh[c]) { samples.push(this.a[i]); local += this.a[i].length; } }
+      }
+      const mdatSize = local;
+
+      const rle = (arr) => { const out = []; for (const x of arr) { const l = out[out.length - 1]; if (l && l[1] === x) l[0]++; else out.push([1, x]); } return out; };
+      const stscBox = (counts) => {
+        const ent = []; let prev = -1;
+        counts.forEach((n, i) => { if (n !== prev) { ent.push(be32(i + 1), be32(n), be32(1)); prev = n; } });
+        return full("stsc", 0, 0, be32(ent.length / 3), ...ent);
+      };
+      const sttsBox = (pairs) => full("stts", 0, 0, be32(pairs.length), ...pairs.map(p => [].concat(be32(p[0]), be32(p[1]))));
+      const stszBox = (arrs) => full("stsz", 0, 0, be32(0), be32(arrs.length), ...arrs.map(a => be32(a.length)));
+      const stcoBox = (offs, base) => full("stco", 0, 0, be32(offs.length), ...offs.map(o => be32(base + o)));
+
+      const dinf = box("dinf", full("dref", 0, 0, be32(1), full("url ", 0, 1)));
+
+      const buildVideoTrak = (base) => {
+        const avc1 = box("avc1", new Uint8Array(6), be16(1), be16(0), be16(0), new Uint8Array(12),
+          be16(this.w), be16(this.h), be32(0x00480000), be32(0x00480000), be32(0), be16(1),
+          new Uint8Array(32), be16(0x18), be16(0xFFFF), box("avcC", this.avcC));
+        const keys = []; this.vKey.forEach((k, i) => { if (k) keys.push(i + 1); });
+        const stbl = box("stbl",
+          full("stsd", 0, 0, be32(1), avc1),
+          sttsBox([[nV, vDelta]]),
+          full("stss", 0, 0, be32(keys.length), ...keys.map(be32)),
+          stscBox(vCnt),
+          stszBox(this.v),
+          stcoBox(vOff, base));
+        return box("trak",
+          full("tkhd", 0, 7, be32(0), be32(0), be32(1), be32(0), be32(movDurMs), be32(0), be32(0), be16(0), be16(0), be16(0), be16(0), MATRIX, be32((this.w * 65536) >>> 0), be32((this.h * 65536) >>> 0)),
+          box("mdia",
+            full("mdhd", 0, 0, be32(0), be32(0), be32(vTimescale), be32(vDurTs), be16(0x55C4), be16(0)),
+            full("hdlr", 0, 0, be32(0), fcc("vide"), be32(0), be32(0), be32(0), [...fcc("VideoHandler"), 0]),
+            box("minf", full("vmhd", 0, 1, be16(0), be16(0), be16(0), be16(0)), dinf, stbl)));
+      };
+
+      const audioEntry = () => {
+        const ch = this.audio.channels;
+        let fourcc, ext;
+        if (this.audio.codec === "aac") {
+          fourcc = "mp4a";
+          let asc = this.aDesc;
+          if (!asc) {
+            const rates = [96000, 88200, 64000, 48000, 44100, 32000, 24000, 22050, 16000, 12000, 11025, 8000, 7350];
+            const idx = Math.max(0, rates.indexOf(sr));
+            asc = Uint8Array.from([(2 << 3) | (idx >> 1), ((idx & 1) << 7) | (ch << 3)]);
+          }
+          const dsi = [0x05, asc.length, ...asc];
+          const dcd = [0x04, 13 + dsi.length, 0x40, 0x15, 0, 0, 0, ...be32(192000), ...be32(128000), ...dsi];
+          const sl = [0x06, 1, 0x02];
+          const es = [0x03, 3 + dcd.length + sl.length, 0, 0, 0, ...dcd, ...sl];
+          ext = full("esds", 0, 0, es);
+        } else {
+          fourcc = "Opus";
+          let pre = 312, chn = ch;
+          const d = this.aDesc;
+          if (d && d.length >= 19 && fcc("OpusHead").every((c, i) => d[i] === c)) { chn = d[9]; pre = d[10] | (d[11] << 8); }
+          ext = box("dOps", [0, chn], be16(pre), be32(sr), be16(0), [0]);
+        }
+        return box(fourcc, new Uint8Array(6), be16(1), be32(0), be32(0), be16(ch), be16(16), be16(0), be16(0), be32((sr * 65536) >>> 0), ext);
+      };
+
+      const buildAudioTrak = (base) => {
+        const stbl = box("stbl",
+          full("stsd", 0, 0, be32(1), audioEntry()),
+          sttsBox(rle(this.aDur)),
+          stscBox(aCnt),
+          stszBox(this.a),
+          stcoBox(aOff, base));
+        return box("trak",
+          full("tkhd", 0, 7, be32(0), be32(0), be32(2), be32(0), be32(movDurMs), be32(0), be32(0), be16(0), be16(0), be16(0x0100), be16(0), MATRIX, be32(0), be32(0)),
+          box("mdia",
+            full("mdhd", 0, 0, be32(0), be32(0), be32(sr), be32(aTotal), be16(0x55C4), be16(0)),
+            full("hdlr", 0, 0, be32(0), fcc("soun"), be32(0), be32(0), be32(0), [...fcc("SoundHandler"), 0]),
+            box("minf", full("smhd", 0, 0, be16(0), be16(0)), dinf, stbl)));
+      };
+
+      const buildMoov = (base) => box("moov",
+        full("mvhd", 0, 0, be32(0), be32(0), be32(1000), be32(movDurMs), be32(0x00010000), be16(0x0100), be16(0), be32(0), be32(0), MATRIX, new Uint8Array(24), be32(hasA ? 3 : 2)),
+        buildVideoTrak(base),
+        ...(hasA ? [buildAudioTrak(base)] : []));
+
+      const ftyp = box("ftyp", fcc("isom"), be32(512), fcc("isom"), fcc("iso2"), fcc("avc1"), fcc("mp41"));
+      const moovLen = buildMoov(0).length;
+      const base = ftyp.length + moovLen + 8;
+      const moov = buildMoov(base);
+      const mdatHdr = Uint8Array.from([...be32(mdatSize + 8), ...fcc("mdat")]);
+      return new Blob([ftyp, moov, mdatHdr, ...samples], { type: "video/mp4" });
+    }
+  }
+
+  // Audio completo (14 s) con el MISMO motor de sonido, sin tiempo real.
+  async function renderOfflineAudio(sr) {
+    const oc = new OfflineAudioContext(2, Math.ceil(DURATION * sr), sr);
+    let fakeNow = 0;
+    Object.defineProperty(oc, "currentTime", { get: () => fakeNow, configurable: true });
+    Object.defineProperty(oc, "state", { get: () => "running", configurable: true });
+
+    const saved = Object.assign({}, soundEngine);
+    const savedFlags = { paused, manualHold, simTime };
+    try {
+      for (const k of Object.keys(soundEngine)) soundEngine[k] = null;
+      soundEngine.enabled = false; soundEngine.prevSimTime = 0; soundEngine.lastDetentId = "";
+      initAudioEngine(oc);
+      paused = false; manualHold = null;
+      const STEP = 1 / 60;
+      for (let k = 0; k * STEP < DURATION; k++) {
+        fakeNow = k * STEP;
+        updateSoundEffects(getStateAtTime(fakeNow));
+      }
+    } finally {
+      Object.assign(soundEngine, saved);
+      paused = savedFlags.paused; manualHold = savedFlags.manualHold; simTime = savedFlags.simTime;
+    }
+    return await oc.startRendering();
+  }
+
+  async function exportMp4Offline() {
+    const FPS = 60, W = canvas.width, H = canvas.height, N = Math.round(DURATION * FPS), SR = 48000;
+
+    // --- soporte ---
+    let vCfg = null;
+    // 1080×1920 a 60 fps exige nivel H.264 ≥ 4.2 (0x2A); 5.0/5.1 como alternativas
+    for (const codec of ["avc1.64002A", "avc1.640032", "avc1.640033", "avc1.4D002A", "avc1.42E02A"]) {
+      const cfg = { codec, width: W, height: H, bitrate: 12_000_000, framerate: FPS, latencyMode: "quality", avc: { format: "avc" } };
+      try { if ((await VideoEncoder.isConfigSupported(cfg)).supported) { vCfg = cfg; break; } } catch (_) {}
+    }
+    if (!vCfg) return false;
+    let aKind = null, aCfg = null;
+    for (const [kind, codec] of [["aac", "mp4a.40.2"], ["opus", "opus"]]) {
+      const cfg = { codec, sampleRate: SR, numberOfChannels: 2, bitrate: 128000 };
+      try { if ((await AudioEncoder.isConfigSupported(cfg)).supported) { aKind = kind; aCfg = cfg; break; } } catch (_) {}
+    }
+    if (!aKind) return false;
+
+    exporting = true;
+    const baseTitle = document.title;
+    try {
+      // --- audio ---
+      document.title = "⏳ Renderizando audio…";
+      const abuf = await renderOfflineAudio(SR);
+
+      const muxer = new MiniMp4Muxer({ width: W, height: H, fps: FPS, audio: { codec: aKind, sampleRate: SR, channels: 2 } });
+      let encError = null;
+      const venc = new VideoEncoder({ output: (c, m) => muxer.addVideo(c, m), error: (e) => { encError = e; } });
+      venc.configure(vCfg);
+      const aenc = new AudioEncoder({ output: (c, m) => muxer.addAudio(c, m), error: (e) => { encError = e; } });
+      aenc.configure(aCfg);
+
+      // --- audio al encoder ---
+      const L = abuf.getChannelData(0), R = abuf.getChannelData(abuf.numberOfChannels > 1 ? 1 : 0);
+      const CH = 4800;
+      for (let off = 0; off < abuf.length; off += CH) {
+        const n = Math.min(CH, abuf.length - off);
+        const data = new Float32Array(n * 2);
+        data.set(L.subarray(off, off + n), 0); data.set(R.subarray(off, off + n), n);
+        const ad = new AudioData({ format: "f32-planar", sampleRate: SR, numberOfFrames: n, numberOfChannels: 2, timestamp: Math.round(off * 1e6 / SR), data });
+        aenc.encode(ad); ad.close();
+      }
+
+      // --- video, frame a frame ---
+      for (let i = 0; i < N; i++) {
+        if (encError) throw encError;
+        drawFrame(getStateAtTime(i / FPS));
+        const frame = new VideoFrame(canvas, { timestamp: Math.round(i * 1e6 / FPS), duration: Math.round(1e6 / FPS) });
+        venc.encode(frame, { keyFrame: i % FPS === 0 });
+        frame.close();
+        while (venc.encodeQueueSize > 6) await new Promise(r => setTimeout(r, 2));
+        if (i % 12 === 0) {
+          document.title = `⏳ Exportando MP4… ${Math.round(100 * i / N)}%`;
+          await new Promise(r => setTimeout(r, 0));   // deja respirar a la página
+        }
+      }
+      await venc.flush(); await aenc.flush();
+      venc.close(); aenc.close();
+      if (encError) throw encError;
+
+      const blob = muxer.finalize();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.style.display = "none"; a.href = url; a.download = "LAB-002-01_9x16_en.mp4";
+      document.body.appendChild(a); a.click();
+      setTimeout(() => { document.body.removeChild(a); URL.revokeObjectURL(url); }, 1000);
+      return true;
+    } finally {
+      exporting = false; lastTs = null; simTime = 0;
+      document.title = baseTitle;
+    }
+  }
+
+  async function start14sRecording() {
+    if (isRecording) return;
+    isRecording = true;
+    let done = false;
+    try {
+      if (window.VideoEncoder && window.AudioEncoder && window.VideoFrame && window.AudioData && window.OfflineAudioContext) {
+        done = await exportMp4Offline();
+      }
+    } catch (err) {
+      console.warn("Export offline falló, uso grabación en tiempo real:", err);
+    }
+    isRecording = false;
+    if (!done) startRealtimeRecording();     // respaldo: grabador en tiempo real original
   }
 
   // Headless keyboard shortcuts: [R] Record 14s Video+Audio | [M] Mute | [Space] Pause | [1/2/3/0] States
