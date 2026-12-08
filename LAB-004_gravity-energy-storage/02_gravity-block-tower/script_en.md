@@ -1,9 +1,9 @@
-# LAB-008-01 — Social Media Copy & Metadata
+# LAB-004-02 — Social Media Copy & Metadata
 
-- **Episode ID:** `LAB-008-01`
-- **Topic:** Bucket-Wheel Excavator — Twin-Mast 16-Part Boom Hoist Reeving
-- **Format:** `1080×1920` (9:16), `60 fps`, `14 Mbps`, `14.0 s` cycle (`8×` slower time scale)
-- **Cover / Thumbnail Frame:** `0:05 – 0:06` (Pos 2: `+5.0°` mid-bench hoist pass, `v_rope = +0.48 m/s`, `16-fall` sheaves rotating)
+- **Episode ID:** `LAB-004-02`
+- **Topic:** Gravity Block Tower — Regenerative Hoist Drive & Round-Trip Balance
+- **Format:** `1080×1920` (9:16), `60 fps`, `14 Mbps`, `24.0 s` cycle (`500×` faster time scale)
+- **Cover / Thumbnail Frame:** `0:08 – 0:10` (`Pos 2`: `+180 kW` grid charging, `v = +0.48 m/s`, `Ep = 256.3 kWh` at `112.0 m`)
 
 ---
 
@@ -11,20 +11,20 @@
 
 ### Title
 ```text
-Lifting a 450-Ton Bucket-Wheel Boom ⚙️ | 16-Part Twin-Mast Hoist Reeving
+Gravity Energy Storage Without a Mountain ⚙️ | 35-Ton Block Tower & 84% Round-Trip
 ```
 
 ### Description
 ```text
-Lifting a 450-ton bucket-wheel boom across a 28-meter mine face: giant hydraulic rams, or a twin-mast 16-part wire-rope hoist? ⚙️ On a continuous mining bucket-wheel excavator fitted with a 46.5 m lattice wheel boom (−12° to +22°) and an Ø16.5 m 18-bucket wheel, an 82 m fixed rear mast and a 38 m pivoting front gantry carry a 16-fall Ø52 mm wire-rope hoist across three stepped mine benches.
+Gravity energy storage without a mountain: giant water reservoirs, or cranes stacking 35-ton blocks? ⚙️ Where flat terrain lacks natural elevation for pumped hydro reservoirs, a 120 m modular steel space-frame tower with wide-flange H-columns, vertical T-section anti-sway guide rails, and mechanical upper locking pawls stacks 24 high-density composite blocks (35 t each, 840 t total active mass) up to a 112.0 m effective lift height.
 
-• Lower Bench Cut (Pos 1 — −12.0°, H = 4.2 m): At maximum horizontal reach on the 0–9 m lower bench, gravity moment and digging reaction peak at F_hoist = 4,320 kN—distributed across 16 parallel Ø52 mm IWRC wire-rope falls to just 270 kN per line (vs. a 2,140 kN minimum breaking load).
-• 16-Fall Hoisting & Sheave Kinematics (Pos 2 — +5.0°, H = 14.5 m): Hauling in wire rope at v_rope = 0.48 m/s spins the twin 8-sheave Ø1,400 mm blocks, drawing the articulated front gantry inward toward the rear masthead by ΔL = −11.4 m of total rope travel as the wheel sweeps through the 9–19 m mid bench.
-• Upper Bench Peak & Controlled Lowering (Pos 3 — +22.0°, H = 28.0 m): At the top of the 19–28 m upper bench, reduced horizontal lever arm drops total hoist load to F_hoist = 2,850 kN (178 kN/line) before controlled winch braking pays out cable smoothly back to −12.0° across a 14.0 s cycle shown 8× slower.
+• Base Staging & Electromagnetic Brake Lock (Pos 1 — 0.0 m, 0 kW): At rest on the 0 m concrete mat foundation, all 24 composite blocks sit staged across 3 vertical bays while an electromagnetic disc brake locks the hoist drivetrain at 0 kW (Ep = 0.0 kWh).
+• Multi-Bay Gantry Traverse & Grid Charging (Pos 2 — +180 kW, v = +0.48 m/s): During surplus grid power, a twin-girder overhead bridge crane traverses across the 3 bays (+18 kW bridge drive), lowers its motorized twist-lock spreader on a 4-fall wire-rope hoist, and drives a bidirectional synchronous machine counterclockwise as a +180 kW motor (v = +0.48 m/s)—consuming 279.8 kWh from the grid to store Ep = 256.3 kWh (91.6%, or 10.68 kWh per block) at 112.0 m.
+• Controlled Regenerative Descent & Round-Trip Balance (Pos 3 — −151 kW, v = −0.48 m/s): During peak grid demand, the upper mechanical pawls and disc brake release; controlled gravity descent at v = −0.48 m/s spins the hoist clockwise as a −151 kW generator, returning 235.0 kWh to the grid for an 84% net round-trip efficiency across a 24.0 s cycle shown 500× faster.
 
-Bucket-wheel excavator model with assumed physical parameters; illustrative reference case only · 14.0 s simulation cycle · 8× slower time scale — subscribe to KINE lab | by KINETIA (@kinelab.kinetia) for more engineering & physics simulations.
+Modular gravity block tower model with assumed physical parameters; illustrative reference case only · 24.0 s simulation cycle · 500× faster time scale — subscribe to KINE lab | by KINETIA (@kinelab.kinetia) for more engineering & physics simulations.
 
-#KINElab #KINETIA #MechanicalEngineering #MiningEngineering #HeavyMachinery #StructuralEngineering #Kinematics #WireRope #PhysicsSimulation
+#KINElab #KINETIA #EnergyStorage #GravityStorage #MechanicalEngineering #StructuralEngineering #ElectricalEngineering #RenewableEnergy #GridStorage #PhysicsSimulation
 ```
 
 ---
@@ -33,16 +33,16 @@ Bucket-wheel excavator model with assumed physical parameters; illustrative refe
 
 ### Caption
 ```text
-Lifting a 450-ton bucket-wheel boom across a 28-meter mine face: giant hydraulic rams, or a twin-mast 16-part wire-rope hoist? ⚙️ On a continuous mining bucket-wheel excavator fitted with a 46.5 m lattice wheel boom (−12° to +22°) and an Ø16.5 m 18-bucket wheel, an 82 m fixed rear mast and a 38 m pivoting front gantry carry a 16-fall Ø52 mm wire-rope hoist across three stepped mine benches.
+Gravity energy storage without a mountain: giant water reservoirs, or cranes stacking 35-ton blocks? ⚙️ Where flat terrain lacks natural elevation for pumped hydro reservoirs, a 120 m modular steel space-frame tower with wide-flange H-columns, vertical T-section anti-sway guide rails, and mechanical upper locking pawls stacks 24 high-density composite blocks (35 t each, 840 t total active mass) up to a 112.0 m effective lift height.
 
-• Lower Bench Cut (Pos 1 — −12.0°, H = 4.2 m): At maximum horizontal reach on the 0–9 m lower bench, gravity moment and digging reaction peak at F_hoist = 4,320 kN—distributed across 16 parallel Ø52 mm IWRC wire-rope falls to just 270 kN per line (vs. a 2,140 kN minimum breaking load).
-• 16-Fall Hoisting & Sheave Kinematics (Pos 2 — +5.0°, H = 14.5 m): Hauling in wire rope at v_rope = 0.48 m/s spins the twin 8-sheave Ø1,400 mm blocks, drawing the articulated front gantry inward toward the rear masthead by ΔL = −11.4 m of total rope travel as the wheel sweeps through the 9–19 m mid bench.
-• Upper Bench Peak & Controlled Lowering (Pos 3 — +22.0°, H = 28.0 m): At the top of the 19–28 m upper bench, reduced horizontal lever arm drops total hoist load to F_hoist = 2,850 kN (178 kN/line) before controlled winch braking pays out cable smoothly back to −12.0° across a 14.0 s cycle shown 8× slower.
+• Base Staging & Electromagnetic Brake Lock (Pos 1 — 0.0 m, 0 kW): At rest on the 0 m concrete mat foundation, all 24 composite blocks sit staged across 3 vertical bays while an electromagnetic disc brake locks the hoist drivetrain at 0 kW (Ep = 0.0 kWh).
+• Multi-Bay Gantry Traverse & Grid Charging (Pos 2 — +180 kW, v = +0.48 m/s): During surplus grid power, a twin-girder overhead bridge crane traverses across the 3 bays (+18 kW bridge drive), lowers its motorized twist-lock spreader on a 4-fall wire-rope hoist, and drives a bidirectional synchronous machine counterclockwise as a +180 kW motor (v = +0.48 m/s)—consuming 279.8 kWh from the grid to store Ep = 256.3 kWh (91.6%, or 10.68 kWh per block) at 112.0 m.
+• Controlled Regenerative Descent & Round-Trip Balance (Pos 3 — −151 kW, v = −0.48 m/s): During peak grid demand, the upper mechanical pawls and disc brake release; controlled gravity descent at v = −0.48 m/s spins the hoist clockwise as a −151 kW generator, returning 235.0 kWh to the grid for an 84% net round-trip efficiency across a 24.0 s cycle shown 500× faster.
 
-Bucket-wheel excavator model with assumed physical parameters; illustrative reference case only · 14.0 s simulation cycle · 8× slower time scale — KINE lab | by KINETIA.
+Modular gravity block tower model with assumed physical parameters; illustrative reference case only · 24.0 s simulation cycle · 500× faster time scale — KINE lab | by KINETIA.
 Full engineering simulation library on YouTube: @kinelab.kinetia
 
-#KINElab #KINETIA #MechanicalEngineering #MiningEngineering #HeavyMachinery #StructuralEngineering #Kinematics #WireRope #PhysicsSimulation
+#KINElab #KINETIA #EnergyStorage #GravityStorage #MechanicalEngineering #StructuralEngineering #ElectricalEngineering #RenewableEnergy #GridStorage #PhysicsSimulation
 ```
 
 ---
@@ -51,30 +51,28 @@ Full engineering simulation library on YouTube: @kinelab.kinetia
 
 ### Governing Physical Equations
 
-1. **16-Fall Mechanical Advantage & Unit Wire-Rope Tension:**
-   $$T_{\text{line}}(t) = \frac{F_{\text{hoist}}(\theta)}{N_{\text{falls}}} = \frac{F_{\text{hoist}}(\theta)}{16}$$
-   where $N_{\text{falls}} = 16$ ($8 + 8$ grooved sheaves of $\varnothing 1{,}400\text{ mm}$) reduces the $2{,}850\text{–}4{,}320\text{ kN}$ total hoist load to $178\text{–}270\text{ kN/line}$ on $\varnothing 52\text{ mm}$ IWRC wire rope ($\text{MBL} = 2{,}140\text{ kN/line}$, safety factor $\text{SF} \ge 7.9$).
+1. **Gravitational Potential Energy ($E_p$):**
+   $$E_p = \frac{m_{\text{active}} \, g \, h_{\text{avg}}}{3.6 \times 10^{6}\ \text{J/kWh}} = \frac{840{,}000\ \text{kg} \times 9.80665\ \text{m/s}^2 \times 112.0\ \text{m}}{3.6 \times 10^{6}\ \text{J/kWh}} = 256.3\ \text{kWh} \quad (10.68\ \text{kWh/block})$$
 
-2. **Winch Rope Haul-In vs. Masthead-to-Gantry Closure:**
-   $$\Delta L_{\text{rope}}(t) = N_{\text{falls}} \cdot \Delta s_{\text{head}}(t) = 16\,\Delta s_{\text{head}}(t)$$
-   with full-stroke haul-in $\Delta L_{\text{rope}} = -11.4\text{ m}$ ($\Delta s_{\text{head}} = -0.713\text{ m}$ head closure) across $\theta \in [-12.0^\circ, +22.0^\circ]$.
+2. **Single-Block Hoisting & Regenerative Braking Power ($P$):**
+   $$F_g = m_b \, g = 35{,}000\ \text{kg} \times 9.80665\ \text{m/s}^2 = 343.23\ \text{kN}$$
+   $$P_{\text{charge}} = +\frac{F_g \, v}{\eta_{\text{charge}}} = +\frac{343.23\ \text{kN} \times 0.48\ \text{m/s}}{0.916} = +180\ \text{kW}, \qquad P_{\text{regen}} = -\eta_{\text{discharge}} \, F_g \, |v| = -0.917 \times 164.75\ \text{kW} = -151\ \text{kW}$$
 
-3. **Bucket-Wheel Center Elevation Across 3 Stepped Benches:**
-   $$H(\theta) \in [4.2\text{ m},\, 28.0\text{ m}] \qquad (\text{Lower: } 0\text{–}9\text{ m},\ \text{Mid: } 9\text{–}19\text{ m},\ \text{Upper: } 19\text{–}28\text{ m})$$
+3. **Round-Trip Cycle Efficiency ($\eta_{\text{rt}}$):**
+   $$\eta_{\text{rt}} = \eta_{\text{charge}} \cdot \eta_{\text{discharge}} = 0.916 \times 0.917 = \frac{235.0\ \text{kWh}}{279.8\ \text{kWh}} = 84.0\%$$
 
 ### System Parameter Table
 
 | Parameter | Symbol | Value | Unit | Notes / Assumptions |
 | :--- | :---: | :---: | :---: | :--- |
-| Wheel Boom Length & Mass | $L_{\text{boom}} / m_{\text{boom}}$ | $46.5\text{ / }450$ | $\text{m / t}$ | Lattice steel boom with internal belt conveyor |
-| Boom Elevation Range | $\theta$ | $-12.0^\circ \text{ to } +22.0^\circ$ | deg | Covers $28.0\text{ m}$ stepped mine face ($3$ benches) |
-| Bucket Wheel Diameter & Count | $D_{\text{wheel}} / n_b$ | $16.5\text{ / }18$ | $\text{m / —}$ | Continuous rotary cutting wheel |
-| Fixed Rear Vertical Mast Height | $H_{\text{mast}}$ | $82.0$ | m | Rear lattice mast + upper service crane jib |
-| Rear Counterweight Truss Length | $L_{\text{cw}}$ | $34.0$ | m | Houses main hoist winch drum & fixed stay anchors |
-| Pivoting Front Gantry Length | $L_{\text{gantry}}$ | $38.0$ | m | Articulated on slewing deck; carries upper sheave yoke |
-| Hoist Reeving Configuration | $N_{\text{falls}}$ | $16$ | falls | $8 + 8$ grooved sheaves ($\varnothing 1{,}400\text{ mm}$) |
-| Wire Rope Spec & Breaking Load | $d_{\text{rope}} / \text{MBL}$ | $52\text{ / }2{,}140$ | $\text{mm / kN}$ | Steel core wire rope ($\text{IWRC}$) |
-| Total Hoist Load Envelope | $F_{\text{hoist}}$ | $2{,}850\text{–}4{,}320$ | kN | Peak at $-12.0^\circ$ lower bench; min at $+22.0^\circ$ upper bench |
-| Single-Line Wire Tension | $T_{\text{line}}$ | $178\text{–}270$ | kN | $F_{\text{hoist}} / 16$ across parallel reeving falls |
-| Total Rope Shortening & Haul Speed | $\Delta L / v_{\text{rope}}$ | $-11.4\text{ / }0.48$ | $\text{m / m/s}$ | Hauls in during Blue lift ($2.4\text{–}6.8\text{ s}$); pays out in Red ($10.4\text{–}14.0\text{ s}$) |
-| Simulation Time Scale | $\tau$ | $8\times$ slower | — | $14.0\text{ s}$ deterministic cycle ($60\text{ fps}$) |
+| Tower Structural Height | $H_{\text{tower}}$ | $120$ | $\text{m}$ | $12 \times 10\text{ m}$ modular steel space-frame with H-columns & X-bracing |
+| Effective Average Lift Height | $h_{\text{avg}}$ | $112.0$ | $\text{m}$ | Upper mechanical pawl latching zone above $0\text{ m}$ concrete mat |
+| Composite Block Inventory | $N \times m_b$ | $24 \times 35$ | $\text{t}$ | $3\text{ bays} \times 8\text{ tiers}$ chamfered composite blocks ($10.68\ \text{kWh}$ each) |
+| Total Active Suspended Mass | $m_{\text{active}}$ | $840$ | $\text{t}$ | $8.40 \times 10^5\ \text{kg}$ total lifting mass ($F_g = 343.23\ \text{kN/block}$) |
+| Grid Energy Input (`Grid In`) | $E_{\text{in}}$ | $279.8$ | $\text{kWh}$ | $100\%$ electrical energy drawn during charging phase |
+| Stored Potential Energy (`Stored Ep`) | $E_p$ | $256.3$ | $\text{kWh}$ | $91.6\%$ ($92\%$) gravitational potential stored at $112.0\text{ m}$ |
+| Net Grid Energy Output (`Grid Out`) | $E_{\text{out}}$ | $235.0$ | $\text{kWh}$ | $84.0\%$ returned to grid ($16.0\%$ total round-trip cycle loss) |
+| Round-Trip Efficiency | $\eta_{\text{rt}}$ | $84$ | $\%$ | Combined converter, motor-generator, planetary gear & sheave efficiency |
+| Charging Power & Hoist Speed | $P_{\text{charge}} / v$ | $+180\ \text{kW} / +0.48\ \text{m/s}$ | — | Counterclockwise synchronous motoring (Blue `#246BCE`) |
+| Regenerative Power & Speed | $P_{\text{regen}} / v$ | $-151\ \text{kW} / -0.48\ \text{m/s}$ | — | Clockwise regenerative generation (Red `#C83228`) |
+| Simulation Cycle & Time Scale | — | $24.0\text{ s} \cdot 500\times$ | — | Deliberate multi-bay gantry crane traverse & hoist cycle at $60\ \text{fps}$ |
