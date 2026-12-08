@@ -1,9 +1,12 @@
 ## YouTube Shorts
 
 ### Title
+```text
 Pilot-Locked Hydraulic Circuit on an Active Wing ⚙️ | 240-Bar Relief & 0 W Lock
+```
 
 ### Description
+```text
 Locking an active rear wing under aerodynamic load: continuous pump power, or a pilot-locked circuit? ⚙️ Instead of running an electric motor constantly against airflow, an electro-hydraulic circuit seals fluid behind a pilot-operated check valve and a closed-center 4/3 spool valve.
 
 • Accumulator charge & deployment: A 12V micro-pump (420 W) pressurizes a 0.35 L nitrogen accumulator from 120 bar to 200 bar before Solenoid S1 drives a Ø20 mm piston (3.14 cm² area) across a 12 mm stroke, pitching the wing to +2° at 240 km/h and reaching 200 bar × 3.14 cm² = 6,280 N of holding capacity.
@@ -13,12 +16,14 @@ Locking an active rear wing under aerodynamic load: continuous pump power, or a 
 Electro-hydraulic circuit model with assumed physical parameters; illustrative reference case only · 14 s simulation cycle · 2× slower
 
 #KINElab #KINETIA #HydraulicEngineering #FluidPower #Aerodynamics #MechanicalEngineering #ControlSystems
+```
 
 ---
 
 ## Instagram Reels
 
 ### Caption
+```text
 Locking an active rear wing under aerodynamic load: continuous pump power, or a pilot-locked circuit? ⚙️ Instead of running an electric motor constantly against airflow, an electro-hydraulic circuit seals fluid behind a pilot-operated check valve and a closed-center 4/3 spool valve.
 
 • Accumulator charge & deployment: A 12V micro-pump (420 W) pressurizes a 0.35 L nitrogen accumulator from 120 bar to 200 bar before Solenoid S1 drives a Ø20 mm piston (3.14 cm² area) across a 12 mm stroke, pitching the wing to +2° at 240 km/h and reaching 200 bar × 3.14 cm² = 6,280 N of holding capacity.
@@ -29,6 +34,7 @@ Electro-hydraulic circuit model with assumed physical parameters; illustrative r
 Full engineering simulation library on YouTube: @kinelab.kinetia
 
 #KINElab #KINETIA #HydraulicEngineering #FluidPower #Aerodynamics #MechanicalEngineering #ControlSystems
+```
 
 ---
 
