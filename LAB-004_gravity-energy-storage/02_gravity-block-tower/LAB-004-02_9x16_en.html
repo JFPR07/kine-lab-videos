@@ -1,1 +1,2581 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>LAB-004-02_9x16_en — KINE lab | by KINETIA — Gravity Block Tower</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=STIX+Two+Text:ital,wght@0,400;0,600;0,700;1,400&family=Space+Grotesk:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    width: 100%;
+    height: 100%;
+    background: #111315;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+  }
+  canvas {
+    width: auto;
+    height: auto;
+    max-width: 100vw;
+    max-height: min(100dvh, 1920px);
+    aspect-ratio: 9 / 16;
+    display: block;
+    background: #FFFFFF;
+    box-shadow: 0 24px 64px rgba(0, 0, 0, 0.7);
+  }
+</style>
+</head>
+<body>
+<canvas id="scene" width="1080" height="1920"></canvas>
 
+<script>
+(() => {
+  // ==================== [ZONE 1: LOCKED CORE — NO TOCAR EN ITERACIONES] ====================
+  const canvas = document.getElementById("scene");
+  const ctx = canvas.getContext("2d");
+
+  const SERIF = "'STIX Two Text', 'Latin Modern Roman', 'CMU Serif', 'Times New Roman', Georgia, serif";
+  const BRAND_FONT = "'Space Grotesk', system-ui, -apple-system, sans-serif";
+
+  // KINETIA & Editorial Technical Palette
+  const BG = "#FFFFFF";
+  const INK = "#16181A";
+  const MUTED = "#555A60";
+  const FAINT = "#D8DADF";
+  const BLUE = "#246BCE";
+  const RED = "#C83228";
+  const HATCH_BG = "#F1EFE9";
+  const HATCH_LINE = "#C7C2B6";
+
+  const KINETIA_DARK = "#1F3A34";
+  const KINETIA_MID = "#4D7C71";
+  const KINETIA_LIGHT = "#6BA395";
+
+  // =========================================================================
+  // 0. PROCEDURAL FOLEY SOUND ENGINE (MOBILE-SPEAKER CALIBRATED, NO VOICE)
+  // =========================================================================
+  const soundEngine = {
+    ctx: null,
+    masterGain: null,
+    mediaDest: null,
+    enabled: false,
+    invOsc: null,
+    invHarmOsc: null,
+    invGain: null,
+    invFilter: null,
+    sheaveGain: null,
+    sheaveFilter: null,
+    prevSimTime: 0,
+    lastEventId: ""
+  };
+
+  function initAudioEngine(forcedCtx) {
+    if (!soundEngine.ctx) {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      const ac = forcedCtx || new AudioCtx();
+      soundEngine.ctx = ac;
+
+      const master = ac.createGain();
+      master.gain.value = 0.78;
+      master.connect(ac.destination);
+
+      if (ac.createMediaStreamDestination) {
+        const mediaDest = ac.createMediaStreamDestination();
+        master.connect(mediaDest);
+        soundEngine.mediaDest = mediaDest;
+      }
+
+      soundEngine.masterGain = master;
+
+      // Filtered pink noise buffer for wire-rope, sheaves & gantry rail travel
+      const bufSize = ac.sampleRate * 2;
+      const noiseBuf = ac.createBuffer(1, bufSize, ac.sampleRate);
+      const data = noiseBuf.getChannelData(0);
+      let b0 = 0, b1 = 0, b2 = 0;
+      for (let i = 0; i < bufSize; i++) {
+        const white = Math.random() * 2 - 1;
+        b0 = 0.996 * b0 + white * 0.032;
+        b1 = 0.980 * b1 + white * 0.038;
+        b2 = 0.940 * b2 + white * 0.055;
+        data[i] = (b0 + b1 + b2 + white * 0.03) * 0.85;
+      }
+
+      // 1. Wire-Rope, Sheave & Bridge Trolley Wheel Rolling Texture
+      const sheaveSrc = ac.createBufferSource();
+      sheaveSrc.buffer = noiseBuf;
+      sheaveSrc.loop = true;
+
+      const sheaveFilter = ac.createBiquadFilter();
+      sheaveFilter.type = "bandpass";
+      sheaveFilter.frequency.value = 620;
+      sheaveFilter.Q.value = 1.6;
+
+      const sheaveGain = ac.createGain();
+      sheaveGain.gain.value = 0.0;
+
+      sheaveSrc.connect(sheaveFilter);
+      sheaveFilter.connect(sheaveGain);
+      sheaveGain.connect(master);
+      sheaveSrc.start();
+
+      soundEngine.sheaveFilter = sheaveFilter;
+      soundEngine.sheaveGain = sheaveGain;
+
+      // 2. Synchronous Motor-Generator & Inverter Hum (Proportional to |kW|)
+      const invOsc = ac.createOscillator();
+      invOsc.type = "triangle";
+      invOsc.frequency.value = 160;
+
+      const invHarmOsc = ac.createOscillator();
+      invHarmOsc.type = "sine";
+      invHarmOsc.frequency.value = 320;
+
+      const invFilter = ac.createBiquadFilter();
+      invFilter.type = "bandpass";
+      invFilter.frequency.value = 340;
+      invFilter.Q.value = 1.8;
+
+      const invGain = ac.createGain();
+      invGain.gain.value = 0.0;
+
+      invOsc.connect(invFilter);
+      invHarmOsc.connect(invFilter);
+      invFilter.connect(invGain);
+      invGain.connect(master);
+
+      invOsc.start();
+      invHarmOsc.start();
+
+      soundEngine.invOsc = invOsc;
+      soundEngine.invHarmOsc = invHarmOsc;
+      soundEngine.invFilter = invFilter;
+      soundEngine.invGain = invGain;
+    }
+
+    if (!forcedCtx && soundEngine.ctx.state === "suspended") {
+      soundEngine.ctx.resume();
+    }
+    soundEngine.enabled = true;
+  }
+
+  function playBrakeClack(freq = 940, bodyFreq = 185, gainLevel = 0.16) {
+    if (!soundEngine.enabled || !soundEngine.ctx) return;
+    const ac = soundEngine.ctx;
+    const now = ac.currentTime;
+
+    const osc = ac.createOscillator();
+    const g = ac.createGain();
+    osc.type = "sine";
+    osc.frequency.setValueAtTime(freq, now);
+    osc.frequency.exponentialRampToValueAtTime(freq * 0.26, now + 0.026);
+
+    g.gain.setValueAtTime(gainLevel, now);
+    g.gain.exponentialRampToValueAtTime(0.0008, now + 0.030);
+
+    osc.connect(g);
+    g.connect(soundEngine.masterGain);
+    osc.start(now);
+    osc.stop(now + 0.034);
+
+    const bodyOsc = ac.createOscillator();
+    const bodyG = ac.createGain();
+    bodyOsc.type = "triangle";
+    bodyOsc.frequency.setValueAtTime(bodyFreq, now);
+    bodyOsc.frequency.exponentialRampToValueAtTime(76, now + 0.052);
+
+    bodyG.gain.setValueAtTime(gainLevel * 0.9, now);
+    bodyG.gain.exponentialRampToValueAtTime(0.0008, now + 0.056);
+
+    bodyOsc.connect(bodyG);
+    bodyG.connect(soundEngine.masterGain);
+    bodyOsc.start(now);
+    bodyOsc.stop(now + 0.060);
+  }
+
+  function updateSoundEffects(state) {
+    if (!soundEngine.enabled || !soundEngine.ctx) return;
+    if (soundEngine.ctx.state === "suspended") return;
+
+    const ac = soundEngine.ctx;
+    const now = ac.currentTime;
+    const isPlaying = !paused && manualHold === null;
+
+    const loadRatio = Math.min(1.0, Math.abs(state.powerKw) / 180.0);
+    const speedRatio = Math.min(1.0, Math.abs(state.velMs) / 0.48 + state.trolleySpeedNorm * 0.45);
+
+    const targetInvGain = (isPlaying && loadRatio > 0.02) ? (0.020 + 0.056 * loadRatio) : 0.0;
+    const baseHz = state.powerKw >= 0
+      ? (156 + loadRatio * 48)
+      : (142 + loadRatio * 36);
+
+    soundEngine.invGain.gain.setTargetAtTime(targetInvGain, now, 0.04);
+    soundEngine.invOsc.frequency.setTargetAtTime(baseHz, now, 0.045);
+    soundEngine.invHarmOsc.frequency.setTargetAtTime(baseHz * 2.0, now, 0.045);
+    soundEngine.invFilter.frequency.setTargetAtTime(baseHz * 2.1, now, 0.045);
+
+    const targetSheaveGain = (isPlaying && speedRatio > 0.02) ? (0.014 + 0.040 * speedRatio) : 0.0;
+    const targetSheaveHz = state.trolleySpeedNorm > 0.1 ? 460 : (state.velMs >= 0 ? 730 : 585);
+    soundEngine.sheaveGain.gain.setTargetAtTime(targetSheaveGain, now, 0.045);
+    soundEngine.sheaveFilter.frequency.setTargetAtTime(targetSheaveHz, now, 0.05);
+
+    const t = state.t;
+    const prevT = soundEngine.prevSimTime;
+    if (isPlaying) {
+      if (prevT > t) {
+        soundEngine.lastEventId = "";
+      }
+      const events = [
+        { id: "c1_grab",   mark: 2.85, fn: () => playBrakeClack(980, 195, 0.15) },
+        { id: "c1_latch",  mark: 4.85, fn: () => playBrakeClack(840, 170, 0.15) },
+        { id: "c2_grab",   mark: 5.95, fn: () => playBrakeClack(980, 195, 0.15) },
+        { id: "c2_latch",  mark: 7.95, fn: () => playBrakeClack(840, 170, 0.15) },
+        { id: "c3_grab",   mark: 9.05, fn: () => playBrakeClack(980, 195, 0.15) },
+        { id: "top_hold",  mark: 11.40, fn: () => playBrakeClack(800, 162, 0.18) },
+        { id: "d1_rel",    mark: 13.75, fn: () => playBrakeClack(920, 185, 0.15) },
+        { id: "d2_rel",    mark: 16.65, fn: () => playBrakeClack(920, 185, 0.15) },
+        { id: "d3_rel",    mark: 19.55, fn: () => playBrakeClack(920, 185, 0.15) },
+        { id: "base_park", mark: 22.20, fn: () => playBrakeClack(780, 160, 0.18) }
+      ];
+      for (const ev of events) {
+        if (prevT < ev.mark && t >= ev.mark && soundEngine.lastEventId !== ev.id) {
+          soundEngine.lastEventId = ev.id;
+          ev.fn();
+        }
+      }
+    }
+    soundEngine.prevSimTime = t;
+  }
+
+  // =========================================================================
+  // OFFICIAL BRAND LOCKUP: "KINE lab | by [Isotype] KINETIA"
+  // =========================================================================
+  function traceExactKinetiaTriangle(cx, cy, apothem, cornerR, rotDeg, ccw = false) {
+    const rotRad = (rotDeg * Math.PI) / 180;
+    const dc = 2 * apothem - 2 * cornerR;
+    const indices = ccw ? [0, 2, 1] : [0, 1, 2];
+
+    for (let idx = 0; idx < 3; idx++) {
+      const k = indices[idx];
+      const theta = rotRad + (k * Math.PI * 2) / 3;
+      const fcx = cx + dc * Math.cos(theta);
+      const fcy = cy + dc * Math.sin(theta);
+
+      if (!ccw) {
+        const aStart = theta - Math.PI / 3;
+        const aEnd = theta + Math.PI / 3;
+        if (idx === 0) {
+          ctx.moveTo(fcx + cornerR * Math.cos(aStart), fcy + cornerR * Math.sin(aStart));
+        }
+        ctx.arc(fcx, fcy, cornerR, aStart, aEnd, false);
+      } else {
+        const aStart = theta + Math.PI / 3;
+        const aEnd = theta - Math.PI / 3;
+        if (idx === 0) {
+          ctx.moveTo(fcx + cornerR * Math.cos(aStart), fcy + cornerR * Math.sin(aStart));
+        }
+        ctx.arc(fcx, fcy, cornerR, aStart, aEnd, true);
+      }
+    }
+    ctx.closePath();
+  }
+
+  function drawKinetiaIsotype(cx, cy, aOut, color = KINETIA_DARK) {
+    const rcOut = 0.5692 * aOut;
+    const aIn = 0.4833 * aOut;
+    const rcIn = 0.2343 * aOut;
+
+    ctx.save();
+    ctx.beginPath();
+    traceExactKinetiaTriangle(cx, cy, aOut, rcOut, -90.0, false);
+    traceExactKinetiaTriangle(cx, cy, aIn, rcIn, -49.84, true);
+    ctx.fillStyle = color;
+    ctx.fill("evenodd");
+    ctx.restore();
+  }
+
+  function renderHeaderBrandLockup(x, y) {
+    ctx.save();
+    ctx.textAlign = "left";
+
+    ctx.fillStyle = KINETIA_DARK;
+    ctx.font = `700 26px ${BRAND_FONT}`;
+    ctx.fillText("KINE", x, y);
+    const wKine = ctx.measureText("KINE").width;
+
+    ctx.fillStyle = KINETIA_MID;
+    ctx.font = `400 26px ${BRAND_FONT}`;
+    ctx.fillText(" lab", x + wKine, y);
+    const wLab = ctx.measureText(" lab").width;
+
+    const sepX = x + wKine + wLab + 14;
+    ctx.strokeStyle = KINETIA_LIGHT;
+    ctx.lineWidth = 1.9;
+    ctx.beginPath();
+    ctx.moveTo(sepX, y - 21);
+    ctx.lineTo(sepX, y + 4);
+    ctx.stroke();
+
+    const byX = sepX + 14;
+    ctx.fillStyle = KINETIA_MID;
+    ctx.font = `400 20px ${BRAND_FONT}`;
+    ctx.fillText("by", byX, y - 1.5);
+    const wBy = ctx.measureText("by").width;
+
+    const aOut = 12.6;
+    const isoCx = byX + wBy + 12 + aOut * 1.25;
+    const isoCy = y - 8.5;
+    drawKinetiaIsotype(isoCx, isoCy, aOut, KINETIA_DARK);
+
+    const kinetiaX = isoCx + aOut * 1.25 + 9;
+    ctx.fillStyle = KINETIA_DARK;
+    ctx.font = `700 26px ${BRAND_FONT}`;
+    ctx.fillText("KINETIA", kinetiaX, y);
+
+    ctx.restore();
+  }
+
+  function renderFooterEpisodeCode(x, baselineY) {
+    ctx.save();
+    ctx.textAlign = "left";
+    ctx.fillStyle = KINETIA_MID;
+    ctx.font = `700 13.5px ${BRAND_FONT}`;
+    ctx.fillText(CFG.episodeCode, x, baselineY);
+    ctx.restore();
+  }
+
+  function renderFooterBrandStamp(rightX, baselineY) {
+    ctx.save();
+
+    ctx.font = `700 13.5px ${BRAND_FONT}`;
+    const wKinetia = ctx.measureText("KINETIA").width;
+
+    const aOut = 6.4;
+    const isoHalfW = aOut * 1.25;
+
+    ctx.font = `400 11.5px ${BRAND_FONT}`;
+    const wBy = ctx.measureText("by").width;
+
+    ctx.font = `700 13.5px ${BRAND_FONT}`;
+    const wKine = ctx.measureText("KINE").width;
+    ctx.font = `400 13.5px ${BRAND_FONT}`;
+    const wLab = ctx.measureText(" lab").width;
+
+    const kinetiaX = rightX - wKinetia;
+    const isoCx = kinetiaX - 5 - isoHalfW;
+    const byX = isoCx - isoHalfW - 6 - wBy;
+    const sepX = byX - 8;
+    const labX = sepX - 8 - wLab;
+    const kineX = labX - wKine;
+
+    ctx.textAlign = "left";
+    ctx.fillStyle = KINETIA_DARK;
+    ctx.font = `700 13.5px ${BRAND_FONT}`;
+    ctx.fillText("KINE", kineX, baselineY);
+
+    ctx.fillStyle = KINETIA_MID;
+    ctx.font = `400 13.5px ${BRAND_FONT}`;
+    ctx.fillText(" lab", labX, baselineY);
+
+    ctx.strokeStyle = KINETIA_LIGHT;
+    ctx.lineWidth = 1.3;
+    ctx.beginPath();
+    ctx.moveTo(sepX, baselineY - 11);
+    ctx.lineTo(sepX, baselineY + 2);
+    ctx.stroke();
+
+    ctx.fillStyle = KINETIA_MID;
+    ctx.font = `400 11.5px ${BRAND_FONT}`;
+    ctx.fillText("by", byX, baselineY - 0.5);
+
+    drawKinetiaIsotype(isoCx, baselineY - 4.5, aOut, KINETIA_DARK);
+
+    ctx.fillStyle = KINETIA_DARK;
+    ctx.font = `700 13.5px ${BRAND_FONT}`;
+    ctx.fillText("KINETIA", kinetiaX, baselineY);
+
+    ctx.restore();
+  }
+
+  // =========================================================================
+  // TECHNICAL DRAWING PRIMITIVES
+  // =========================================================================
+  function drawFittedText(text, x, y, maxW, baseSize, weight = "400", family = SERIF, color = MUTED, align = "center") {
+    ctx.save();
+    let size = baseSize;
+    ctx.font = `${weight} ${size}px ${family}`;
+    let measured = ctx.measureText(text).width;
+    while (measured > maxW && size > 13) {
+      size -= 0.5;
+      ctx.font = `${weight} ${size}px ${family}`;
+      measured = ctx.measureText(text).width;
+    }
+    ctx.fillStyle = color;
+    ctx.textAlign = align;
+    ctx.fillText(text, x, y);
+    ctx.restore();
+  }
+
+  function drawArrow(x1, y1, x2, y2, color, lw = 2.6, head = 9.0) {
+    const ang = Math.atan2(y2 - y1, x2 - x1);
+    ctx.save();
+    ctx.strokeStyle = color;
+    ctx.fillStyle = color;
+    ctx.lineWidth = lw;
+    ctx.beginPath();
+    ctx.moveTo(x1, y1);
+    ctx.lineTo(x2, y2);
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.moveTo(x2, y2);
+    ctx.lineTo(x2 - head * Math.cos(ang - 0.38), y2 - head * Math.sin(ang - 0.38));
+    ctx.lineTo(x2 - head * Math.cos(ang + 0.38), y2 - head * Math.sin(ang + 0.38));
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function drawCurvedRotArrow(cx, cy, r, startAng, endAng, ccw, color, lw = 2.6, head = 8.5) {
+    ctx.save();
+    ctx.strokeStyle = color;
+    ctx.fillStyle = color;
+    ctx.lineWidth = lw;
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, startAng, endAng, ccw);
+    ctx.stroke();
+
+    const tang = ccw ? endAng - Math.PI / 2 : endAng + Math.PI / 2;
+    const tipX = cx + r * Math.cos(endAng);
+    const tipY = cy + r * Math.sin(endAng);
+
+    ctx.beginPath();
+    ctx.moveTo(tipX, tipY);
+    ctx.lineTo(tipX - head * Math.cos(tang - 0.42), tipY - head * Math.sin(tang - 0.42));
+    ctx.lineTo(tipX - head * Math.cos(tang + 0.42), tipY - head * Math.sin(tang + 0.42));
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function clamp(v, min, max) {
+    return Math.max(min, Math.min(max, v));
+  }
+
+  function lerp(a, b, t) {
+    return a + (b - a) * t;
+  }
+
+  function smoothstep(t0, t1, t) {
+    const u = clamp((t - t0) / (t1 - t0), 0, 1);
+    return u * u * (3 - 2 * u);
+  }
+
+  // =========================================================================
+  // DETERMINISTIC FRAME RENDERER & LOOP
+  // =========================================================================
+  let simTime = 0;
+  let paused = false;
+  let manualHold = null;
+  let lastTs = null;
+  let exporting = false;
+  let isRecording = false;
+  let recordElapsedSim = 0;
+
+  function drawFrame(state) {
+    ctx.fillStyle = BG;
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    renderHeader();
+    renderTowerElevation(state);
+    renderRightTopTelemetry(state);
+    renderCutawayBoxA(state);
+    renderLiveEquations(state);
+    renderBidirectionalPowerGauge(state);
+    renderRoundTripBalanceBars(state);
+    renderFooter();
+  }
+
+  function loop(ts) {
+    if (exporting) { requestAnimationFrame(loop); return; }
+    if (!lastTs) lastTs = ts;
+    const rawDt = (ts - lastTs) / 1000;
+    lastTs = ts;
+    const dt = Math.min(rawDt, 0.05);
+
+    if (!paused && manualHold === null) {
+      simTime = (simTime + dt) % DURATION;
+      if (isRecording) {
+        recordElapsedSim += dt;
+      }
+    } else if (manualHold !== null) {
+      simTime = manualHold;
+    }
+
+    const state = getStateAtTime(simTime);
+    updateSoundEffects(state);
+    drawFrame(state);
+
+    if (isRecording && recordElapsedSim >= DURATION && activeRecorder && activeRecorder.state === "recording") {
+      isRecording = false;
+      setTimeout(() => {
+        if (activeRecorder && activeRecorder.state !== "inactive") {
+          activeRecorder.stop();
+        }
+      }, 180);
+    }
+
+    requestAnimationFrame(loop);
+  }
+
+  try { initAudioEngine(); } catch (_) {}
+  window.addEventListener("pointerdown", () => {
+    initAudioEngine();
+  }, { once: false });
+
+  // =========================================================================
+  // REALTIME RECORDER (FALLBACK ONLY)
+  // =========================================================================
+  let activeRecorder = null;
+  let activeRecordChunks = [];
+  let activeRecordExt = "mp4";
+  let activeRecordMime = "video/mp4";
+
+  function startRealtimeRecording() {
+    if (isRecording) return;
+    initAudioEngine();
+
+    manualHold = null;
+    paused = false;
+    simTime = 0;
+    recordElapsedSim = 0;
+    soundEngine.prevSimTime = 0;
+    soundEngine.lastEventId = "";
+
+    const videoStream = canvas.captureStream(60);
+    const combinedStream = new MediaStream([
+      ...videoStream.getVideoTracks(),
+      ...soundEngine.mediaDest.stream.getAudioTracks()
+    ]);
+
+    const PREFERRED_MIMES = [
+      { mime: "video/mp4;codecs=avc1.42E01E,mp4a.40.2", ext: "mp4" },
+      { mime: "video/mp4;codecs=avc1.4d002a,mp4a.40.2", ext: "mp4" },
+      { mime: "video/mp4;codecs=avc1,mp4a.40.2", ext: "mp4" },
+      { mime: "video/mp4", ext: "mp4" },
+      { mime: "video/webm;codecs=vp9,opus", ext: "webm" },
+      { mime: "video/webm;codecs=vp8,opus", ext: "webm" },
+      { mime: "video/webm", ext: "webm" }
+    ];
+    const chosen = PREFERRED_MIMES.find(c => MediaRecorder.isTypeSupported(c.mime)) || { mime: "", ext: "webm" };
+
+    activeRecordChunks = [];
+    activeRecordExt = chosen.ext;
+    activeRecordMime = chosen.mime || "video/mp4";
+
+    activeRecorder = chosen.mime
+      ? new MediaRecorder(combinedStream, { mimeType: chosen.mime, videoBitsPerSecond: 12_000_000 })
+      : new MediaRecorder(combinedStream);
+
+    activeRecorder.ondataavailable = (e) => {
+      if (e.data && e.data.size > 0) activeRecordChunks.push(e.data);
+    };
+    activeRecorder.onstop = () => {
+      const blob = new Blob(activeRecordChunks, { type: activeRecorder.mimeType || activeRecordMime });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.style.display = "none";
+      a.href = url;
+      a.download = `${CFG.episodeCode}_9x16_en.${activeRecordExt}`;
+      document.body.appendChild(a);
+      a.click();
+      setTimeout(() => {
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+      }, 300);
+      activeRecorder = null;
+    };
+
+    isRecording = true;
+    activeRecorder.start(250);
+  }
+
+  // =========================================================================
+  // EXPORT MP4 FOTOGRAMA A FOTOGRAMA (WebCodecs, NO en tiempo real)
+  //   - Cada frame se dibuja en su instante exacto (i/30 s) y se codifica.
+  //   - El audio se renderiza aparte (OfflineAudioContext) con el mismo motor.
+  //   - Se escribe un MP4 normal (moov al inicio): con duración y barra de avance.
+  //   Si el navegador no soporta H.264 por WebCodecs, cae al grabador en tiempo real.
+  // =========================================================================
+  class MiniMp4Muxer {
+    constructor(o) {
+      this.w = o.width; this.h = o.height; this.fps = o.fps;
+      this.audio = o.audio || null;        // { codec: "aac"|"opus", sampleRate, channels }
+      this.v = []; this.vKey = []; this.avcC = null;
+      this.a = []; this.aDur = []; this.aDesc = null;
+    }
+    static _copyDesc(d) {
+      if (!d) return null;
+      const u = (d instanceof ArrayBuffer) ? new Uint8Array(d)
+        : new Uint8Array(d.buffer, d.byteOffset || 0, d.byteLength);
+      return new Uint8Array(u);            // copia
+    }
+    addVideo(chunk, meta) {
+      const d = new Uint8Array(chunk.byteLength); chunk.copyTo(d);
+      this.v.push(d); this.vKey.push(chunk.type === "key");
+      if (!this.avcC && meta && meta.decoderConfig && meta.decoderConfig.description) {
+        this.avcC = MiniMp4Muxer._copyDesc(meta.decoderConfig.description);
+      }
+    }
+    addAudio(chunk, meta) {
+      const d = new Uint8Array(chunk.byteLength); chunk.copyTo(d);
+      this.a.push(d);
+      const sr = this.audio.sampleRate;
+      this.aDur.push(Math.max(1, Math.round((chunk.duration || 0) * sr / 1e6)) || (this.audio.codec === "aac" ? 1024 : 960));
+      if (!this.aDesc && meta && meta.decoderConfig && meta.decoderConfig.description) {
+        this.aDesc = MiniMp4Muxer._copyDesc(meta.decoderConfig.description);
+      }
+    }
+    finalize() {
+      const cat = (arrs) => {
+        let n = 0; for (const a of arrs) n += a.length;
+        const out = new Uint8Array(n); let p = 0;
+        for (const a of arrs) { out.set(a, p); p += a.length; }
+        return out;
+      };
+      const U = (x) => (x instanceof Uint8Array ? x : Uint8Array.from(x));
+      const be32 = (n) => [(n >>> 24) & 255, (n >>> 16) & 255, (n >>> 8) & 255, n & 255];
+      const be16 = (n) => [(n >>> 8) & 255, n & 255];
+      const fcc = (s) => [...s].map(c => c.charCodeAt(0));
+      const box = (type, ...parts) => {
+        const body = cat(parts.map(U));
+        const out = new Uint8Array(8 + body.length);
+        out.set(be32(out.length), 0); out.set(fcc(type), 4); out.set(body, 8);
+        return out;
+      };
+      const full = (type, ver, flags, ...parts) =>
+        box(type, [ver, (flags >> 16) & 255, (flags >> 8) & 255, flags & 255], ...parts);
+      const MATRIX = [].concat(be32(0x00010000), be32(0), be32(0), be32(0), be32(0x00010000), be32(0), be32(0), be32(0), be32(0x40000000));
+
+      const fps = this.fps, nV = this.v.length, nA = this.a.length;
+      const hasA = !!(this.audio && nA > 0);
+      const sr = hasA ? this.audio.sampleRate : 48000;
+      const vTimescale = fps * 1000, vDelta = 1000;
+      const vDurTs = nV * vDelta;
+      const vDurMs = Math.round(nV * 1000 / fps);
+      let aTotal = 0; for (const d of this.aDur) aTotal += d;
+      const aDurMs = hasA ? Math.round(aTotal * 1000 / sr) : 0;
+      const movDurMs = Math.max(vDurMs, aDurMs);
+
+      // ---- reparto en chunks de 1 s e intercalado audio/video ----
+      const vCh = []; for (let i = 0; i < nV; i++) { const c = Math.floor(i / fps); (vCh[c] = vCh[c] || []).push(i); }
+      const aCh = []; let cum = 0;
+      for (let i = 0; i < nA; i++) { const c = Math.floor(cum / sr); (aCh[c] = aCh[c] || []).push(i); cum += this.aDur[i]; }
+      const nC = Math.max(vCh.length, hasA ? aCh.length : 0);
+      const order = []; let local = 0;
+      const vOff = [], aOff = [], vCnt = [], aCnt = [];
+      const samples = [];
+      for (let c = 0; c < nC; c++) {
+        if (vCh[c]) { vOff.push(local); vCnt.push(vCh[c].length); for (const i of vCh[c]) { samples.push(this.v[i]); local += this.v[i].length; } }
+        if (hasA && aCh[c]) { aOff.push(local); aCnt.push(aCh[c].length); for (const i of aCh[c]) { samples.push(this.a[i]); local += this.a[i].length; } }
+      }
+      const mdatSize = local;
+
+      const rle = (arr) => { const out = []; for (const x of arr) { const l = out[out.length - 1]; if (l && l[1] === x) l[0]++; else out.push([1, x]); } return out; };
+      const stscBox = (counts) => {
+        const ent = []; let prev = -1;
+        counts.forEach((n, i) => { if (n !== prev) { ent.push(be32(i + 1), be32(n), be32(1)); prev = n; } });
+        return full("stsc", 0, 0, be32(ent.length / 3), ...ent);
+      };
+      const sttsBox = (pairs) => full("stts", 0, 0, be32(pairs.length), ...pairs.map(p => [].concat(be32(p[0]), be32(p[1]))));
+      const stszBox = (arrs) => full("stsz", 0, 0, be32(0), be32(arrs.length), ...arrs.map(a => be32(a.length)));
+      const stcoBox = (offs, base) => full("stco", 0, 0, be32(offs.length), ...offs.map(o => be32(base + o)));
+
+      const dinf = box("dinf", full("dref", 0, 0, be32(1), full("url ", 0, 1)));
+
+      const buildVideoTrak = (base) => {
+        const avc1 = box("avc1", new Uint8Array(6), be16(1), be16(0), be16(0), new Uint8Array(12),
+          be16(this.w), be16(this.h), be32(0x00480000), be32(0x00480000), be32(0), be16(1),
+          new Uint8Array(32), be16(0x18), be16(0xFFFF), box("avcC", this.avcC));
+        const keys = []; this.vKey.forEach((k, i) => { if (k) keys.push(i + 1); });
+        const stbl = box("stbl",
+          full("stsd", 0, 0, be32(1), avc1),
+          sttsBox([[nV, vDelta]]),
+          full("stss", 0, 0, be32(keys.length), ...keys.map(be32)),
+          stscBox(vCnt),
+          stszBox(this.v),
+          stcoBox(vOff, base));
+        return box("trak",
+          full("tkhd", 0, 7, be32(0), be32(0), be32(1), be32(0), be32(movDurMs), be32(0), be32(0), be16(0), be16(0), be16(0), be16(0), MATRIX, be32((this.w * 65536) >>> 0), be32((this.h * 65536) >>> 0)),
+          box("mdia",
+            full("mdhd", 0, 0, be32(0), be32(0), be32(vTimescale), be32(vDurTs), be16(0x55C4), be16(0)),
+            full("hdlr", 0, 0, be32(0), fcc("vide"), be32(0), be32(0), be32(0), [...fcc("VideoHandler"), 0]),
+            box("minf", full("vmhd", 0, 1, be16(0), be16(0), be16(0), be16(0)), dinf, stbl)));
+      };
+
+      const audioEntry = () => {
+        const ch = this.audio.channels;
+        let fourcc, ext;
+        if (this.audio.codec === "aac") {
+          fourcc = "mp4a";
+          let asc = this.aDesc;
+          if (!asc) {
+            const rates = [96000, 88200, 64000, 48000, 44100, 32000, 24000, 22050, 16000, 12000, 11025, 8000, 7350];
+            const idx = Math.max(0, rates.indexOf(sr));
+            asc = Uint8Array.from([(2 << 3) | (idx >> 1), ((idx & 1) << 7) | (ch << 3)]);
+          }
+          const dsi = [0x05, asc.length, ...asc];
+          const dcd = [0x04, 13 + dsi.length, 0x40, 0x15, 0, 0, 0, ...be32(192000), ...be32(128000), ...dsi];
+          const sl = [0x06, 1, 0x02];
+          const es = [0x03, 3 + dcd.length + sl.length, 0, 0, 0, ...dcd, ...sl];
+          ext = full("esds", 0, 0, es);
+        } else {
+          fourcc = "Opus";
+          let pre = 312, chn = ch;
+          const d = this.aDesc;
+          if (d && d.length >= 19 && fcc("OpusHead").every((c, i) => d[i] === c)) { chn = d[9]; pre = d[10] | (d[11] << 8); }
+          ext = box("dOps", [0, chn], be16(pre), be32(sr), be16(0), [0]);
+        }
+        return box(fourcc, new Uint8Array(6), be16(1), be32(0), be32(0), be16(ch), be16(16), be16(0), be16(0), be32((sr * 65536) >>> 0), ext);
+      };
+
+      const buildAudioTrak = (base) => {
+        const stbl = box("stbl",
+          full("stsd", 0, 0, be32(1), audioEntry()),
+          sttsBox(rle(this.aDur)),
+          stscBox(aCnt),
+          stszBox(this.a),
+          stcoBox(aOff, base));
+        return box("trak",
+          full("tkhd", 0, 7, be32(0), be32(0), be32(2), be32(0), be32(movDurMs), be32(0), be32(0), be16(0), be16(0), be16(0x0100), be16(0), MATRIX, be32(0), be32(0)),
+          box("mdia",
+            full("mdhd", 0, 0, be32(0), be32(0), be32(sr), be32(aTotal), be16(0x55C4), be16(0)),
+            full("hdlr", 0, 0, be32(0), fcc("soun"), be32(0), be32(0), be32(0), [...fcc("SoundHandler"), 0]),
+            box("minf", full("smhd", 0, 0, be16(0), be16(0)), dinf, stbl)));
+      };
+
+      const buildMoov = (base) => box("moov",
+        full("mvhd", 0, 0, be32(0), be32(0), be32(1000), be32(movDurMs), be32(0x00010000), be16(0x0100), be16(0), be32(0), be32(0), MATRIX, new Uint8Array(24), be32(hasA ? 3 : 2)),
+        buildVideoTrak(base),
+        ...(hasA ? [buildAudioTrak(base)] : []));
+
+      const ftyp = box("ftyp", fcc("isom"), be32(512), fcc("isom"), fcc("iso2"), fcc("avc1"), fcc("mp41"));
+      const moovLen = buildMoov(0).length;
+      const base = ftyp.length + moovLen + 8;
+      const moov = buildMoov(base);
+      const mdatHdr = Uint8Array.from([...be32(mdatSize + 8), ...fcc("mdat")]);
+      return new Blob([ftyp, moov, mdatHdr, ...samples], { type: "video/mp4" });
+    }
+  }
+
+  // Duracion del ciclo: usa DURATION si existe; si no, CFG.duration (Regla B)
+  function exportDuration() {
+    if (typeof DURATION !== "undefined") return DURATION;
+    return CFG.duration;
+  }
+
+  // Audio completo (14 s) con el MISMO motor de sonido, sin tiempo real.
+  async function renderOfflineAudio(sr) {
+    const oc = new OfflineAudioContext(2, Math.ceil(exportDuration() * sr), sr);
+    let fakeNow = 0;
+    Object.defineProperty(oc, "currentTime", { get: () => fakeNow, configurable: true });
+    Object.defineProperty(oc, "state", { get: () => "running", configurable: true });
+
+    const saved = Object.assign({}, soundEngine);
+    const savedFlags = { paused, manualHold, simTime };
+    try {
+      for (const k of Object.keys(soundEngine)) soundEngine[k] = null;
+      soundEngine.enabled = false; soundEngine.prevSimTime = 0; soundEngine.lastDetentId = "";
+      initAudioEngine(oc);
+      paused = false; manualHold = null;
+      const STEP = 1 / 60;
+      for (let k = 0; k * STEP < exportDuration(); k++) {
+        fakeNow = k * STEP;
+        updateSoundEffects(getStateAtTime(fakeNow));
+      }
+    } finally {
+      Object.assign(soundEngine, saved);
+      paused = savedFlags.paused; manualHold = savedFlags.manualHold; simTime = savedFlags.simTime;
+    }
+    return await oc.startRendering();
+  }
+
+  // Nombre del MP4: 1) codigo LAB-XXX-YY_<formato>_<idioma> del <title>;
+  // 2) CFG.exportFilename / downloadFilename / outputFilename (sin extension);
+  // 3) CFG.episodeCode + "_9x16_en"; 4) primer segmento del <title>.
+  function exportFileName(title) {
+    const t = String(title || "");
+    const m = t.match(/LAB-\d+-\d+_[A-Za-z0-9]+_[A-Za-z0-9]+/);
+    if (m) return m[0] + ".mp4";
+    if (typeof CFG !== "undefined" && CFG) {
+      const f = CFG.exportFilename || CFG.downloadFilename || CFG.outputFilename;
+      if (f) return String(f).replace(/\.[A-Za-z0-9]+$/, "") + ".mp4";
+      if (CFG.episodeCode) return CFG.episodeCode + "_9x16_en.mp4";
+    }
+    const code = t.split(/\s+[—–-]\s+/)[0].trim().replace(/[^\w.\-]+/g, "_");
+    return (code || "kine-lab") + ".mp4";
+  }
+
+  async function exportMp4Offline() {
+    const FPS = 60, W = canvas.width, H = canvas.height, N = Math.round(exportDuration() * FPS), SR = 48000;
+
+    // --- soporte ---
+    let vCfg = null;
+    // 1080×1920 a 60 fps exige nivel H.264 ≥ 4.2 (0x2A); 5.0/5.1 como alternativas
+    for (const codec of ["avc1.64002A", "avc1.640032", "avc1.640033", "avc1.4D002A", "avc1.42E02A"]) {
+      const cfg = { codec, width: W, height: H, bitrate: 12_000_000, framerate: FPS, latencyMode: "quality", avc: { format: "avc" } };
+      try { if ((await VideoEncoder.isConfigSupported(cfg)).supported) { vCfg = cfg; break; } } catch (_) {}
+    }
+    if (!vCfg) return false;
+    let aKind = null, aCfg = null;
+    for (const [kind, codec] of [["aac", "mp4a.40.2"], ["opus", "opus"]]) {
+      const cfg = { codec, sampleRate: SR, numberOfChannels: 2, bitrate: 128000 };
+      try { if ((await AudioEncoder.isConfigSupported(cfg)).supported) { aKind = kind; aCfg = cfg; break; } } catch (_) {}
+    }
+    if (!aKind) return false;
+
+    exporting = true;
+    const baseTitle = document.title;
+    try {
+      // --- audio ---
+      document.title = "⏳ Renderizando audio…";
+      const abuf = await renderOfflineAudio(SR);
+
+      const muxer = new MiniMp4Muxer({ width: W, height: H, fps: FPS, audio: { codec: aKind, sampleRate: SR, channels: 2 } });
+      let encError = null;
+      const venc = new VideoEncoder({ output: (c, m) => muxer.addVideo(c, m), error: (e) => { encError = e; } });
+      venc.configure(vCfg);
+      const aenc = new AudioEncoder({ output: (c, m) => muxer.addAudio(c, m), error: (e) => { encError = e; } });
+      aenc.configure(aCfg);
+
+      // --- audio al encoder ---
+      const L = abuf.getChannelData(0), R = abuf.getChannelData(abuf.numberOfChannels > 1 ? 1 : 0);
+      const CH = 4800;
+      for (let off = 0; off < abuf.length; off += CH) {
+        const n = Math.min(CH, abuf.length - off);
+        const data = new Float32Array(n * 2);
+        data.set(L.subarray(off, off + n), 0); data.set(R.subarray(off, off + n), n);
+        const ad = new AudioData({ format: "f32-planar", sampleRate: SR, numberOfFrames: n, numberOfChannels: 2, timestamp: Math.round(off * 1e6 / SR), data });
+        aenc.encode(ad); ad.close();
+      }
+
+      // --- video, frame a frame ---
+      for (let i = 0; i < N; i++) {
+        if (encError) throw encError;
+        drawFrame(getStateAtTime(i / FPS));
+        const frame = new VideoFrame(canvas, { timestamp: Math.round(i * 1e6 / FPS), duration: Math.round(1e6 / FPS) });
+        venc.encode(frame, { keyFrame: i % FPS === 0 });
+        frame.close();
+        while (venc.encodeQueueSize > 6) await new Promise(r => setTimeout(r, 2));
+        if (i % 12 === 0) {
+          document.title = `⏳ Exportando MP4… ${Math.round(100 * i / N)}%`;
+          await new Promise(r => setTimeout(r, 0));   // deja respirar a la página
+        }
+      }
+      await venc.flush(); await aenc.flush();
+      venc.close(); aenc.close();
+      if (encError) throw encError;
+
+      const blob = muxer.finalize();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.style.display = "none"; a.href = url; a.download = exportFileName(baseTitle);
+      document.body.appendChild(a); a.click();
+      setTimeout(() => { document.body.removeChild(a); URL.revokeObjectURL(url); }, 1000);
+      return true;
+    } finally {
+      exporting = false; lastTs = null; simTime = 0;
+      document.title = baseTitle;
+    }
+  }
+
+  let exportBusy = false;   // bandera propia: NO toca isRecording (la usa el grabador de respaldo y, en algunos HTML, el loop)
+  async function start14sRecording() {
+    if (isRecording || exportBusy) return;
+    exportBusy = true;
+    let done = false;
+    try {
+      if (window.VideoEncoder && window.AudioEncoder && window.VideoFrame && window.AudioData && window.OfflineAudioContext) {
+        done = await exportMp4Offline();
+      }
+    } catch (err) {
+      console.warn("Export offline falló, uso grabación en tiempo real:", err);
+    }
+    exportBusy = false;
+    if (!done) startRealtimeRecording();     // respaldo: grabador en tiempo real original
+  }
+
+  // Headless keyboard shortcuts:
+  // [1] Pos 1 (t = 1.1 s, standby) | [2] Pos 2 (t = 10.6 s, full charge hoist) | [3] Pos 3 (t = 18.2 s, regen descent)
+  // [0] Resume cycle | [Space] Pause | [M] Mute | [R] Export full 24.0 s cycle at 60 fps with audio (.mp4)
+  window.addEventListener("keydown", (e) => {
+    const key = e.key.toLowerCase();
+    if (key === "r") {
+      start14sRecording();
+    } else if (key === "m") {
+      if (!soundEngine.ctx) {
+        initAudioEngine();
+      } else if (soundEngine.enabled) {
+        soundEngine.enabled = false;
+        const now = soundEngine.ctx.currentTime;
+        soundEngine.invGain.gain.setTargetAtTime(0, now, 0.04);
+        soundEngine.sheaveGain.gain.setTargetAtTime(0, now, 0.04);
+      } else {
+        initAudioEngine();
+      }
+    } else if (e.code === "Space") {
+      e.preventDefault();
+      initAudioEngine();
+      manualHold = null;
+      paused = !paused;
+    } else if (key === "1") {
+      initAudioEngine();
+      manualHold = 1.1;
+      playBrakeClack(780, 160, 0.16);
+    } else if (key === "2") {
+      initAudioEngine();
+      manualHold = 10.6;
+      playBrakeClack(980, 195, 0.16);
+    } else if (key === "3") {
+      initAudioEngine();
+      manualHold = 18.2;
+      playBrakeClack(920, 185, 0.16);
+    } else if (key === "0") {
+      initAudioEngine();
+      manualHold = null;
+      paused = false;
+    }
+  });
+
+  // ==================== [ZONE 2: EPISODE MODULE — EDITABLE] ====================
+  // =========================================================================
+  // 1. SINGLE SOURCE OF TRUTH (CFG) & 24.0-SECOND MULTI-BAY GANTRY CYCLE
+  // =========================================================================
+  // Exact physical reconciliation:
+  // - 24 composite blocks x 35 t = 840 t (840,000 kg) total active mass
+  // - Standard gravity g = 9.80665 m/s^2 -> F_g(35 t) = 343.23 kN
+  // - Effective average lift height h_avg = 112.0 m:
+  //   Ep_stored = 840,000 * 9.80665 * 112.0 / 3.6e6 = 256.3 kWh (10.68 kWh/block)
+  // - Charging efficiency eta_charge = 91.6%:
+  //   E_in = 256.3 / 0.916 = 279.8 kWh (100%)
+  //   P_charge = +(343.23 kN * 0.48 m/s) / 0.916 = +179.9 kW -> +180 kW
+  // - Discharging efficiency eta_discharge = 91.7% (round-trip eta_rt = 84.0%):
+  //   E_out = 0.840 * 279.8 = 235.0 kWh (84%)
+  //   P_regen = -0.917 * (343.23 kN * 0.48 m/s) = -151.1 kW -> -151 kW
+  const CFG = {
+    episodeCode: "LAB-004-02",
+    duration: 24.0,
+    numCols: 3,
+    rowsPerCol: 8,
+    totalBlocks: 24,
+    blockMassT: 35,
+    activeMassT: 840,
+    towerHeightM: 120.0,
+    maxHAvgM: 112.0,
+    maxGridInKwh: 279.8,
+    maxStoredEpKwh: 256.3,
+    maxGridOutKwh: 235.0,
+    nomHoistSpeed: 0.48,
+    chargePowerKw: 180,
+    regenPowerKw: -151,
+    roundTripEffPct: 84,
+    gaugeMaxKw: 200,
+    balanceScaleMaxKwh: 300.0
+  };
+
+  const DURATION = CFG.duration;
+  const NUM_COLS = CFG.numCols;
+  const ROWS_PER_COL = CFG.rowsPerCol;
+  const TOTAL_BLOCKS = CFG.totalBlocks;
+  const MAX_H_AVG_M = CFG.maxHAvgM;
+  const MAX_GRID_IN_KWH = CFG.maxGridInKwh;
+  const MAX_STORED_EP_KWH = CFG.maxStoredEpKwh;
+  const MAX_GRID_OUT_KWH = CFG.maxGridOutKwh;
+  const NOM_HOIST_SPEED = CFG.nomHoistSpeed;
+
+  function getStateAtTime(t) {
+    let chargeFrac = 0.0;          // 0 = all 24 blocks at base; 1 = all 24 blocks stacked at 112 m
+    let gridInKwh = 0.0;
+    let storedEpKwh = 0.0;
+    let gridOutKwh = 0.0;
+    let powerKw = 0;
+    let velMs = 0.0;
+    let brakeLocked = true;
+    let phaseLabel = "Standby · brake locked (0 kW)";
+    let driveMode = "hold";        // "hold" | "traverse" | "spreader" | "hoist" | "regen"
+    let mode = "neutral";          // "neutral" | "blue" | "red"
+    let trolleyPosNorm = 1.0;      // 0.0 = Left Bay 1, 1.0 = Center Bay 2, 2.0 = Right Bay 3
+    let trolleySpeedNorm = 0.0;
+    let spreaderYFrac = 0.94;      // 0.0 = at lower stack top, 1.0 = parked up under trolley
+    let carryingBlock = false;
+    let activeLiftCol = 1;
+
+    if (t < 2.2) {
+      // 0.0 - 2.2 s (Pos 1 at t = 1.1 s): Blocks at base, mechanical brake closed, 0 kW
+      chargeFrac = 0.0;
+      gridInKwh = 0.0;
+      storedEpKwh = 0.0;
+      gridOutKwh = 0.0;
+      powerKw = 0;
+      velMs = 0.0;
+      brakeLocked = true;
+      phaseLabel = "Standby · brake locked (0 kW)";
+      driveMode = "hold";
+      mode = "neutral";
+      trolleyPosNorm = 1.0;
+      spreaderYFrac = 0.94;
+      carryingBlock = false;
+    } else if (t < 11.4) {
+      // 2.2 - 11.4 s (Pos 2 at t = 10.6 s): 3 slow, deliberate Gantry Pick-Hoist-Latch passes
+      const passes = [
+        { t0: 2.2, t1: 5.2, fromCol: 1.0, toCol: 0.0, c0: 0.00, c1: 0.34 },
+        { t0: 5.2, t1: 8.3, fromCol: 0.0, toCol: 1.0, c0: 0.34, c1: 0.68 },
+        { t0: 8.3, t1: 11.4, fromCol: 1.0, toCol: 2.0, c0: 0.68, c1: 1.00 }
+      ];
+
+      let activePass = passes[0];
+      for (const p of passes) {
+        if (t >= p.t0 && t <= p.t1) {
+          activePass = p;
+          break;
+        }
+      }
+
+      const span = activePass.t1 - activePass.t0;
+      const u = clamp((t - activePass.t0) / span, 0, 1);
+      activeLiftCol = Math.round(activePass.toCol);
+
+      if (u < 0.22) {
+        // 1. Horizontal gantry trolley traverse across bridge girder (delta_h = 0 -> 18 kW aux)
+        const k = smoothstep(0.0, 0.22, u);
+        trolleyPosNorm = lerp(activePass.fromCol, activePass.toCol, k);
+        trolleySpeedNorm = Math.sin(k * Math.PI);
+        spreaderYFrac = 0.94;
+        carryingBlock = false;
+        chargeFrac = activePass.c0;
+        powerKw = 18;
+        velMs = 0.0;
+        brakeLocked = false;
+        phaseLabel = `Bridge traverse → Bay ${activeLiftCol + 1}`;
+        driveMode = "traverse";
+        mode = "blue";
+      } else if (u < 0.38) {
+        // 2. Empty spreader lowers down guide rails to engage 35 t block (24 kW aux)
+        const k = smoothstep(0.22, 0.38, u);
+        trolleyPosNorm = activePass.toCol;
+        spreaderYFrac = lerp(0.94, 0.0, k);
+        carryingBlock = k > 0.85;
+        chargeFrac = activePass.c0;
+        powerKw = 24;
+        velMs = -0.35;
+        brakeLocked = false;
+        phaseLabel = `Spreader lock · Bay ${activeLiftCol + 1}`;
+        driveMode = "spreader";
+        mode = "blue";
+      } else if (u < 0.86) {
+        // 3. Full-power hoisting of 35 t block (+180 kW, v = +0.48 m/s) up to 112 m
+        const k = smoothstep(0.38, 0.86, u);
+        const env = smoothstep(0.38, 0.44, u) * (1.0 - 0.12 * smoothstep(0.80, 0.86, u));
+        trolleyPosNorm = activePass.toCol;
+        spreaderYFrac = lerp(0.0, 0.90, k);
+        carryingBlock = true;
+        chargeFrac = lerp(activePass.c0, activePass.c1, k);
+        powerKw = Math.round(CFG.chargePowerKw * env);
+        velMs = NOM_HOIST_SPEED * env;
+        brakeLocked = false;
+        phaseLabel = `Grid charging (+${powerKw} kW)`;
+        driveMode = "hoist";
+        mode = "blue";
+      } else {
+        // 4. Upper pawl engagement & spreader release at 112 m (0 kW brake locked)
+        const k = smoothstep(0.86, 1.0, u);
+        trolleyPosNorm = activePass.toCol;
+        spreaderYFrac = lerp(0.90, 0.94, k);
+        carryingBlock = false;
+        chargeFrac = activePass.c1;
+        powerKw = 0;
+        velMs = 0.0;
+        brakeLocked = true;
+        phaseLabel = `Upper pawl latch · Bay ${activeLiftCol + 1}`;
+        driveMode = "hold";
+        mode = "blue";
+      }
+
+      gridInKwh = chargeFrac * MAX_GRID_IN_KWH;
+      storedEpKwh = chargeFrac * MAX_STORED_EP_KWH;
+      gridOutKwh = 0.0;
+    } else if (t < 13.4) {
+      // 11.4 - 13.4 s: All 24 blocks latched at 112 m (Ep = 256.3 kWh), brake locked, torque inversion
+      chargeFrac = 1.0;
+      gridInKwh = MAX_GRID_IN_KWH;
+      storedEpKwh = MAX_STORED_EP_KWH;
+      gridOutKwh = 0.0;
+      powerKw = 0;
+      velMs = 0.0;
+      brakeLocked = true;
+      phaseLabel = "Upper latch · torque invert (0 kW)";
+      driveMode = "hold";
+      mode = "neutral";
+      trolleyPosNorm = 2.0;
+      spreaderYFrac = 0.94;
+      carryingBlock = false;
+    } else if (t < 22.2) {
+      // 13.4 - 22.2 s (Pos 3 at t = 18.2 s): 3 slow, deliberate Regenerative Descent passes
+      const dPasses = [
+        { t0: 13.4, t1: 16.3, col: 2.0, nextCol: 1.0, c0: 1.00, c1: 0.66 },
+        { t0: 16.3, t1: 19.2, col: 1.0, nextCol: 0.0, c0: 0.66, c1: 0.33 },
+        { t0: 19.2, t1: 22.2, col: 0.0, nextCol: 0.0, c0: 0.33, c1: 0.00 }
+      ];
+
+      let activePass = dPasses[0];
+      for (const p of dPasses) {
+        if (t >= p.t0 && t <= p.t1) {
+          activePass = p;
+          break;
+        }
+      }
+
+      const span = activePass.t1 - activePass.t0;
+      const u = clamp((t - activePass.t0) / span, 0, 1);
+      activeLiftCol = Math.round(activePass.col);
+
+      if (u < 0.16) {
+        // 1. Spreader engages top block & retracts upper support pawls
+        const k = smoothstep(0.0, 0.16, u);
+        trolleyPosNorm = activePass.col;
+        spreaderYFrac = lerp(0.94, 0.88, k);
+        carryingBlock = k > 0.5;
+        chargeFrac = activePass.c0;
+        powerKw = 0;
+        velMs = 0.0;
+        brakeLocked = true;
+        phaseLabel = `Unlatching block · Bay ${activeLiftCol + 1}`;
+        driveMode = "hold";
+        mode = "red";
+      } else if (u < 0.76) {
+        // 2. Controlled gravity descent regenerating power to grid (-151 kW, v = -0.48 m/s)
+        const k = smoothstep(0.16, 0.76, u);
+        const env = smoothstep(0.16, 0.24, u) * (1.0 - 0.12 * smoothstep(0.68, 0.76, u));
+        trolleyPosNorm = activePass.col;
+        spreaderYFrac = lerp(0.88, 0.02, k);
+        carryingBlock = true;
+        chargeFrac = lerp(activePass.c0, activePass.c1, k);
+        powerKw = -Math.round(Math.abs(CFG.regenPowerKw) * env);
+        velMs = -NOM_HOIST_SPEED * env;
+        brakeLocked = false;
+        phaseLabel = `Regen discharge (${powerKw} kW)`;
+        driveMode = "regen";
+        mode = "red";
+      } else {
+        // 3. Release block on base pedestal, raise spreader & traverse trolley to next bay
+        const k = smoothstep(0.76, 1.0, u);
+        trolleyPosNorm = lerp(activePass.col, activePass.nextCol, k);
+        trolleySpeedNorm = Math.abs(activePass.nextCol - activePass.col) > 0.1 ? Math.sin(k * Math.PI) : 0;
+        spreaderYFrac = lerp(0.02, 0.94, k);
+        carryingBlock = false;
+        chargeFrac = activePass.c1;
+        powerKw = 0;
+        velMs = 0.0;
+        brakeLocked = true;
+        phaseLabel = Math.abs(activePass.nextCol - activePass.col) > 0.1
+          ? `Bridge traverse → Bay ${Math.round(activePass.nextCol) + 1}`
+          : "Base pedestal rest (0 kW)";
+        driveMode = Math.abs(activePass.nextCol - activePass.col) > 0.1 ? "traverse" : "hold";
+        mode = "red";
+      }
+
+      gridInKwh = MAX_GRID_IN_KWH;
+      storedEpKwh = chargeFrac * MAX_STORED_EP_KWH;
+      gridOutKwh = (1.0 - chargeFrac) * MAX_GRID_OUT_KWH;
+    } else {
+      // 22.2 - 24.0 s: Trolley centers smoothly to Bay 2, brake locked, clean loop reset
+      const k = smoothstep(22.2, 23.7, t);
+      chargeFrac = 0.0;
+      gridInKwh = lerp(MAX_GRID_IN_KWH, 0.0, k);
+      storedEpKwh = 0.0;
+      gridOutKwh = lerp(MAX_GRID_OUT_KWH, 0.0, k);
+      powerKw = 0;
+      velMs = 0.0;
+      brakeLocked = true;
+      phaseLabel = "Standby · brake locked (0 kW)";
+      driveMode = "hold";
+      mode = "neutral";
+      trolleyPosNorm = lerp(0.0, 1.0, k);
+      trolleySpeedNorm = Math.sin(k * Math.PI) * 0.5;
+      spreaderYFrac = 0.94;
+      carryingBlock = false;
+    }
+
+    const hAvgM = chargeFrac * MAX_H_AVG_M;
+    const epKwh = chargeFrac * MAX_STORED_EP_KWH;
+    const drumAngleRad = chargeFrac * Math.PI * 18.0;
+
+    return {
+      t,
+      chargeFrac,
+      hAvgM,
+      epKwh,
+      gridInKwh,
+      storedEpKwh,
+      gridOutKwh,
+      powerKw,
+      velMs,
+      brakeLocked,
+      phaseLabel,
+      driveMode,
+      mode,
+      trolleyPosNorm,
+      trolleySpeedNorm,
+      spreaderYFrac,
+      carryingBlock,
+      activeLiftCol,
+      drumAngleRad
+    };
+  }
+
+  // =========================================================================
+  // 2. COMPOSITE BLOCK PRIMITIVE
+  // =========================================================================
+  function drawCompositeBlock(x, y, w, h, highlightMode = "none") {
+    ctx.save();
+
+    // Soft cast shadow for 3D architectural relief
+    ctx.fillStyle = "rgba(22, 24, 26, 0.14)";
+    ctx.fillRect(x + 2, y + 2, w, h);
+
+    const grad = ctx.createLinearGradient(x, y, x + w, y + h);
+    if (highlightMode === "blue") {
+      grad.addColorStop(0, "#EBF3FE");
+      grad.addColorStop(0.5, "#B7D2F7");
+      grad.addColorStop(1, "#7DA9E8");
+    } else if (highlightMode === "red") {
+      grad.addColorStop(0, "#FDECEB");
+      grad.addColorStop(0.5, "#F4BAB5");
+      grad.addColorStop(1, "#E2837B");
+    } else if (highlightMode === "stored") {
+      grad.addColorStop(0, "#E7EFED");
+      grad.addColorStop(0.5, "#C3D6D1");
+      grad.addColorStop(1, "#9CB8B1");
+    } else {
+      grad.addColorStop(0, "#F2F4F7");
+      grad.addColorStop(0.5, "#D4D9E1");
+      grad.addColorStop(1, "#AEB6C2");
+    }
+
+    const strokeCol = highlightMode === "blue"
+      ? BLUE
+      : (highlightMode === "red" ? RED : (highlightMode === "stored" ? KINETIA_DARK : INK));
+
+    ctx.fillStyle = grad;
+    ctx.strokeStyle = strokeCol;
+    ctx.lineWidth = highlightMode !== "none" ? 1.8 : 1.4;
+
+    ctx.beginPath();
+    ctx.roundRect(x, y, w, h, 2.5);
+    ctx.fill();
+    ctx.stroke();
+
+    // Chamfered inner concrete/composite core recess
+    ctx.strokeStyle = "rgba(22, 24, 26, 0.24)";
+    ctx.lineWidth = 1.0;
+    ctx.strokeRect(x + 4, y + 3, w - 8, h - 6);
+
+    // Side guide-rail slide shoes engaging vertical rails
+    ctx.fillStyle = "#4A525D";
+    ctx.fillRect(x - 2, y + 3, 2.5, h - 6);
+    ctx.fillRect(x + w - 0.5, y + 3, 2.5, h - 6);
+
+    // Top spreader twist-lock lifting pockets
+    ctx.fillStyle = highlightMode === "none" ? "#5C6570" : strokeCol;
+    ctx.fillRect(x + 12, y, 8, 3.0);
+    ctx.fillRect(x + w - 20, y, 8, 3.0);
+
+    // Mass stencil
+    ctx.fillStyle = highlightMode === "none" ? "#2E343B" : strokeCol;
+    ctx.font = `700 10.5px ${BRAND_FONT}`;
+    ctx.textAlign = "center";
+    ctx.fillText(`${CFG.blockMassT} t`, x + w * 0.5, y + h * 0.5 + 3.8);
+
+    ctx.restore();
+  }
+
+  // =========================================================================
+  // 3. BAND 1 — HEADER & BRAND LOCKUP (YOUTUBE SHORTS SAFE MARGINS)
+  // =========================================================================
+  function renderHeader() {
+    drawFittedText(
+      "Gravity storage without a mountain:",
+      540,
+      74,
+      820,
+      38,
+      "400",
+      SERIF,
+      INK,
+      "center"
+    );
+    drawFittedText(
+      "giant reservoirs, or cranes stacking 35-ton blocks?",
+      540,
+      122,
+      820,
+      36.5,
+      "400",
+      SERIF,
+      INK,
+      "center"
+    );
+
+    drawFittedText(
+      "120 m modular tower, 24 × 35 t blocks (840 t), v = ±0.48 m/s regen hoists (84% cycle); 500× faster.",
+      540,
+      162,
+      830,
+      20,
+      "400",
+      SERIF,
+      MUTED,
+      "center"
+    );
+
+    renderHeaderBrandLockup(96, 214);
+
+    ctx.textAlign = "right";
+    ctx.fillStyle = INK;
+    ctx.font = `700 28px ${SERIF}`;
+    ctx.fillText("Gravity Block Tower", 984, 214);
+    ctx.textAlign = "left";
+  }
+
+  // =========================================================================
+  // 4. BAND 2 — REALISTIC 120 m MODULAR TOWER + GANTRY CRANE + CUTAWAY (A)
+  // =========================================================================
+  function renderTowerElevation(state) {
+    const accent = state.mode === "red" ? RED : (state.mode === "blue" ? BLUE : INK);
+
+    const baseDatumY = 1036;   // 0 m elevation
+    const crownTopY = 304;     // 120 m elevation -> 732 px total (6.10 px/m)
+    const pxPerM = (baseDatumY - crownTopY) / CFG.towerHeightM;
+    const yAtM = (hM) => baseDatumY - hM * pxPerM;
+
+    const towerLeftX = 216;
+    const towerRightX = 564;
+    const towerW = towerRightX - towerLeftX; // 348 px
+    const colSpanW = towerW / NUM_COLS;      // 116 px per bay
+
+    // 1. Deep Reinforced Concrete Foundation Mat & Piers (y = 1036 .. 1096)
+    ctx.save();
+    ctx.beginPath();
+    ctx.roundRect(140, baseDatumY, 472, 56, 3);
+    ctx.fillStyle = HATCH_BG;
+    ctx.fill();
+    ctx.clip();
+
+    ctx.strokeStyle = HATCH_LINE;
+    ctx.lineWidth = 1.5;
+    for (let s = 105; s < 675; s += 13) {
+      ctx.beginPath();
+      ctx.moveTo(s, baseDatumY);
+      ctx.lineTo(s - 58, baseDatumY + 60);
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.roundRect(140, baseDatumY, 472, 56, 3);
+    ctx.stroke();
+
+    // Concrete Pier Haunches & Bolted Steel Column Baseplates with Stiffener Gussets
+    for (let i = 0; i <= NUM_COLS; i++) {
+      const cx = towerLeftX + i * colSpanW;
+      ctx.fillStyle = "#DCD9D0";
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 1.5;
+      ctx.fillRect(cx - 16, baseDatumY - 6, 32, 6);
+      ctx.strokeRect(cx - 16, baseDatumY - 6, 32, 6);
+
+      ctx.fillStyle = "#7D8692";
+      ctx.fillRect(cx - 13, baseDatumY - 12, 26, 6);
+      ctx.strokeRect(cx - 13, baseDatumY - 12, 26, 6);
+
+      ctx.beginPath();
+      ctx.moveTo(cx - 11, baseDatumY - 12);
+      ctx.lineTo(cx - 5, baseDatumY - 24);
+      ctx.lineTo(cx + 5, baseDatumY - 24);
+      ctx.lineTo(cx + 11, baseDatumY - 12);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    }
+
+    // Ground-Level Grid Inverter & Transformer Shelter on Left Podium (Scale Reference: 4.2 m tall)
+    const subX = 148;
+    const subW = 54;
+    const subH = 26;
+    const subY = baseDatumY - subH;
+    ctx.fillStyle = "#E5E8EC";
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.5;
+    ctx.fillRect(subX, subY, subW, subH);
+    ctx.strokeRect(subX, subY, subW, subH);
+    ctx.fillStyle = KINETIA_DARK;
+    ctx.fillRect(subX - 2, subY - 3, subW + 4, 3);
+    ctx.strokeStyle = "#6C7480";
+    ctx.lineWidth = 1.1;
+    for (let lx = subX + 7; lx < subX + subW - 6; lx += 6) {
+      ctx.beginPath();
+      ctx.moveTo(lx, subY + 6);
+      ctx.lineTo(lx, subY + 18);
+      ctx.stroke();
+    }
+
+    ctx.fillStyle = MUTED;
+    ctx.font = `italic 15px ${SERIF}`;
+    ctx.textAlign = "center";
+    ctx.fillText(`Reinforced Concrete Mat · ${TOTAL_BLOCKS} × ${CFG.blockMassT} t = ${CFG.activeMassT} t Active Mass`, 376, baseDatumY + 34);
+
+    // 2. Elevation Dimension Scale (0 m, 60 m, 112 m, 120 m) on left — 112 m datum preserved
+    const dimX = 180;
+    ctx.save();
+    ctx.strokeStyle = "#8C939D";
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(dimX, baseDatumY);
+    ctx.lineTo(dimX, crownTopY);
+    ctx.stroke();
+
+    [
+      { hM: 0,   label: "0 m",   highlight: false },
+      { hM: 60,  label: "60 m",  highlight: false },
+      { hM: 112, label: "112 m", highlight: true },
+      { hM: 120, label: "120 m", highlight: false }
+    ].forEach(d => {
+      const yy = yAtM(d.hM);
+      ctx.strokeStyle = d.highlight ? (state.mode === "neutral" ? KINETIA_DARK : accent) : INK;
+      ctx.lineWidth = d.highlight ? 1.8 : 1.4;
+      ctx.beginPath();
+      ctx.moveTo(dimX - 7, yy);
+      ctx.lineTo(dimX + 22, yy);
+      ctx.stroke();
+
+      if (d.highlight) {
+        ctx.save();
+        ctx.setLineDash([4, 4]);
+        ctx.strokeStyle = state.mode === "neutral" ? "rgba(31, 58, 52, 0.35)" : accent;
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.moveTo(towerLeftX, yy);
+        ctx.lineTo(towerRightX, yy);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      ctx.textAlign = "right";
+      ctx.fillStyle = d.highlight ? (state.mode === "neutral" ? KINETIA_DARK : accent) : INK;
+      ctx.font = d.highlight ? `700 16px ${SERIF}` : `400 15.5px ${SERIF}`;
+      ctx.fillText(d.label, dimX - 11, yy + 5);
+    });
+    ctx.restore();
+
+    // 3. Modular Steel Space-Frame Tower (12 × 10 m Modules) with Gusset Plates & X-Bracing
+    const numBays = 12;
+    const bayH = (baseDatumY - crownTopY) / numBays;
+
+    ctx.save();
+    for (let i = 0; i <= NUM_COLS; i++) {
+      const gx = towerLeftX + i * colSpanW + 5;
+      ctx.fillStyle = "rgba(140, 150, 162, 0.25)";
+      ctx.fillRect(gx - 3, crownTopY + 4, 6, baseDatumY - crownTopY - 12);
+    }
+
+    for (let b = 0; b < numBays; b++) {
+      const y0 = crownTopY + b * bayH;
+      const y1 = y0 + bayH;
+
+      ctx.fillStyle = "#CFD5DD";
+      ctx.strokeStyle = "rgba(22, 24, 26, 0.45)";
+      ctx.lineWidth = 1.1;
+      ctx.fillRect(towerLeftX, y0 - 2.5, towerW, 5);
+      ctx.strokeRect(towerLeftX, y0 - 2.5, towerW, 5);
+
+      for (let col = 0; col < NUM_COLS; col++) {
+        const cx0 = towerLeftX + col * colSpanW;
+        const cx1 = cx0 + colSpanW;
+
+        ctx.strokeStyle = "rgba(110, 120, 132, 0.44)";
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.moveTo(cx0 + 4, y0 + 2);
+        ctx.lineTo(cx1 - 4, y1 - 2);
+        ctx.moveTo(cx1 - 4, y0 + 2);
+        ctx.lineTo(cx0 + 4, y1 - 2);
+        ctx.stroke();
+
+        const midX = (cx0 + cx1) * 0.5;
+        const midY = (y0 + y1) * 0.5;
+        ctx.fillStyle = "#B8C0CA";
+        ctx.beginPath();
+        ctx.arc(midX, midY, 3.0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+    ctx.restore();
+
+    // 4 Primary Wide-Flange H-Columns with Bolted Splice Plates & Inner T-Guide Rails
+    for (let i = 0; i <= NUM_COLS; i++) {
+      const gx = towerLeftX + i * colSpanW;
+      const isOuter = i === 0 || i === NUM_COLS;
+      const colW = isOuter ? 12 : 8;
+
+      const colGrad = ctx.createLinearGradient(gx - colW * 0.5, 0, gx + colW * 0.5, 0);
+      colGrad.addColorStop(0, "#E4E8EE");
+      colGrad.addColorStop(0.5, "#AEB7C2");
+      colGrad.addColorStop(1, "#79828E");
+
+      ctx.fillStyle = colGrad;
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = isOuter ? 1.8 : 1.4;
+      ctx.fillRect(gx - colW * 0.5, crownTopY, colW, baseDatumY - crownTopY - 12);
+      ctx.strokeRect(gx - colW * 0.5, crownTopY, colW, baseDatumY - crownTopY - 12);
+
+      ctx.fillStyle = "#5A626D";
+      for (let b = 1; b < numBays; b++) {
+        const sy = crownTopY + b * bayH;
+        ctx.fillRect(gx - colW * 0.5 - 1.5, sy - 4, colW + 3, 8);
+      }
+
+      if (i < NUM_COLS) {
+        ctx.strokeStyle = "#48505A";
+        ctx.lineWidth = 2.0;
+        ctx.beginPath();
+        ctx.moveTo(gx + colW * 0.5 + 3, crownTopY + 12);
+        ctx.lineTo(gx + colW * 0.5 + 3, baseDatumY - 16);
+        ctx.stroke();
+      }
+      if (i > 0) {
+        ctx.strokeStyle = "#48505A";
+        ctx.lineWidth = 2.0;
+        ctx.beginPath();
+        ctx.moveTo(gx - colW * 0.5 - 3, crownTopY + 12);
+        ctx.lineTo(gx - colW * 0.5 - 3, baseDatumY - 16);
+        ctx.stroke();
+      }
+    }
+
+    // Hydraulic Shock-Absorber Pedestals at Bottom of Each of the 3 Bays
+    for (let col = 0; col < NUM_COLS; col++) {
+      const bayCx = towerLeftX + (col + 0.5) * colSpanW;
+      [-28, 28].forEach(dx => {
+        ctx.fillStyle = "#4A525D";
+        ctx.strokeStyle = INK;
+        ctx.lineWidth = 1.2;
+        ctx.fillRect(bayCx + dx - 5, baseDatumY - 18, 10, 6);
+        ctx.strokeRect(bayCx + dx - 5, baseDatumY - 18, 10, 6);
+      });
+    }
+
+    // 4. Composite Block Matrix (24 blocks x 35 t = 840 t) + Upper Mechanical Locking Pawls
+    const blockH = 22;
+    const blockGap = 3;
+    const pitchY = blockH + blockGap; // 25 px per tier
+    const blockW = colSpanW - 22;      // 94 px
+
+    const upperTopY = yAtM(112);       // ~353 px
+    const lowerBotY = baseDatumY - 18;
+
+    const totalMoved = Math.round(state.chargeFrac * TOTAL_BLOCKS);
+    const activeBlockInTransit = state.carryingBlock;
+    const upperCount = activeBlockInTransit
+      ? clamp(state.mode === "blue" ? totalMoved : totalMoved - 1, 0, TOTAL_BLOCKS - 1)
+      : totalMoved;
+    const lowerCount = activeBlockInTransit
+      ? clamp(TOTAL_BLOCKS - 1 - upperCount, 0, TOTAL_BLOCKS - 1)
+      : (TOTAL_BLOCKS - totalMoved);
+
+    for (let idx = 0; idx < lowerCount; idx++) {
+      const tier = Math.floor(idx / NUM_COLS);
+      const col = idx % NUM_COLS;
+      const bx = towerLeftX + col * colSpanW + (colSpanW - blockW) * 0.5;
+      const by = lowerBotY - (tier + 1) * pitchY + blockGap;
+      drawCompositeBlock(bx, by, blockW, blockH, "none");
+    }
+
+    for (let idx = 0; idx < upperCount; idx++) {
+      const tier = Math.floor(idx / NUM_COLS);
+      const col = idx % NUM_COLS;
+      const bx = towerLeftX + col * colSpanW + (colSpanW - blockW) * 0.5;
+      const by = upperTopY + tier * pitchY;
+      const hl = state.mode === "red"
+        ? "red"
+        : (state.mode === "blue" ? "blue" : "stored");
+      drawCompositeBlock(bx, by, blockW, blockH, hl);
+
+      ctx.fillStyle = KINETIA_DARK;
+      ctx.beginPath();
+      ctx.moveTo(bx - 4, by + blockH - 4);
+      ctx.lineTo(bx + 3, by + blockH);
+      ctx.lineTo(bx - 4, by + blockH + 3);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.beginPath();
+      ctx.moveTo(bx + blockW + 4, by + blockH - 4);
+      ctx.lineTo(bx + blockW - 3, by + blockH);
+      ctx.lineTo(bx + blockW + 4, by + blockH + 3);
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    // 5. Twin-Girder Overhead Gantry Bridge Crane & Multi-Bay Traversing Hoist Trolley
+    const trolleyCx = towerLeftX + (state.trolleyPosNorm + 0.5) * colSpanW;
+
+    const bridgeGrad = ctx.createLinearGradient(0, crownTopY - 22, 0, crownTopY + 4);
+    bridgeGrad.addColorStop(0, "#E2E7EE");
+    bridgeGrad.addColorStop(0.45, "#B0B9C4");
+    bridgeGrad.addColorStop(1, "#7B8490");
+
+    ctx.fillStyle = bridgeGrad;
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 2.0;
+    ctx.fillRect(towerLeftX - 16, crownTopY - 20, towerW + 32, 22);
+    ctx.strokeRect(towerLeftX - 16, crownTopY - 20, towerW + 32, 22);
+
+    ctx.strokeStyle = "#4A525D";
+    ctx.lineWidth = 1.3;
+    ctx.beginPath();
+    ctx.moveTo(towerLeftX - 14, crownTopY - 30);
+    ctx.lineTo(towerRightX + 14, crownTopY - 30);
+    for (let rx = towerLeftX - 10; rx <= towerRightX + 10; rx += 28) {
+      ctx.moveTo(rx, crownTopY - 20);
+      ctx.lineTo(rx, crownTopY - 30);
+    }
+    ctx.stroke();
+
+    // Power Festoon Cable Loops
+    ctx.save();
+    ctx.strokeStyle = "#4A525D";
+    ctx.lineWidth = 1.4;
+    const festoonStartX = towerLeftX + 10;
+    const festoonEndX = trolleyCx - 40;
+    if (festoonEndX > festoonStartX + 14) {
+      const loops = 5;
+      const loopW = (festoonEndX - festoonStartX) / loops;
+      for (let l = 0; l < loops; l++) {
+        const lx0 = festoonStartX + l * loopW;
+        const lx1 = lx0 + loopW;
+        ctx.beginPath();
+        ctx.moveTo(lx0, crownTopY + 2);
+        ctx.quadraticCurveTo((lx0 + lx1) * 0.5, crownTopY + 14, lx1, crownTopY + 2);
+        ctx.stroke();
+      }
+    }
+    ctx.restore();
+
+    // Vertical Spreader & 4-Fall Hoist Wire-Ropes
+    const travelTopY = upperTopY + Math.floor(upperCount / NUM_COLS) * pitchY;
+    const travelBotY = lowerBotY - (Math.floor(lowerCount / NUM_COLS) + 1) * pitchY + blockGap;
+    const curSpreaderY = lerp(travelBotY - 7, travelTopY - 7, state.spreaderYFrac);
+    const bx = trolleyCx - blockW * 0.5;
+
+    ctx.strokeStyle = state.mode === "neutral" ? "#4A525D" : accent;
+    ctx.lineWidth = 1.8;
+    [-24, -14, 14, 24].forEach(dx => {
+      ctx.beginPath();
+      ctx.moveTo(trolleyCx + dx, crownTopY + 2);
+      ctx.lineTo(trolleyCx + dx, curSpreaderY);
+      ctx.stroke();
+    });
+
+    ctx.fillStyle = state.mode === "neutral" ? KINETIA_DARK : accent;
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.roundRect(bx + 6, curSpreaderY, blockW - 12, 7, 2);
+    ctx.fill();
+    ctx.stroke();
+
+    if (state.carryingBlock) {
+      const curBlockY = curSpreaderY + 7;
+      drawCompositeBlock(bx, curBlockY, blockW, blockH, state.mode);
+
+      const arrX = trolleyCx + blockW * 0.5 + 15;
+      if (state.driveMode === "hoist" && state.velMs > 0.08) {
+        drawArrow(arrX, curBlockY + 26, arrX, curBlockY - 14, BLUE, 2.5, 8.0);
+      } else if (state.driveMode === "regen" && state.velMs < -0.08) {
+        drawArrow(arrX, curBlockY - 14, arrX, curBlockY + 26, RED, 2.5, 8.0);
+      }
+    }
+
+    // Overhead Traversing Hoist Trolley Carriage
+    const trW = 78;
+    const trH = 28;
+    const trX = trolleyCx - trW * 0.5;
+    const trY = crownTopY - 26;
+
+    ctx.fillStyle = state.mode === "neutral" ? KINETIA_DARK : accent;
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.9;
+    ctx.beginPath();
+    ctx.roundRect(trX, trY, trW, trH, 4);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = "#DCE2EA";
+    ctx.fillRect(trX + 18, trY + 4, trW - 36, 10);
+    ctx.strokeRect(trX + 18, trY + 4, trW - 36, 10);
+
+    [trX + 12, trX + trW - 12].forEach(wx => {
+      ctx.fillStyle = "#F0F3F7";
+      ctx.beginPath();
+      ctx.arc(wx, crownTopY - 20, 4.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    });
+
+    if (state.trolleySpeedNorm > 0.12) {
+      const dir = state.mode === "red" ? -1 : 1;
+      const arrY = trY - 10;
+      drawArrow(trolleyCx - dir * 24, arrY, trolleyCx + dir * 24, arrY, accent, 2.4, 7.5);
+    }
+
+    // 6. Optical Callout Reticle following Trolley + Dashed Projection Lines to Cutaway Box (A)
+    const retCx = trolleyCx;
+    const retCy = trY + trH * 0.5;
+    const retR = 46;
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(retCx, retCy, retR, 0, Math.PI * 2);
+    ctx.fillStyle = "rgba(255, 255, 255, 0.05)";
+    ctx.fill();
+    ctx.lineWidth = 1.7;
+    ctx.strokeStyle = state.mode === "neutral" ? "rgba(22, 24, 26, 0.55)" : accent;
+    ctx.stroke();
+    ctx.restore();
+
+    ctx.save();
+    ctx.setLineDash([5, 5]);
+    ctx.strokeStyle = state.mode === "neutral" ? "rgba(22, 24, 26, 0.34)" : accent;
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(retCx + retR * 0.85, retCy - retR * 0.52);
+    ctx.lineTo(650, 450);
+    ctx.moveTo(retCx + retR * 0.55, retCy + retR * 0.83);
+    ctx.lineTo(650, 1090);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  function renderRightTopTelemetry(state) {
+    // COLUMNA DERECHA SUPERIOR (x = 650 .. 984, y = 294 .. 415)
+    const x0 = 650;
+    const accent = state.mode === "red" ? RED : (state.mode === "blue" ? BLUE : INK);
+
+    ctx.textAlign = "left";
+    ctx.fillStyle = INK;
+    ctx.font = `700 37px ${SERIF}`;
+    ctx.fillText(`Ep = ${state.epKwh.toFixed(1)} kWh`, x0, 330);
+
+    drawFittedText(
+      state.phaseLabel,
+      x0,
+      368,
+      334,
+      21.5,
+      "700",
+      SERIF,
+      accent,
+      "left"
+    );
+
+    ctx.fillStyle = MUTED;
+    ctx.font = `400 20.5px ${SERIF}`;
+    ctx.fillText(`Round-trip efficiency: ${CFG.roundTripEffPct}%`, x0, 404);
+  }
+
+  function renderCutawayBoxA(state) {
+    // CAJA RECTANGULAR DE CORTE (A) (x = 650, y = 450, w = 334, h = 640)
+    const bx = 650;
+    const by = 450;
+    const bw = 334;
+    const bh = 640;
+    const cx = bx + bw * 0.5; // 817
+    const accent = state.mode === "red" ? RED : (state.mode === "blue" ? BLUE : INK);
+    const isMoving = Math.abs(state.powerKw) > 2;
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.roundRect(bx, by, bw, bh, 6);
+    ctx.fillStyle = "#FAFAF8";
+    ctx.fill();
+    ctx.lineWidth = 2.2;
+    ctx.strokeStyle = INK;
+    ctx.stroke();
+    ctx.clip();
+
+    ctx.save();
+    ctx.globalAlpha = 0.03;
+    drawKinetiaIsotype(cx, by + bh * 0.52, 105, KINETIA_DARK);
+    ctx.restore();
+
+    ctx.textAlign = "center";
+    ctx.fillStyle = INK;
+    ctx.font = `700 20.5px ${SERIF}`;
+    ctx.fillText("(A) Regenerative Hoist Drive", cx, by + 32);
+
+    ctx.strokeStyle = FAINT;
+    ctx.lineWidth = 1.3;
+    ctx.beginPath();
+    ctx.moveTo(bx + 18, by + 44);
+    ctx.lineTo(bx + bw - 18, by + 44);
+    ctx.stroke();
+
+    // 1. BIDIRECTIONAL SYNCHRONOUS MOTOR-GENERATOR
+    const motCx = cx - 22;
+    const motCy = 582;
+    const motOuterR = 54;
+    const motInnerR = 37;
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(motCx, motCy, motOuterR, 0, Math.PI * 2);
+    ctx.fillStyle = HATCH_BG;
+    ctx.fill();
+    ctx.clip();
+    ctx.strokeStyle = HATCH_LINE;
+    ctx.lineWidth = 1.3;
+    for (let s = -80; s < 80; s += 10) {
+      ctx.beginPath();
+      ctx.moveTo(motCx + s, motCy - 60);
+      ctx.lineTo(motCx + s - 45, motCy + 60);
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    ctx.beginPath();
+    ctx.arc(motCx, motCy, motOuterR, 0, Math.PI * 2);
+    ctx.lineWidth = 1.9;
+    ctx.strokeStyle = INK;
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.arc(motCx, motCy, motInnerR, 0, Math.PI * 2);
+    ctx.fillStyle = "#FFFFFF";
+    ctx.fill();
+    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = INK;
+    ctx.stroke();
+
+    for (let k = 0; k < 12; k++) {
+      const a = (k * Math.PI * 2) / 12;
+      const wx = motCx + 44.5 * Math.cos(a);
+      const wy = motCy + 44.5 * Math.sin(a);
+      ctx.fillStyle = isMoving
+        ? (state.mode === "red" ? "#E88B84" : "#8BB8F2")
+        : "#C89B54";
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 1.0;
+      ctx.beginPath();
+      ctx.arc(wx, wy, 4.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+
+    const rotorAngle = state.mode === "red" ? state.drumAngleRad : -state.drumAngleRad;
+    ctx.save();
+    ctx.translate(motCx, motCy);
+    ctx.rotate(rotorAngle);
+
+    ctx.beginPath();
+    ctx.arc(0, 0, 27, 0, Math.PI * 2);
+    ctx.fillStyle = "#CFD6DF";
+    ctx.fill();
+    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = INK;
+    ctx.stroke();
+
+    for (let p = 0; p < 4; p++) {
+      const pa = (p * Math.PI) / 2;
+      ctx.save();
+      ctx.rotate(pa);
+      ctx.fillStyle = isMoving ? accent : KINETIA_DARK;
+      ctx.fillRect(14, -4, 10, 8);
+      ctx.restore();
+    }
+
+    ctx.beginPath();
+    ctx.arc(0, 0, 9, 0, Math.PI * 2);
+    ctx.fillStyle = "#7D8692";
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+
+    if (state.driveMode === "hoist" && state.powerKw > 30) {
+      drawCurvedRotArrow(motCx, motCy, motOuterR + 9, -0.25, -2.15, true, BLUE, 2.5, 8.0);
+    } else if (state.driveMode === "regen" && state.powerKw < -30) {
+      drawCurvedRotArrow(motCx, motCy, motOuterR + 9, -2.15, -0.25, false, RED, 2.5, 8.0);
+    }
+
+    const busX0 = motCx + motOuterR;
+    const busX1 = bx + bw - 16;
+    ctx.strokeStyle = isMoving ? accent : "#7E8690";
+    ctx.lineWidth = 3.0;
+    ctx.beginPath();
+    ctx.moveTo(busX0, motCy - 10);
+    ctx.lineTo(busX1, motCy - 10);
+    ctx.moveTo(busX0, motCy + 10);
+    ctx.lineTo(busX1, motCy + 10);
+    ctx.stroke();
+
+    if (state.powerKw > 0) {
+      drawArrow(busX1 - 4, motCy - 22, busX0 + 10, motCy - 22, BLUE, 2.2, 7.0);
+    } else if (state.powerKw < 0) {
+      drawArrow(busX0 + 10, motCy - 22, busX1 - 4, motCy - 22, RED, 2.2, 7.0);
+    }
+
+    ctx.textAlign = "right";
+    ctx.fillStyle = isMoving ? accent : INK;
+    ctx.font = `700 14.5px ${SERIF}`;
+    ctx.fillText(
+      state.powerKw > 30
+        ? `Motor +${state.powerKw} kW`
+        : (state.powerKw > 0 ? `Aux +${state.powerKw} kW` : (state.powerKw < -30 ? `Gen −${Math.abs(state.powerKw)} kW` : "Sync Machine")),
+      bx + bw - 14,
+      motCy + 30
+    );
+    ctx.fillStyle = MUTED;
+    ctx.font = `italic 13.5px ${SERIF}`;
+    ctx.fillText(
+      state.powerKw > 30
+        ? "CCW · grid in"
+        : (state.powerKw > 0 ? "Trolley / spreader" : (state.powerKw < -30 ? "CW · regen out" : "0 kW idle")),
+      bx + bw - 14,
+      motCy + 48
+    );
+
+    // Vertical High-Speed Coupling Shaft
+    ctx.fillStyle = "#9AA2AE";
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.5;
+    ctx.fillRect(motCx - 7, motCy + motOuterR, 14, 112);
+    ctx.strokeRect(motCx - 7, motCy + motOuterR, 14, 112);
+
+    // 2. ELECTROMAGNETIC FAIL-SAFE DISC BRAKE
+    const brakeY = 694;
+    const discHalfW = 42;
+
+    ctx.fillStyle = "#D4DBE4";
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.6;
+    ctx.fillRect(motCx - discHalfW, brakeY - 4, discHalfW * 2, 8);
+    ctx.strokeRect(motCx - discHalfW, brakeY - 4, discHalfW * 2, 8);
+
+    const padGap = state.brakeLocked ? 0 : 6;
+    [-1, 1].forEach(side => {
+      const edgeX = motCx + side * (discHalfW - 10);
+      ctx.fillStyle = state.brakeLocked ? KINETIA_DARK : "#9AA2AE";
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.roundRect(side < 0 ? edgeX - 18 : edgeX, brakeY - 14 - padGap, 18, 10, 2);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.roundRect(side < 0 ? edgeX - 18 : edgeX, brakeY + 4 + padGap, 18, 10, 2);
+      ctx.fill();
+      ctx.stroke();
+    });
+
+    ctx.textAlign = "left";
+    ctx.fillStyle = state.brakeLocked ? KINETIA_DARK : MUTED;
+    ctx.font = `700 14.5px ${SERIF}`;
+    ctx.fillText("Safety Brake", motCx + discHalfW + 10, brakeY - 3);
+    ctx.font = `italic 13.5px ${SERIF}`;
+    ctx.fillText(state.brakeLocked ? "LOCKED (0 kW)" : "Released", motCx + discHalfW + 10, brakeY + 14);
+
+    // 3. PLANETARY REDUCTION GEARBOX
+    const gearCx = motCx;
+    const gearCy = 790;
+    const ringR = 42;
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(gearCx, gearCy, ringR, 0, Math.PI * 2);
+    ctx.fillStyle = "#ECEFF4";
+    ctx.fill();
+    ctx.lineWidth = 2.0;
+    ctx.strokeStyle = INK;
+    ctx.stroke();
+
+    ctx.strokeStyle = "#7D8590";
+    ctx.lineWidth = 1.2;
+    for (let i = 0; i < 24; i++) {
+      const a = (i * Math.PI * 2) / 24;
+      ctx.beginPath();
+      ctx.moveTo(gearCx + (ringR - 4) * Math.cos(a), gearCy + (ringR - 4) * Math.sin(a));
+      ctx.lineTo(gearCx + ringR * Math.cos(a), gearCy + ringR * Math.sin(a));
+      ctx.stroke();
+    }
+
+    const carrierAng = rotorAngle * 0.25;
+    for (let p = 0; p < 3; p++) {
+      const pa = carrierAng + (p * Math.PI * 2) / 3;
+      const px = gearCx + 22 * Math.cos(pa);
+      const py = gearCy + 22 * Math.sin(pa);
+      ctx.beginPath();
+      ctx.arc(px, py, 11.5, 0, Math.PI * 2);
+      ctx.fillStyle = "#B8C2CE";
+      ctx.fill();
+      ctx.lineWidth = 1.4;
+      ctx.strokeStyle = INK;
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.arc(px, py, 3.5, 0, Math.PI * 2);
+      ctx.fillStyle = INK;
+      ctx.fill();
+    }
+
+    ctx.beginPath();
+    ctx.arc(gearCx, gearCy, 10.5, 0, Math.PI * 2);
+    ctx.fillStyle = isMoving ? accent : KINETIA_DARK;
+    ctx.fill();
+    ctx.lineWidth = 1.4;
+    ctx.strokeStyle = INK;
+    ctx.stroke();
+    ctx.restore();
+
+    ctx.textAlign = "left";
+    ctx.fillStyle = INK;
+    ctx.font = `600 14.5px ${SERIF}`;
+    ctx.fillText("Planetary", gearCx + ringR + 10, gearCy - 4);
+    ctx.fillText("Reducer", gearCx + ringR + 10, gearCy + 13);
+
+    ctx.fillStyle = "#7D8692";
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.5;
+    ctx.fillRect(gearCx - 10, gearCy + ringR, 20, 24);
+    ctx.strokeRect(gearCx - 10, gearCy + ringR, 20, 24);
+
+    // 4. GROOVED STEEL WIRE-ROPE HOIST DRUM
+    const drumX = bx + 42;
+    const drumY = 860;
+    const drumW = 216;
+    const drumH = 84;
+
+    ctx.fillStyle = "#8C95A2";
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.8;
+    ctx.fillRect(drumX - 8, drumY - 5, 10, drumH + 10);
+    ctx.strokeRect(drumX - 8, drumY - 5, 10, drumH + 10);
+    ctx.fillRect(drumX + drumW - 2, drumY - 5, 10, drumH + 10);
+    ctx.strokeRect(drumX + drumW - 2, drumY - 5, 10, drumH + 10);
+
+    const drumGrad = ctx.createLinearGradient(0, drumY, 0, drumY + drumH);
+    drumGrad.addColorStop(0, "#B8C0CA");
+    drumGrad.addColorStop(0.35, "#E8ECF1");
+    drumGrad.addColorStop(0.75, "#9CA4B0");
+    drumGrad.addColorStop(1, "#6C7480");
+
+    ctx.fillStyle = drumGrad;
+    ctx.fillRect(drumX + 2, drumY, drumW - 4, drumH);
+    ctx.strokeRect(drumX + 2, drumY, drumW - 4, drumH);
+
+    const maxWraps = 18;
+    const woundWraps = Math.max(4, Math.round(4 + state.chargeFrac * (maxWraps - 4)));
+    const groovePitch = (drumW - 12) / maxWraps;
+
+    for (let g = 0; g < maxWraps; g++) {
+      const gx = drumX + 8 + g * groovePitch;
+      const isWound = g < woundWraps;
+      ctx.strokeStyle = isWound
+        ? (isMoving ? accent : KINETIA_DARK)
+        : "rgba(90, 98, 109, 0.35)";
+      ctx.lineWidth = isWound ? 3.2 : 1.1;
+      ctx.beginPath();
+      ctx.moveTo(gx, drumY + 2);
+      ctx.lineTo(gx + 3, drumY + drumH - 2);
+      ctx.stroke();
+    }
+
+    ctx.textAlign = "right";
+    ctx.fillStyle = INK;
+    ctx.font = `600 14.5px ${SERIF}`;
+    ctx.fillText("Grooved Hoist Drum", bx + bw - 16, drumY + drumH + 20);
+
+    // 5. DEFLECTION SHEAVES & TENSIONED LOAD CABLES
+    const sheaveY = 1004;
+    const sheaveR = 22;
+    const sheave1X = drumX + 54;
+    const sheave2X = drumX + 148;
+    const sheaveRot = state.mode === "red" ? state.drumAngleRad * 1.6 : -state.drumAngleRad * 1.6;
+
+    [sheave1X, sheave2X].forEach(sx => {
+      ctx.strokeStyle = isMoving ? accent : "#3A4048";
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.moveTo(sx - sheaveR + 4, drumY + drumH);
+      ctx.lineTo(sx - sheaveR + 4, sheaveY);
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.moveTo(sx + sheaveR - 4, sheaveY);
+      ctx.lineTo(sx + sheaveR - 4, by + bh - 4);
+      ctx.stroke();
+
+      ctx.save();
+      ctx.translate(sx, sheaveY);
+      ctx.rotate(sheaveRot);
+
+      ctx.beginPath();
+      ctx.arc(0, 0, sheaveR, 0, Math.PI * 2);
+      ctx.fillStyle = "#DCE2EA";
+      ctx.fill();
+      ctx.lineWidth = 1.8;
+      ctx.strokeStyle = INK;
+      ctx.stroke();
+
+      ctx.strokeStyle = "#6C7480";
+      ctx.lineWidth = 1.4;
+      for (let sp = 0; sp < 4; sp++) {
+        const sa = (sp * Math.PI) / 2;
+        ctx.beginPath();
+        ctx.moveTo(-sheaveR * 0.7 * Math.cos(sa), -sheaveR * 0.7 * Math.sin(sa));
+        ctx.lineTo(sheaveR * 0.7 * Math.cos(sa), sheaveR * 0.7 * Math.sin(sa));
+        ctx.stroke();
+      }
+
+      ctx.beginPath();
+      ctx.arc(0, 0, 5.5, 0, Math.PI * 2);
+      ctx.fillStyle = isMoving ? accent : KINETIA_DARK;
+      ctx.fill();
+      ctx.restore();
+
+      if (state.driveMode === "hoist" && state.velMs > 0.08) {
+        drawArrow(sx + sheaveR + 8, sheaveY + 52, sx + sheaveR + 8, sheaveY + 18, BLUE, 2.2, 6.8);
+      } else if (state.driveMode === "regen" && state.velMs < -0.08) {
+        drawArrow(sx + sheaveR + 8, sheaveY + 18, sx + sheaveR + 8, sheaveY + 52, RED, 2.2, 6.8);
+      }
+    });
+
+    ctx.textAlign = "left";
+    ctx.fillStyle = MUTED;
+    ctx.font = `italic 14.5px ${SERIF}`;
+    ctx.fillText("Deflection sheaves", bx + 18, by + bh - 14);
+    ctx.textAlign = "right";
+    ctx.fillStyle = isMoving ? accent : INK;
+    ctx.font = `600 14.5px ${SERIF}`;
+    ctx.fillText(`${CFG.blockMassT} t load line`, bx + bw - 18, by + bh - 14);
+
+    ctx.restore();
+  }
+
+  // =========================================================================
+  // 5. BAND 3 — LIVE TWO-LINE EQUATIONS (y = 1185 and y = 1245)
+  // =========================================================================
+  function renderLiveEquations(state) {
+    const activeColor = state.mode === "red" ? RED : (state.mode === "blue" ? BLUE : KINETIA_DARK);
+    const maxEqW = 840;
+
+    // Line 1 (y = 1185): Live accumulating lift height & gravitational potential energy
+    // Ep = 840 t × g × h_avg = XXX.X kWh (height sums 0.0 m -> 112.0 m; Ep accumulates 0.0 kWh -> 256.3 kWh)
+    const l1Part1 = `Potential energy: Ep = ${CFG.activeMassT} t × g × `;
+    const l1HVal  = `${state.hAvgM.toFixed(1)} m`;
+    const l1Part2 = " = ";
+    const l1EpVal = `${state.epKwh.toFixed(1)} kWh`;
+
+    let sz1 = 31;
+    const measureL1 = (s) => {
+      ctx.font = `400 ${s}px ${SERIF}`;
+      const w1 = ctx.measureText(l1Part1).width;
+      const w3 = ctx.measureText(l1Part2).width;
+      ctx.font = `700 ${s}px ${SERIF}`;
+      const w2 = ctx.measureText(l1HVal).width;
+      const w4 = ctx.measureText(l1EpVal).width;
+      return { w1, w2, w3, w4, total: w1 + w2 + w3 + w4 };
+    };
+
+    let m1 = measureL1(sz1);
+    while (m1.total > maxEqW && sz1 > 20) {
+      sz1 -= 0.5;
+      m1 = measureL1(sz1);
+    }
+
+    const x1Start = 540 - m1.total * 0.5;
+    ctx.textAlign = "left";
+    ctx.fillStyle = INK;
+    ctx.font = `400 ${sz1}px ${SERIF}`;
+    ctx.fillText(l1Part1, x1Start, 1185);
+
+    ctx.fillStyle = activeColor;
+    ctx.font = `700 ${sz1}px ${SERIF}`;
+    ctx.fillText(l1HVal, x1Start + m1.w1, 1185);
+
+    ctx.fillStyle = INK;
+    ctx.font = `400 ${sz1}px ${SERIF}`;
+    ctx.fillText(l1Part2, x1Start + m1.w1 + m1.w2, 1185);
+
+    ctx.fillStyle = activeColor;
+    ctx.font = `700 ${sz1}px ${SERIF}`;
+    ctx.fillText(l1EpVal, x1Start + m1.w1 + m1.w2 + m1.w3, 1185);
+
+    // Line 2 (y = 1245): Single 35 t block hoist speed v = +/-0.48 m/s & Grid kW
+    let l2A = `${CFG.blockMassT} t hoist: v = `;
+    let vText = "0.00 m/s";
+    let gText = "0 kW brake hold";
+
+    if (state.driveMode === "traverse") {
+      l2A = "Bridge traverse: v = ";
+      vText = "0.00 m/s";
+      gText = `+${state.powerKw} kW aux`;
+    } else if (state.driveMode === "spreader") {
+      l2A = "Empty spreader: v = ";
+      vText = `−${Math.abs(state.velMs).toFixed(2)} m/s`;
+      gText = `+${state.powerKw} kW aux`;
+    } else if (state.driveMode === "hoist") {
+      l2A = `${CFG.blockMassT} t hoist: v = `;
+      vText = `+${state.velMs.toFixed(2)} m/s`;
+      gText = `+${state.powerKw} kW charge`;
+    } else if (state.driveMode === "regen") {
+      l2A = `${CFG.blockMassT} t hoist: v = `;
+      vText = `−${Math.abs(state.velMs).toFixed(2)} m/s`;
+      gText = `−${Math.abs(state.powerKw)} kW regen`;
+    } else if (state.mode === "red") {
+      l2A = `${CFG.blockMassT} t hoist: v = `;
+      vText = "0.00 m/s";
+      gText = "0 kW unlatch";
+    }
+
+    const l2B = "  |  Grid: ";
+
+    let sz2 = 31;
+    const measureL2 = (s) => {
+      ctx.font = `400 ${s}px ${SERIF}`;
+      const a = ctx.measureText(l2A).width;
+      const b = ctx.measureText(l2B).width;
+      ctx.font = `700 ${s}px ${SERIF}`;
+      const v = ctx.measureText(vText).width;
+      const g = ctx.measureText(gText).width;
+      return { a, b, v, g, total: a + v + b + g };
+    };
+
+    let m2 = measureL2(sz2);
+    while (m2.total > maxEqW && sz2 > 20) {
+      sz2 -= 0.5;
+      m2 = measureL2(sz2);
+    }
+
+    const x2Start = 540 - m2.total * 0.5;
+    ctx.fillStyle = INK;
+    ctx.font = `400 ${sz2}px ${SERIF}`;
+    ctx.fillText(l2A, x2Start, 1245);
+
+    ctx.fillStyle = activeColor;
+    ctx.font = `700 ${sz2}px ${SERIF}`;
+    ctx.fillText(vText, x2Start + m2.a, 1245);
+
+    ctx.fillStyle = INK;
+    ctx.font = `400 ${sz2}px ${SERIF}`;
+    ctx.fillText(l2B, x2Start + m2.a + m2.v, 1245);
+
+    ctx.fillStyle = activeColor;
+    ctx.font = `700 ${sz2}px ${SERIF}`;
+    ctx.fillText(gText, x2Start + m2.a + m2.v + m2.b, 1245);
+  }
+
+  // =========================================================================
+  // 6. BAND 4 — BIDIRECTIONAL ANALOG GAUGE + ROUND-TRIP BALANCE BARS
+  // =========================================================================
+  function renderBidirectionalPowerGauge(state) {
+    // PANEL IZQUIERDO — Medidor Analógico Bidireccional de Potencia (cx = 310, cy = 1585, R = 175)
+    const cx = 310;
+    const cy = 1585;
+    const R = 175;
+    const maxKw = CFG.gaugeMaxKw;
+    const accent = state.mode === "red" ? RED : (state.mode === "blue" ? BLUE : INK);
+
+    ctx.save();
+
+    ctx.textAlign = "center";
+    ctx.fillStyle = INK;
+    ctx.font = `400 22px ${SERIF}`;
+    ctx.fillText("Grid Power Flow (kW)", cx, 1344);
+
+    ctx.beginPath();
+    ctx.arc(cx, cy, R, Math.PI, Math.PI * 1.5, false);
+    ctx.strokeStyle = "rgba(200, 50, 40, 0.28)";
+    ctx.lineWidth = 18;
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.arc(cx, cy, R, Math.PI * 1.5, Math.PI * 2, false);
+    ctx.strokeStyle = "rgba(36, 107, 206, 0.28)";
+    ctx.lineWidth = 18;
+    ctx.stroke();
+
+    const clampedKw = clamp(state.powerKw, -maxKw, maxKw);
+    const needleAng = Math.PI * 1.5 + (clampedKw / maxKw) * (Math.PI * 0.5);
+
+    if (Math.abs(clampedKw) > 1) {
+      ctx.beginPath();
+      if (clampedKw > 0) {
+        ctx.arc(cx, cy, R, Math.PI * 1.5, needleAng, false);
+        ctx.strokeStyle = BLUE;
+      } else {
+        ctx.arc(cx, cy, R, needleAng, Math.PI * 1.5, false);
+        ctx.strokeStyle = RED;
+      }
+      ctx.lineWidth = 18;
+      ctx.stroke();
+    }
+
+    ctx.beginPath();
+    ctx.arc(cx, cy, R + 9, Math.PI, Math.PI * 2, false);
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 2.0;
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.arc(cx, cy, R - 9, Math.PI, Math.PI * 2, false);
+    ctx.strokeStyle = "#8C939D";
+    ctx.lineWidth = 1.3;
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.moveTo(cx - R - 12, cy);
+    ctx.lineTo(cx + R + 12, cy);
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 2.0;
+    ctx.stroke();
+
+    for (let kw = -maxKw; kw <= maxKw; kw += 20) {
+      const a = Math.PI * 1.5 + (kw / maxKw) * (Math.PI * 0.5);
+      const isMajor = kw % 100 === 0;
+      const isMid = kw % 50 === 0;
+      const rIn = R - (isMajor ? 18 : (isMid ? 14 : 11));
+      const rOut = R + 9;
+
+      ctx.strokeStyle = kw < 0 ? RED : (kw > 0 ? BLUE : INK);
+      ctx.lineWidth = isMajor ? 2.2 : 1.3;
+      ctx.beginPath();
+      ctx.moveTo(cx + rIn * Math.cos(a), cy + rIn * Math.sin(a));
+      ctx.lineTo(cx + rOut * Math.cos(a), cy + rOut * Math.sin(a));
+      ctx.stroke();
+
+      if (isMajor) {
+        const lr = R + 27;
+        const lx = cx + lr * Math.cos(a);
+        const ly = cy + lr * Math.sin(a);
+        ctx.fillStyle = kw < 0 ? RED : (kw > 0 ? BLUE : INK);
+        ctx.font = `700 17px ${SERIF}`;
+        ctx.textAlign = kw === 0 ? "center" : (kw < 0 ? "right" : "left");
+        const lbl = kw === 0 ? "0" : (kw > 0 ? `+${kw}` : `−${Math.abs(kw)}`);
+        ctx.fillText(lbl, lx, kw === 0 ? ly - 2 : ly + 5);
+      }
+    }
+
+    ctx.font = `700 15px ${BRAND_FONT}`;
+    ctx.fillStyle = RED;
+    ctx.textAlign = "center";
+    ctx.fillText("REGEN", cx - 76, cy - 54);
+
+    ctx.fillStyle = BLUE;
+    ctx.fillText("CHARGE", cx + 76, cy - 54);
+
+    const tipR = R - 14;
+    const tailR = 26;
+    const tipX = cx + tipR * Math.cos(needleAng);
+    const tipY = cy + tipR * Math.sin(needleAng);
+    const tailX = cx - tailR * Math.cos(needleAng);
+    const tailY = cy - tailR * Math.sin(needleAng);
+
+    ctx.strokeStyle = accent;
+    ctx.lineWidth = 4.2;
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.moveTo(tailX, tailY);
+    ctx.lineTo(tipX, tipY);
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.arc(cx, cy, 13, 0, Math.PI * 2);
+    ctx.fillStyle = "#D4DBE4";
+    ctx.fill();
+    ctx.lineWidth = 2.0;
+    ctx.strokeStyle = INK;
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.arc(cx, cy, 5.5, 0, Math.PI * 2);
+    ctx.fillStyle = accent;
+    ctx.fill();
+
+    const boxW = 196;
+    const boxH = 54;
+    const boxX = cx - boxW * 0.5;
+    const boxY = cy + 24;
+
+    ctx.fillStyle = "#FAFAF8";
+    ctx.strokeStyle = accent;
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.roundRect(boxX, boxY, boxW, boxH, 5);
+    ctx.fill();
+    ctx.stroke();
+
+    const kwDisplay = state.powerKw > 0
+      ? `+${state.powerKw} kW`
+      : (state.powerKw < 0 ? `−${Math.abs(state.powerKw)} kW` : "0 kW");
+
+    ctx.textAlign = "center";
+    ctx.fillStyle = accent;
+    ctx.font = `700 26px ${SERIF}`;
+    ctx.fillText(kwDisplay, cx, boxY + 27);
+
+    ctx.fillStyle = MUTED;
+    ctx.font = `italic 14.5px ${SERIF}`;
+    ctx.fillText("Bidirectional Hoist Power", cx, boxY + 46);
+
+    ctx.restore();
+  }
+
+  function renderRoundTripBalanceBars(state) {
+    // PANEL DERECHO — Barras de Balance Energético Round-Trip (gx = 570, gy = 1370, gw = 380, gh = 330)
+    // Exact reconciliation:
+    //   Grid In   = 279.8 kWh (100%)
+    //   Stored Ep = 256.3 kWh (92%)  <-- identical to top Ep and Equation 1!
+    //   Grid Out  = 235.0 kWh (84%)  <-- 235.0 / 279.8 = 84.0% round-trip
+    const gx = 570;
+    const gy = 1370;
+    const gw = 380;
+    const gh = 330;
+    const maxScaleKwh = CFG.balanceScaleMaxKwh;
+
+    ctx.save();
+
+    ctx.textAlign = "center";
+    ctx.fillStyle = INK;
+    ctx.font = `400 22px ${SERIF}`;
+    ctx.fillText("Round-Trip Energy Balance (kWh)", gx + gw * 0.5, 1344);
+
+    [0, 100, 200, MAX_GRID_IN_KWH].forEach(val => {
+      const yy = gy + gh * (1 - val / maxScaleKwh);
+      ctx.strokeStyle = val === 0 ? INK : FAINT;
+      ctx.lineWidth = val === 0 ? 2.0 : 1.3;
+      ctx.beginPath();
+      ctx.moveTo(gx, yy);
+      ctx.lineTo(gx + gw, yy);
+      ctx.stroke();
+
+      ctx.textAlign = "right";
+      ctx.fillStyle = val === MAX_GRID_IN_KWH ? BLUE : MUTED;
+      ctx.font = `400 16px ${SERIF}`;
+      ctx.fillText(val === MAX_GRID_IN_KWH ? "280" : `${val}`, gx - 8, yy + 5);
+    });
+
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 2.0;
+    ctx.beginPath();
+    ctx.moveTo(gx, gy);
+    ctx.lineTo(gx, gy + gh);
+    ctx.stroke();
+
+    const bars = [
+      { label: "Grid In",   pct: "100%", val: state.gridInKwh,   peak: MAX_GRID_IN_KWH,   color: BLUE },
+      { label: "Stored Ep", pct: "92%",  val: state.storedEpKwh, peak: MAX_STORED_EP_KWH, color: KINETIA_DARK },
+      { label: "Grid Out",  pct: `${CFG.roundTripEffPct}%`, val: state.gridOutKwh, peak: MAX_GRID_OUT_KWH, color: RED }
+    ];
+
+    const slotW = gw / 3;
+    const barW = 72;
+
+    bars.forEach((b, i) => {
+      const bx = gx + i * slotW + (slotW - barW) * 0.5;
+      const peakH = (b.peak / maxScaleKwh) * gh;
+      const peakY = gy + gh - peakH;
+      const curH = (b.val / maxScaleKwh) * gh;
+      const curY = gy + gh - curH;
+
+      ctx.save();
+      ctx.setLineDash([4, 4]);
+      ctx.strokeStyle = b.color;
+      ctx.globalAlpha = 0.45;
+      ctx.lineWidth = 1.4;
+      ctx.strokeRect(bx, peakY, barW, peakH);
+      ctx.restore();
+
+      if (curH > 0.5) {
+        ctx.fillStyle = b.color;
+        ctx.fillRect(bx, curY, barW, curH);
+      }
+
+      ctx.textAlign = "center";
+      ctx.fillStyle = b.color;
+      ctx.font = `700 17px ${SERIF}`;
+      const readoutY = Math.min(curY - 8, gy + gh - 10);
+      ctx.fillText(b.val.toFixed(1), bx + barW * 0.5, readoutY);
+
+      ctx.fillStyle = INK;
+      ctx.font = `700 18px ${SERIF}`;
+      ctx.fillText(b.label, bx + barW * 0.5, gy + gh + 26);
+
+      ctx.fillStyle = b.color;
+      ctx.font = `700 16px ${BRAND_FONT}`;
+      ctx.fillText(b.pct, bx + barW * 0.5, gy + gh + 48);
+    });
+
+    const y100 = gy + gh - (MAX_GRID_IN_KWH / maxScaleKwh) * gh;
+    const y84 = gy + gh - (MAX_GRID_OUT_KWH / maxScaleKwh) * gh;
+    const brX = gx + gw - 12;
+
+    ctx.save();
+    ctx.strokeStyle = MUTED;
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(brX - 6, y100);
+    ctx.lineTo(brX, y100);
+    ctx.lineTo(brX, y84);
+    ctx.lineTo(brX - 6, y84);
+    ctx.stroke();
+
+    ctx.textAlign = "right";
+    ctx.fillStyle = MUTED;
+    ctx.font = `italic 14.5px ${SERIF}`;
+    ctx.fillText(`−${100 - CFG.roundTripEffPct}% loss`, brX - 8, (y100 + y84) * 0.5 + 5);
+    ctx.restore();
+
+    ctx.restore();
+  }
+
+  // =========================================================================
+  // 7. BAND 5 — ONE-LINE SYNTHESIS & FOOTER STAMPS (YOUTUBE SHORTS SAFE WIDTH)
+  // =========================================================================
+  function renderFooter() {
+    drawFittedText(
+      "blue = grid motoring lifts 35-t blocks (280 kWh in); red = controlled descent regenerates power (235 kWh out, 84% round-trip).",
+      540,
+      1854,
+      830,
+      20,
+      "400",
+      SERIF,
+      MUTED,
+      "center"
+    );
+
+    renderFooterEpisodeCode(96, 1898);
+    renderFooterBrandStamp(984, 1898);
+  }
+
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>
