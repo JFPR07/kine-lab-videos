@@ -21,11 +21,15 @@ Cutting straight-line drag on a Formula car: tilting the whole rear wing, or piv
 Calibrated open-wheel rear-wing model with assumed velocity profile (265 → 328 → 245 km/h); illustrative reference case only · 14.0 s simulation cycle · 6× slower time scale — subscribe to KINE lab | by KINETIA (@kinelab.kinetia) for more engineering & physics simulations.
 
 #Shorts #Engineering #KINElab #KINETIA #Aerodynamics #FluidMechanics
+```
 
 **Tags:**
+```text
 formula rear wing, drag reduction system, DRS kinematics, 3D CAD animation, aerodynamic drag, hydraulic actuator, swan neck pylons, fluid mechanics, mechanical engineering, telemetry simulation
+```
 
 **Pinned Comment:**
+```text
 Why do modern open-wheel rear wings mount the DRS actuator pod on top via swan-neck pylons instead of underneath the mainplane? Drop your aerodynamic explanation below.
 ```
 
