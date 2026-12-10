@@ -18,15 +18,19 @@ Making Portland Clinker at 1,450 °C | 5-Stage Cyclone Preheater & Rotary Kiln
 ### Description
 ```text
 Turning raw limestone into Portland clinker at 1,450 °C: a single long rotary kiln, or a 5-stage cyclone preheater with an inclined rotary kiln? In a dry-process cement plant, 1.65 t of crushed raw meal at 90 °C cascades down a 5-stage cyclone preheater (90 → 780 °C) into an 885 °C precalciner—burning 65% of the fuel with 820 °C recovered tertiary air for 92% decarbonation (CaCO₃ → CaO + CO₂) before entering an inclined Ø4.8 × 72 m rotary kiln (3.5% slope, 3.8 rpm) that sinters clinker nodules at 1,450 °C, cutting specific heat input from 4,200 MJ/t to 3,000 MJ/t (−28.6% fuel saved; 14.0 s cycle shown 1,200× slower).
-```
 
 #Shorts #Engineering #KINElab #KINETIA #ChemicalEngineering #MechanicalEngineering #Thermodynamics #CementManufacturing #RotaryKiln #ProcessEngineering
+```
 
 ### Tags
+```text
 rotary kiln, clinkerization, portland cement manufacturing, cyclone preheater, precalciner, grate cooler, sintering, calcination, heat balance, thermodynamics, chemical engineering, process engineering, KINE lab, KINETIA
+```
 
 ### Pinned Comment
+```text
 Splitting calcination into an 885 °C precalciner ahead of a shorter 72 m rotary kiln cuts specific thermal energy from 4,200 MJ/t to 3,000 MJ/t (−28.6% fuel), with 1,750 MJ/t (58.3%) going directly into clinker formation. Which stage drives the biggest efficiency jump: 5-stage countercurrent cyclone heat exchange, 92% precalcination before the kiln, or 950 °C / 820 °C air recovery from the grate cooler?
+```
 
 ---
 
