@@ -1,0 +1,1870 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>LAB-009-01_9x16_en — KINE lab | by KINETIA</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=STIX+Two+Text:ital,wght@0,400;0,600;0,700;1,400&family=Space+Grotesk:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    width: 100%;
+    height: 100%;
+    background: #111315;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+  }
+  canvas {
+    height: min(100vh, 1920px);
+    width: auto;
+    max-width: 100vw;
+    aspect-ratio: 9 / 16;
+    display: block;
+    background: #FFFFFF;
+    box-shadow: 0 24px 64px rgba(0, 0, 0, 0.7);
+  }
+  #audio-unlock-pill {
+    position: fixed;
+    bottom: 18px;
+    right: 18px;
+    z-index: 20;
+    background: rgba(31, 58, 52, 0.92);
+    color: #FFFFFF;
+    border: 1px solid rgba(107, 163, 149, 0.6);
+    border-radius: 999px;
+    padding: 8px 15px;
+    font-family: 'Space Grotesk', system-ui, -apple-system, sans-serif;
+    font-size: 13px;
+    font-weight: 500;
+    letter-spacing: 0.02em;
+    cursor: pointer;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+    transition: opacity 0.2s ease, transform 0.2s ease;
+  }
+  #audio-unlock-pill:hover {
+    background: #1F3A34;
+    transform: translateY(-1px);
+  }
+  #audio-unlock-pill.hidden {
+    display: none;
+  }
+</style>
+</head>
+<body>
+<canvas id="scene" width="1080" height="1920"></canvas>
+<button id="audio-unlock-pill" type="button" class="hidden">🔇 Activar sonido</button>
+
+<script>
+(() => {
+  const canvas = document.getElementById("scene");
+  let ctx = canvas.getContext("2d");
+  const audioPill = document.getElementById("audio-unlock-pill");
+
+  const SERIF = "'STIX Two Text', 'Latin Modern Roman', 'CMU Serif', 'Times New Roman', Georgia, serif";
+  const BRAND_FONT = "'Space Grotesk', system-ui, -apple-system, sans-serif";
+
+  const BG = "#FFFFFF";
+  const INK = "#16181A";
+  const MUTED = "#555A60";
+  const FAINT = "#D8DADF";
+  const BLUE = "#246BCE";
+  const RED = "#C83228";
+  const HATCH_BG = "#F1EFE9";
+  const HATCH_LINE = "#C7C2B6";
+
+  const KINETIA_DARK = "#1F3A34";
+  const KINETIA_MID = "#4D7C71";
+  const KINETIA_LIGHT = "#6BA395";
+
+  // =========================================================================
+  // 0. PROCEDURAL INDUSTRIAL SOUND ENGINE
+  // =========================================================================
+  const soundEngine = {
+    ctx: null, masterGain: null, mediaDest: null, enabled: false,
+    rumbleGain: null, rumbleFilter: null, airGain: null, airFilter: null,
+    driveOsc: null, driveSubOsc: null, driveGain: null, prevSimTime: 0, lastDetentId: ""
+  };
+
+  function updateAudioPillState() {
+    if (!audioPill) return;
+    if (soundEngine.ctx && soundEngine.ctx.state === "running" && soundEngine.enabled) {
+      audioPill.classList.add("hidden");
+    } else {
+      audioPill.classList.remove("hidden");
+    }
+  }
+
+  function initAudioEngine(customCtx = null) {
+    if (!soundEngine.ctx || customCtx) {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      const ac = customCtx || new AudioCtx();
+      soundEngine.ctx = ac;
+      if (!customCtx) {
+        ac.onstatechange = updateAudioPillState;
+      }
+
+      const master = ac.createGain();
+      master.gain.value = 0.76;
+      master.connect(ac.destination);
+
+      let mediaDest = null;
+      if (!customCtx && typeof ac.createMediaStreamDestination === "function") {
+        mediaDest = ac.createMediaStreamDestination();
+        master.connect(mediaDest);
+      }
+      soundEngine.masterGain = master;
+      soundEngine.mediaDest = mediaDest;
+
+      const bufSize = ac.sampleRate * 2;
+      const noiseBuf = ac.createBuffer(1, bufSize, ac.sampleRate);
+      const data = noiseBuf.getChannelData(0);
+      let b0 = 0, b1 = 0, b2 = 0;
+      let seed = 1337;
+      const nextRand = () => {
+        seed = (seed * 16807) % 2147483647;
+        return (seed / 2147483647) * 2 - 1;
+      };
+      for (let i = 0; i < bufSize; i++) {
+        const w = nextRand();
+        b0 = 0.996 * b0 + w * 0.030;
+        b1 = 0.980 * b1 + w * 0.036;
+        b2 = 0.935 * b2 + w * 0.052;
+        data[i] = (b0 + b1 + b2 + w * 0.025) * 0.85;
+      }
+
+      const rumbleSrc = ac.createBufferSource();
+      rumbleSrc.buffer = noiseBuf; rumbleSrc.loop = true;
+      const rumbleFilter = ac.createBiquadFilter();
+      rumbleFilter.type = "lowpass"; rumbleFilter.frequency.value = 175; rumbleFilter.Q.value = 1.4;
+      const rumbleGain = ac.createGain(); rumbleGain.gain.value = 0.0;
+      rumbleSrc.connect(rumbleFilter); rumbleFilter.connect(rumbleGain); rumbleGain.connect(master); rumbleSrc.start();
+      soundEngine.rumbleFilter = rumbleFilter; soundEngine.rumbleGain = rumbleGain;
+
+      const airSrc = ac.createBufferSource();
+      airSrc.buffer = noiseBuf; airSrc.loop = true;
+      const airFilter = ac.createBiquadFilter();
+      airFilter.type = "bandpass"; airFilter.frequency.value = 360; airFilter.Q.value = 1.15;
+      const airGain = ac.createGain(); airGain.gain.value = 0.0;
+      airSrc.connect(airFilter); airFilter.connect(airGain); airGain.connect(master); airSrc.start();
+      soundEngine.airFilter = airFilter; soundEngine.airGain = airGain;
+
+      const driveOsc = ac.createOscillator();
+      driveOsc.type = "triangle"; driveOsc.frequency.value = 64;
+      const driveSubOsc = ac.createOscillator();
+      driveSubOsc.type = "sine"; driveSubOsc.frequency.value = 128;
+      const driveFilter = ac.createBiquadFilter();
+      driveFilter.type = "bandpass"; driveFilter.frequency.value = 190; driveFilter.Q.value = 2.0;
+      const driveGain = ac.createGain(); driveGain.gain.value = 0.0;
+      driveOsc.connect(driveFilter); driveSubOsc.connect(driveFilter); driveFilter.connect(driveGain); driveGain.connect(master);
+      driveOsc.start(); driveSubOsc.start();
+      soundEngine.driveOsc = driveOsc; soundEngine.driveSubOsc = driveSubOsc; soundEngine.driveGain = driveGain;
+    }
+    soundEngine.enabled = true;
+    if (soundEngine.ctx && soundEngine.ctx.state === "suspended") {
+      soundEngine.ctx.resume().then(updateAudioPillState).catch(() => {});
+    }
+    if (!customCtx) updateAudioPillState();
+  }
+
+  function playMechanicalDetent(freq = 740, bodyFreq = 165, gainLevel = 0.13) {
+    if (!soundEngine.enabled || !soundEngine.ctx) return;
+    const ac = soundEngine.ctx;
+    const now = ac.currentTime;
+    const osc = ac.createOscillator(); const g = ac.createGain();
+    osc.type = "sine"; osc.frequency.setValueAtTime(freq, now); osc.frequency.exponentialRampToValueAtTime(freq * 0.30, now + 0.032);
+    g.gain.setValueAtTime(gainLevel, now); g.gain.exponentialRampToValueAtTime(0.0008, now + 0.036);
+    osc.connect(g); g.connect(soundEngine.masterGain); osc.start(now); osc.stop(now + 0.04);
+    const bodyOsc = ac.createOscillator(); const bodyG = ac.createGain();
+    bodyOsc.type = "triangle"; bodyOsc.frequency.setValueAtTime(bodyFreq, now); bodyOsc.frequency.exponentialRampToValueAtTime(72, now + 0.058);
+    bodyG.gain.setValueAtTime(gainLevel * 0.9, now); bodyG.gain.exponentialRampToValueAtTime(0.0008, now + 0.062);
+    bodyOsc.connect(bodyG); bodyG.connect(soundEngine.masterGain); bodyOsc.start(now); bodyOsc.stop(now + 0.066);
+  }
+
+  function updateSoundEffects(state) {
+    if (!soundEngine.enabled || !soundEngine.ctx) return;
+    if (soundEngine.ctx.state === "suspended") return;
+    const ac = soundEngine.ctx; const now = ac.currentTime;
+    const isPlaying = !paused && manualHold === null;
+    if (!isPlaying) {
+      soundEngine.rumbleGain.gain.setTargetAtTime(0.0, now, 0.05);
+      soundEngine.airGain.gain.setTargetAtTime(0.0, now, 0.05);
+      soundEngine.driveGain.gain.setTargetAtTime(0.0, now, 0.05);
+      return;
+    }
+    const thermalNorm = clamp((state.activeTempC - 90) / 1360, 0, 1);
+    const kilnPulse = 0.85 + 0.15 * Math.sin(state.kilnAngleRad * 4);
+    soundEngine.rumbleGain.gain.setTargetAtTime(0.06 + thermalNorm * 0.09, now, 0.07);
+    soundEngine.rumbleFilter.frequency.setTargetAtTime(140 + thermalNorm * 95, now, 0.07);
+    const airTarget = state.stageIdx === 3 ? 0.125 : (state.stageIdx === 0 || state.stageIdx === 1 ? 0.095 : 0.068);
+    const airFreq = state.stageIdx === 3 ? 490 : (state.stageIdx === 2 ? 320 : 410);
+    soundEngine.airGain.gain.setTargetAtTime(airTarget, now, 0.07);
+    soundEngine.airFilter.frequency.setTargetAtTime(airFreq, now, 0.07);
+    soundEngine.driveGain.gain.setTargetAtTime(0.036 * kilnPulse, now, 0.06);
+    soundEngine.driveOsc.frequency.setTargetAtTime(62 + thermalNorm * 10, now, 0.06);
+    soundEngine.driveSubOsc.frequency.setTargetAtTime(124 + thermalNorm * 20, now, 0.06);
+
+    const t = state.t; const prevT = soundEngine.prevSimTime;
+    if (prevT > t) soundEngine.lastDetentId = "";
+    const events = [
+      { id: "st1", mark: 0.10, fn: () => playMechanicalDetent(680, 155, 0.12) },
+      { id: "st2", mark: 3.20, fn: () => playMechanicalDetent(820, 175, 0.14) },
+      { id: "st3", mark: 6.40, fn: () => playMechanicalDetent(640, 145, 0.16) },
+      { id: "st4", mark: 10.60, fn: () => playMechanicalDetent(900, 190, 0.14) }
+    ];
+    for (const ev of events) {
+      if (prevT < ev.mark && t >= ev.mark && soundEngine.lastDetentId !== ev.id) {
+        soundEngine.lastDetentId = ev.id; ev.fn();
+      }
+    }
+    soundEngine.prevSimTime = t;
+  }
+
+  // =========================================================================
+  // 1. DETERMINISTIC 14.0-SECOND PROCESS MODEL
+  // =========================================================================
+  const DURATION = 14.0;
+  let simTime = 0, paused = false, manualHold = null, lastTs = null, exporting = false;
+
+  function clamp(v, min, max) { return Math.max(min, Math.min(max, v)); }
+  function lerp(a, b, t) { return a + (b - a) * t; }
+  function smoothstep(t0, t1, t) {
+    const u = clamp((t - t0) / (t1 - t0), 0, 1);
+    return u * u * (3 - 2 * u);
+  }
+
+  const THERMAL_STAGES = [
+    { name: "Raw Feed",    label: "Raw Feed (90 °C)",       tempC: 90,   mode: "blue" },
+    { name: "Cyclones",    label: "Cyclones (780 °C)",      tempC: 780,  mode: "red"  },
+    { name: "Precalciner", label: "Precalciner (885 °C)",   tempC: 885,  mode: "red"  },
+    { name: "Rotary Kiln", label: "Rotary Kiln (1,450 °C)", tempC: 1450, mode: "red"  },
+    { name: "Cooler",      label: "Cooler (105 °C)",        tempC: 105,  mode: "blue" },
+    { name: "Silos",       label: "Silos (65 °C)",          tempC: 65,   mode: "blue" }
+  ];
+
+  function getThermalAtProgress(prog) {
+    const scaled = clamp(prog, 0, 1) * (THERMAL_STAGES.length - 1);
+    const i0 = Math.floor(scaled);
+    const i1 = Math.min(THERMAL_STAGES.length - 1, i0 + 1);
+    const f = scaled - i0;
+    const smoothF = f * f * (3 - 2 * f);
+    return lerp(THERMAL_STAGES[i0].tempC, THERMAL_STAGES[i1].tempC, smoothF);
+  }
+
+  function getStateAtTime(t) {
+    const tt = ((t % DURATION) + DURATION) % DURATION;
+    const kilnAngleRad = (tt / DURATION) * Math.PI * 10;
+    const millAngleRad = -(tt / DURATION) * Math.PI * 16;
+    const crusherAngleRad = (tt / DURATION) * Math.PI * 18;
+    const fanAngleRad = (tt / DURATION) * Math.PI * 36;
+    const beltPhase = (tt * 0.55) % 1;
+    const gasPhase = (tt * 0.85) % 1;
+    const grateStroke = Math.sin((tt / DURATION) * Math.PI * 28);
+    const flapOsc = Math.sin((tt / DURATION) * Math.PI * 20);
+
+    let stageIdx = 0, stageTitle = "", stageSub = "", activeTempC = 90;
+    let mode = "blue", chartProgress = 0, sinterGlow = 0.72, siloFillRatio = 0.62;
+
+    if (tt < 3.2) {
+      const u = tt / 3.2; stageIdx = 0;
+      stageTitle = "1–2. Raw Meal & 5-Stage Cyclones";
+      stageSub = "90 → 780 °C counter-current · 310 °C exhaust";
+      activeTempC = Math.round(lerp(90, 780, smoothstep(0.05, 0.95, u)));
+      mode = u < 0.35 ? "blue" : "red";
+      chartProgress = lerp(0.0, 0.22, u);
+      sinterGlow = 0.72 + 0.08 * Math.sin(u * Math.PI);
+      siloFillRatio = 0.56 + 0.06 * u;
+    } else if (tt < 6.4) {
+      const u = (tt - 3.2) / 3.2; stageIdx = 1;
+      stageTitle = "3. Precalciner (885 °C · 92% CaO)";
+      stageSub = "CaCO₃ → CaO + CO₂ · 65% fuel + 820 °C air";
+      activeTempC = Math.round(lerp(780, 885, smoothstep(0.0, 0.75, u)));
+      mode = "red"; chartProgress = lerp(0.22, 0.42, u);
+      sinterGlow = 0.80 + 0.08 * u;
+      siloFillRatio = 0.62 + 0.06 * u;
+    } else if (tt < 10.6) {
+      const u = (tt - 6.4) / 4.2; stageIdx = 2;
+      stageTitle = "4. Rotary Kiln Sintering (1,450 °C)";
+      stageSub = "Ø4.8 × 72 m · 3.5% slope · 3.8 rpm clinker";
+      activeTempC = Math.round(lerp(885, 1450, Math.sin(clamp(u * 1.15, 0, 1) * (Math.PI / 2))));
+      mode = "red"; chartProgress = lerp(0.42, 0.63, u);
+      sinterGlow = 0.88 + 0.12 * Math.sin(u * Math.PI);
+      siloFillRatio = 0.68 + 0.08 * u;
+    } else {
+      const u = (tt - 10.6) / 3.4; stageIdx = 3;
+      stageTitle = "5–6. Grate Cooler, Mills & Silos";
+      stageSub = "1,400 → 105 °C air recovery · +5% gypsum";
+      activeTempC = Math.round(lerp(1400, 65, smoothstep(0.0, 0.95, u)));
+      mode = "blue"; chartProgress = lerp(0.63, 1.0, u);
+      sinterGlow = 0.84 - 0.12 * u;
+      siloFillRatio = 0.76 + 0.12 * smoothstep(0.2, 1.0, u);
+    }
+
+    return {
+      t: tt, stageIdx, stageTitle, stageSub, activeTempC, mode, chartProgress,
+      kilnAngleRad, millAngleRad, crusherAngleRad, fanAngleRad, beltPhase, gasPhase,
+      grateStroke, flapOsc, sinterGlow, siloFillRatio
+    };
+  }
+
+  // =========================================================================
+  // 2. BRAND LOCKUPS
+  // =========================================================================
+  function traceExactKinetiaTriangle(cx, cy, apothem, cornerR, rotDeg, ccw = false) {
+    const rotRad = (rotDeg * Math.PI) / 180;
+    const dc = 2 * apothem - 2 * cornerR;
+    const indices = ccw ? [0, 2, 1] : [0, 1, 2];
+    for (let idx = 0; idx < 3; idx++) {
+      const k = indices[idx];
+      const theta = rotRad + (k * Math.PI * 2) / 3;
+      const fcx = cx + dc * Math.cos(theta);
+      const fcy = cy + dc * Math.sin(theta);
+      if (!ccw) {
+        const aStart = theta - Math.PI / 3;
+        const aEnd = theta + Math.PI / 3;
+        if (idx === 0) ctx.moveTo(fcx + cornerR * Math.cos(aStart), fcy + cornerR * Math.sin(aStart));
+        ctx.arc(fcx, fcy, cornerR, aStart, aEnd, false);
+      } else {
+        const aStart = theta + Math.PI / 3;
+        const aEnd = theta - Math.PI / 3;
+        if (idx === 0) ctx.moveTo(fcx + cornerR * Math.cos(aStart), fcy + cornerR * Math.sin(aStart));
+        ctx.arc(fcx, fcy, cornerR, aStart, aEnd, true);
+      }
+    }
+    ctx.closePath();
+  }
+
+  function drawKinetiaIsotype(cx, cy, aOut, color = KINETIA_DARK) {
+    const rcOut = 0.5692 * aOut;
+    const aIn = 0.4833 * aOut;
+    const rcIn = 0.2343 * aOut;
+    ctx.save();
+    ctx.beginPath();
+    traceExactKinetiaTriangle(cx, cy, aOut, rcOut, -90.0, false);
+    traceExactKinetiaTriangle(cx, cy, aIn, rcIn, -49.84, true);
+    ctx.fillStyle = color;
+    ctx.fill("evenodd");
+    ctx.restore();
+  }
+
+  function renderHeaderBrandLockup(x, y) {
+    ctx.save();
+    ctx.textAlign = "left";
+    ctx.fillStyle = KINETIA_DARK;
+    ctx.font = `700 26px ${BRAND_FONT}`;
+    ctx.fillText("KINE", x, y);
+    const wKine = ctx.measureText("KINE").width;
+    ctx.fillStyle = KINETIA_MID;
+    ctx.font = `400 26px ${BRAND_FONT}`;
+    ctx.fillText(" lab", x + wKine, y);
+    const wLab = ctx.measureText(" lab").width;
+    const sepX = x + wKine + wLab + 14;
+    ctx.strokeStyle = KINETIA_LIGHT;
+    ctx.lineWidth = 1.9;
+    ctx.beginPath();
+    ctx.moveTo(sepX, y - 21);
+    ctx.lineTo(sepX, y + 4);
+    ctx.stroke();
+    const byX = sepX + 14;
+    ctx.fillStyle = KINETIA_MID;
+    ctx.font = `400 20px ${BRAND_FONT}`;
+    ctx.fillText("by", byX, y - 1.5);
+    const wBy = ctx.measureText("by").width;
+    const aOut = 12.6;
+    const isoCx = byX + wBy + 12 + aOut * 1.25;
+    const isoCy = y - 8.5;
+    drawKinetiaIsotype(isoCx, isoCy, aOut, KINETIA_DARK);
+    const kinetiaX = isoCx + aOut * 1.25 + 9;
+    ctx.fillStyle = KINETIA_DARK;
+    ctx.font = `700 26px ${BRAND_FONT}`;
+    ctx.fillText("KINETIA", kinetiaX, y);
+    ctx.restore();
+  }
+
+  function renderFooterBrandStamp(rightX, baselineY) {
+    ctx.save();
+    ctx.font = `700 13.5px ${BRAND_FONT}`;
+    const wKinetia = ctx.measureText("KINETIA").width;
+    const aOut = 6.4;
+    const isoHalfW = aOut * 1.25;
+    ctx.font = `400 11.5px ${BRAND_FONT}`;
+    const wBy = ctx.measureText("by").width;
+    ctx.font = `700 13.5px ${BRAND_FONT}`;
+    const wKine = ctx.measureText("KINE").width;
+    ctx.font = `400 13.5px ${BRAND_FONT}`;
+    const wLab = ctx.measureText(" lab").width;
+    const kinetiaX = rightX - wKinetia;
+    const isoCx = kinetiaX - 5 - isoHalfW;
+    const byX = isoCx - isoHalfW - 6 - wBy;
+    const sepX = byX - 8;
+    const labX = sepX - 8 - wLab;
+    const kineX = labX - wKine;
+    ctx.textAlign = "left";
+    ctx.fillStyle = KINETIA_DARK;
+    ctx.font = `700 13.5px ${BRAND_FONT}`;
+    ctx.fillText("KINE", kineX, baselineY);
+    ctx.fillStyle = KINETIA_MID;
+    ctx.font = `400 13.5px ${BRAND_FONT}`;
+    ctx.fillText(" lab", labX, baselineY);
+    ctx.strokeStyle = KINETIA_LIGHT;
+    ctx.lineWidth = 1.3;
+    ctx.beginPath();
+    ctx.moveTo(sepX, baselineY - 11);
+    ctx.lineTo(sepX, baselineY + 2);
+    ctx.stroke();
+    ctx.fillStyle = KINETIA_MID;
+    ctx.font = `400 11.5px ${BRAND_FONT}`;
+    ctx.fillText("by", byX, baselineY - 0.5);
+    drawKinetiaIsotype(isoCx, baselineY - 4.5, aOut, KINETIA_DARK);
+    ctx.fillStyle = KINETIA_DARK;
+    ctx.font = `700 13.5px ${BRAND_FONT}`;
+    ctx.fillText("KINETIA", kinetiaX, baselineY);
+    ctx.restore();
+  }
+
+  // =========================================================================
+  // 3. CAD PRIMITIVES & NATURAL FOUNDATIONS
+  // =========================================================================
+  
+  function drawCenteredFittedText(text, cx, y, maxW = 956, maxPx = 41, weight = "400", style = "normal", color = INK) {
+    ctx.save();
+    let px = maxPx;
+    ctx.font = `${style} ${weight} ${px}px ${SERIF}`;
+    while (ctx.measureText(text).width > maxW && px > 10) {
+      px -= 0.5;
+      ctx.font = `${style} ${weight} ${px}px ${SERIF}`;
+    }
+    ctx.fillStyle = color;
+    ctx.textAlign = "center";
+    ctx.fillText(text, cx, y);
+    ctx.restore();
+  }
+
+  function drawRightAlignedFittedText(text, rightX, y, maxW, maxPx, weight, style, color) {
+    ctx.save();
+    let px = maxPx;
+    ctx.font = `${style} ${weight} ${px}px ${SERIF}`;
+    while (ctx.measureText(text).width > maxW && px > 9) {
+      px -= 0.5;
+      ctx.font = `${style} ${weight} ${px}px ${SERIF}`;
+    }
+    ctx.fillStyle = color;
+    ctx.textAlign = "right";
+    ctx.fillText(text, rightX, y);
+    ctx.restore();
+  }
+
+  function drawArrow(x1, y1, x2, y2, color, lw = 2.4, head = 8.5) {
+    const ang = Math.atan2(y2 - y1, x2 - x1);
+    ctx.save();
+    ctx.strokeStyle = color; ctx.fillStyle = color; ctx.lineWidth = lw;
+    ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(x2, y2);
+    ctx.lineTo(x2 - head * Math.cos(ang - 0.38), y2 - head * Math.sin(ang - 0.38));
+    ctx.lineTo(x2 - head * Math.cos(ang + 0.38), y2 - head * Math.sin(ang + 0.38));
+    ctx.closePath(); ctx.fill(); ctx.restore();
+  }
+
+  function drawFlowChevrons(points, phase, color, count = 4, size = 4.6) {
+    let totalLen = 0; const segs = [];
+    for (let i = 0; i < points.length - 1; i++) {
+      const dx = points[i + 1][0] - points[i][0];
+      const dy = points[i + 1][1] - points[i][1];
+      const len = Math.hypot(dx, dy);
+      segs.push({ x1: points[i][0], y1: points[i][1], x2: points[i + 1][0], y2: points[i + 1][1], len, angle: Math.atan2(dy, dx) });
+      totalLen += len;
+    }
+    if (totalLen < 1) return;
+    for (let k = 0; k < count; k++) {
+      const d = (((k / count) + phase) % 1) * totalLen;
+      let acc = 0;
+      for (const s of segs) {
+        if (d <= acc + s.len) {
+          const u = (d - acc) / s.len;
+          const px = lerp(s.x1, s.x2, u); const py = lerp(s.y1, s.y2, u);
+          ctx.save(); ctx.translate(px, py); ctx.rotate(s.angle); ctx.fillStyle = color;
+          ctx.beginPath(); ctx.moveTo(size * 1.15, 0); ctx.lineTo(-size * 0.9, -size * 0.85);
+          ctx.lineTo(-size * 0.45, 0); ctx.lineTo(-size * 0.9, size * 0.85); ctx.closePath();
+          ctx.fill(); ctx.restore(); break;
+        }
+        acc += s.len;
+      }
+    }
+  }
+
+  function drawSiteEarthworks() {
+    ctx.save();
+    const rockGrad = ctx.createLinearGradient(0, 500, 0, 1135);
+    rockGrad.addColorStop(0, "#EAE6DE");
+    rockGrad.addColorStop(0.45, "#DDD7CC");
+    rockGrad.addColorStop(1, "#BFB7A8");
+    
+    ctx.beginPath();
+    ctx.moveTo(96, 1135);
+    ctx.lineTo(96, 542);
+    ctx.lineTo(204, 542);
+    ctx.bezierCurveTo(230, 580, 250, 750, 284, 830);
+    ctx.lineTo(484, 830);
+    ctx.bezierCurveTo(495, 810, 505, 795, 512, 795);
+    ctx.lineTo(550, 795);
+    ctx.bezierCurveTo(580, 810, 600, 836, 622, 836);
+    ctx.lineTo(664, 836);
+    ctx.bezierCurveTo(690, 850, 710, 876, 734, 876);
+    ctx.lineTo(772, 876);
+    ctx.bezierCurveTo(780, 850, 764, 800, 764, 752);
+    ctx.lineTo(984, 752);
+    ctx.lineTo(984, 1135);
+    ctx.closePath();
+    
+    ctx.fillStyle = rockGrad;
+    ctx.fill();
+    
+    ctx.save();
+    ctx.clip();
+    
+    for (let i = 0; i < 2000; i++) {
+      const px = 96 + (Math.sin(i * 13.5) * 0.5 + 0.5) * 900;
+      const py = 500 + (Math.cos(i * 17.3) * 0.5 + 0.5) * 650;
+      const size = 0.5 + (Math.sin(i * 3.1) * 0.5 + 0.5) * 2.0;
+      ctx.fillStyle = `rgba(110, 98, 82, ${0.1 + (Math.sin(i * 7.1) * 0.5 + 0.5) * 0.15})`;
+      ctx.beginPath();
+      ctx.arc(px, py, size, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    
+    for (let i = 0; i < 300; i++) {
+      const px = 96 + (Math.sin(i * 17.1) * 0.5 + 0.5) * 900;
+      const py = 500 + (Math.cos(i * 29.3) * 0.5 + 0.5) * 650;
+      const s = 1 + (Math.sin(i * 11.3) * 0.5 + 0.5) * 2.5;
+      ctx.fillStyle = `rgba(80, 70, 55, ${0.15 + (Math.cos(i * 5.7) * 0.5 + 0.5) * 0.15})`;
+      ctx.beginPath();
+      ctx.moveTo(px, py);
+      ctx.lineTo(px + s, py + s * 0.5);
+      ctx.lineTo(px + s * 0.5, py + s);
+      ctx.lineTo(px - s * 0.2, py + s * 0.6);
+      ctx.closePath();
+      ctx.fill();
+    }
+    
+    ctx.restore();
+    
+    ctx.strokeStyle = "rgba(255, 250, 235, 0.4)";
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(96, 542);
+    ctx.lineTo(204, 542);
+    ctx.bezierCurveTo(230, 580, 250, 750, 284, 830);
+    ctx.lineTo(484, 830);
+    ctx.bezierCurveTo(495, 810, 505, 795, 512, 795);
+    ctx.lineTo(550, 795);
+    ctx.bezierCurveTo(580, 810, 600, 836, 622, 836);
+    ctx.lineTo(664, 836);
+    ctx.bezierCurveTo(690, 850, 710, 876, 734, 876);
+    ctx.lineTo(772, 876);
+    ctx.bezierCurveTo(780, 850, 764, 800, 764, 752);
+    ctx.lineTo(984, 752);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  function drawConcretePier(x, y, w, h, hasBaseplate = false) {
+    ctx.save();
+    const bodyGrad = ctx.createLinearGradient(0, 500, 0, 1135);
+    bodyGrad.addColorStop(0, "#EAE6DE");
+    bodyGrad.addColorStop(0.45, "#DDD7CC");
+    bodyGrad.addColorStop(1, "#BFB7A8");
+    
+    ctx.fillStyle = bodyGrad;
+    ctx.fillRect(x, y, w, h);
+
+    ctx.save();
+    ctx.beginPath(); ctx.rect(x, y, w, h); ctx.clip();
+    
+    for (let i = 0; i < 2000; i++) {
+      const px = 96 + (Math.sin(i * 13.5) * 0.5 + 0.5) * 900;
+      const py = 500 + (Math.cos(i * 17.3) * 0.5 + 0.5) * 650;
+      const size = 0.5 + (Math.sin(i * 3.1) * 0.5 + 0.5) * 2.0;
+      ctx.fillStyle = `rgba(110, 98, 82, ${0.1 + (Math.sin(i * 7.1) * 0.5 + 0.5) * 0.15})`;
+      ctx.beginPath();
+      ctx.arc(px, py, size, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    for (let i = 0; i < 300; i++) {
+      const px = 96 + (Math.sin(i * 17.1) * 0.5 + 0.5) * 900;
+      const py = 500 + (Math.cos(i * 29.3) * 0.5 + 0.5) * 650;
+      const s = 1 + (Math.sin(i * 11.3) * 0.5 + 0.5) * 2.5;
+      ctx.fillStyle = `rgba(80, 70, 55, ${0.15 + (Math.cos(i * 5.7) * 0.5 + 0.5) * 0.15})`;
+      ctx.beginPath();
+      ctx.moveTo(px, py);
+      ctx.lineTo(px + s, py + s * 0.5);
+      ctx.lineTo(px + s * 0.5, py + s);
+      ctx.lineTo(px - s * 0.2, py + s * 0.6);
+      ctx.closePath();
+      ctx.fill();
+    }
+    
+    ctx.restore();
+
+    if (hasBaseplate) {
+      const cx = x + w / 2;
+      const bpW = w * 0.72;
+      const bpX = cx - bpW / 2;
+      ctx.fillStyle = "#8B939E";
+      ctx.fillRect(bpX, y - 5, bpW, 5);
+      ctx.strokeStyle = INK; ctx.lineWidth = 1.3;
+      ctx.strokeRect(bpX, y - 5, bpW, 5);
+      [bpX + 4, bpX + bpW - 4].forEach(bx => {
+        ctx.fillStyle = "#3E434B";
+        ctx.fillRect(bx - 2, y - 8, 4, 3);
+      });
+    }
+    ctx.restore();
+  }
+
+  function drawSteelHColumn(x, yTop, yBot, width = 10) {
+    const fl = Math.max(2.2, width * 0.24);
+    ctx.save();
+    const webGrad = ctx.createLinearGradient(x - width / 2, 0, x + width / 2, 0);
+    webGrad.addColorStop(0, "#B8C0CA"); webGrad.addColorStop(0.5, "#8E97A3"); webGrad.addColorStop(1, "#6C7480");
+    ctx.fillStyle = webGrad; ctx.fillRect(x - width / 2, yTop, width, yBot - yTop);
+    ctx.fillStyle = "#D6DCE4"; ctx.fillRect(x - width / 2, yTop, fl, yBot - yTop);
+    ctx.fillStyle = "#5D6570"; ctx.fillRect(x + width / 2 - fl, yTop, fl, yBot - yTop);
+    ctx.strokeStyle = INK; ctx.lineWidth = 1.3; ctx.strokeRect(x - width / 2, yTop, width, yBot - yTop);
+    ctx.beginPath();
+    ctx.moveTo(x - width / 2 + fl, yTop); ctx.lineTo(x - width / 2 + fl, yBot);
+    ctx.moveTo(x + width / 2 - fl, yTop); ctx.lineTo(x + width / 2 - fl, yBot);
+    ctx.stroke();
+    const midY = (yTop + yBot) * 0.5;
+    if (yBot - yTop > 85) {
+      ctx.fillStyle = "#7D8692";
+      ctx.fillRect(x - width / 2 - 1.5, midY - 7, width + 3, 14);
+      ctx.strokeRect(x - width / 2 - 1.5, midY - 7, width + 3, 14);
+      ctx.fillStyle = INK;
+      [-3.5, 3.5].forEach(dy => {
+        ctx.beginPath(); ctx.arc(x - 2.2, midY + dy, 0.9, 0, Math.PI * 2); ctx.arc(x + 2.2, midY + dy, 0.9, 0, Math.PI * 2); ctx.fill();
+      });
+    }
+    ctx.restore();
+  }
+
+  function drawSteelMember(x1, y1, x2, y2, thickness = 4.2, shade = "#9AA3AF") {
+    const ang = Math.atan2(y2 - y1, x2 - x1);
+    const len = Math.hypot(x2 - x1, y2 - y1);
+    if (len < 1) return;
+    ctx.save(); ctx.translate(x1, y1); ctx.rotate(ang);
+    const grad = ctx.createLinearGradient(0, -thickness / 2, 0, thickness / 2);
+    grad.addColorStop(0, "#E3E7ED"); grad.addColorStop(0.45, shade); grad.addColorStop(1, "#5C6470");
+    ctx.fillStyle = grad; ctx.strokeStyle = INK; ctx.lineWidth = 1.1;
+    ctx.fillRect(0, -thickness / 2, len, thickness);
+    ctx.strokeRect(0, -thickness / 2, len, thickness);
+    ctx.strokeStyle = "rgba(255,255,255,0.45)"; ctx.lineWidth = 0.8;
+    ctx.beginPath(); ctx.moveTo(0, -thickness * 0.22); ctx.lineTo(len, -thickness * 0.22); ctx.stroke();
+    ctx.restore();
+  }
+
+  function drawGussetNode(x, y, radius = 5.5) {
+    ctx.save(); ctx.beginPath(); ctx.arc(x, y, radius, 0, Math.PI * 2);
+    ctx.fillStyle = "#7D8590"; ctx.fill(); ctx.strokeStyle = INK; ctx.lineWidth = 1.15; ctx.stroke();
+    ctx.fillStyle = "#E5E9F0";
+    for (let k = 0; k < 3; k++) {
+      const a = (k * Math.PI * 2) / 3 - Math.PI / 6;
+      ctx.beginPath(); ctx.arc(x + Math.cos(a) * (radius * 0.48), y + Math.sin(a) * (radius * 0.48), 0.95, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  function drawDetailedSteelTruss(x1, y1, x2, y2, depth = 24, bays = 8, withHandrail = true) {
+    const dx = x2 - x1, dy = y2 - y1;
+    const len = Math.hypot(dx, dy); const ux = dx / len, uy = dy / len;
+    let nx = -uy, ny = ux;
+    if (ny > 0) { nx = -nx; ny = -ny; }
+    const topA = { x: x1 + nx * (depth * 0.5), y: y1 + ny * (depth * 0.5) };
+    const topB = { x: x2 + nx * (depth * 0.5), y: y2 + ny * (depth * 0.5) };
+    const botA = { x: x1 - nx * (depth * 0.5), y: y1 - ny * (depth * 0.5) };
+    const botB = { x: x2 - nx * (depth * 0.5), y: y2 - ny * (depth * 0.5) };
+
+    if (withHandrail) {
+      const railH = 11;
+      const rA = { x: topA.x + nx * railH, y: topA.y + ny * railH };
+      const rB = { x: topB.x + nx * railH, y: topB.y + ny * railH };
+      drawSteelMember(rA.x, rA.y, rB.x, rB.y, 2.2, "#B4BCC6");
+      const mA = { x: topA.x + nx * (railH * 0.52), y: topA.y + ny * (railH * 0.52) };
+      const mB = { x: topB.x + nx * (railH * 0.52), y: topB.y + ny * (railH * 0.52) };
+      drawSteelMember(mA.x, mA.y, mB.x, mB.y, 1.7, "#9AA3AF");
+      for (let i = 0; i <= bays; i++) {
+        const u = i / bays;
+        const p0x = lerp(topA.x, topB.x, u), p0y = lerp(topA.y, topB.y, u);
+        const p1x = lerp(rA.x, rB.x, u), p1y = lerp(rA.y, rB.y, u);
+        drawSteelMember(p0x, p0y, p1x, p1y, 2.0, "#8A929E");
+      }
+    }
+
+    const topPts = [], botPts = [];
+    for (let i = 0; i <= bays; i++) {
+      const u = i / bays;
+      topPts.push({ x: lerp(topA.x, topB.x, u), y: lerp(topA.y, topB.y, u) });
+      botPts.push({ x: lerp(botA.x, botB.x, u), y: lerp(botA.y, botB.y, u) });
+    }
+    for (let i = 0; i <= bays; i++) drawSteelMember(topPts[i].x, topPts[i].y, botPts[i].x, botPts[i].y, 3.6, "#8F98A4");
+    for (let i = 0; i < bays; i++) {
+      if (i % 2 === 0) drawSteelMember(botPts[i].x, botPts[i].y, topPts[i + 1].x, topPts[i + 1].y, 3.8, "#A3ACB8");
+      else drawSteelMember(topPts[i].x, topPts[i].y, botPts[i + 1].x, botPts[i + 1].y, 3.8, "#A3ACB8");
+    }
+    drawSteelMember(topA.x, topA.y, topB.x, topB.y, 6.2, "#B4BCC8");
+    drawSteelMember(botA.x, botA.y, botB.x, botB.y, 6.6, "#9AA3B0");
+    for (let i = 0; i <= bays; i++) {
+      drawGussetNode(topPts[i].x, topPts[i].y, 4.6);
+      drawGussetNode(botPts[i].x, botPts[i].y, 4.8);
+    }
+  }
+
+  function drawGearWheel(cx, cy, outerR, teethCount, angleRad, fillCol = "#8E96A2") {
+    ctx.save(); ctx.translate(cx, cy); ctx.rotate(angleRad);
+    const innerR = outerR * 0.84;
+    ctx.beginPath();
+    const step = (Math.PI * 2) / teethCount;
+    for (let i = 0; i < teethCount; i++) {
+      const a0 = i * step, a1 = a0 + step * 0.22, a2 = a0 + step * 0.34, a3 = a0 + step * 0.66, a4 = a0 + step * 0.78;
+      if (i === 0) ctx.moveTo(innerR * Math.cos(a0), innerR * Math.sin(a0));
+      else ctx.lineTo(innerR * Math.cos(a0), innerR * Math.sin(a0));
+      ctx.lineTo(innerR * Math.cos(a1), innerR * Math.sin(a1));
+      ctx.lineTo(outerR * Math.cos(a2), outerR * Math.sin(a2));
+      ctx.lineTo(outerR * Math.cos(a3), outerR * Math.sin(a3));
+      ctx.lineTo(innerR * Math.cos(a4), innerR * Math.sin(a4));
+    }
+    ctx.closePath(); ctx.fillStyle = fillCol; ctx.fill(); ctx.strokeStyle = INK; ctx.lineWidth = 1.25; ctx.stroke();
+    ctx.beginPath(); ctx.arc(0, 0, outerR * 0.38, 0, Math.PI * 2); ctx.fillStyle = "#D4DAE2"; ctx.fill(); ctx.stroke();
+    ctx.beginPath(); ctx.arc(0, 0, outerR * 0.14, 0, Math.PI * 2); ctx.fillStyle = INK; ctx.fill();
+    ctx.restore();
+  }
+
+  function drawTrilobeRotor(cx, cy, r, angleRad, fillCol = "#8A93A0") {
+    ctx.save(); ctx.translate(cx, cy); ctx.rotate(angleRad);
+    ctx.beginPath();
+    const N = 60;
+    for (let i = 0; i <= N; i++) {
+      const a = (i / N) * Math.PI * 2;
+      const rr = r * (0.74 + 0.26 * Math.cos(3 * a));
+      const px = Math.cos(a) * rr, py = Math.sin(a) * rr;
+      if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+    }
+    ctx.closePath(); ctx.fillStyle = fillCol; ctx.fill(); ctx.strokeStyle = INK; ctx.lineWidth = 1.0; ctx.stroke();
+    ctx.beginPath(); ctx.arc(0, 0, r * 0.20, 0, Math.PI * 2); ctx.fillStyle = "#3E434B"; ctx.fill();
+    ctx.restore();
+  }
+
+  function drawCentrifugalFan(cx, cy, r, angleRad, accentColor = BLUE, exhaustDir = "up") {
+    ctx.save();
+    ctx.fillStyle = "#B8C0CA"; ctx.strokeStyle = INK; ctx.lineWidth = 1.5;
+    if (exhaustDir === "up") {
+      ctx.fillRect(cx + r * 0.2, cy - r * 1.45, r * 0.65, r * 0.9); ctx.strokeRect(cx + r * 0.2, cy - r * 1.45, r * 0.65, r * 0.9);
+    } else {
+      ctx.fillRect(cx - r * 1.45, cy - r * 0.75, r * 0.9, r * 0.62); ctx.strokeRect(cx - r * 1.45, cy - r * 0.75, r * 0.9, r * 0.62);
+    }
+    const grad = ctx.createRadialGradient(cx - 4, cy - 4, 2, cx, cy, r);
+    grad.addColorStop(0, "#F3F5F8"); grad.addColorStop(1, "#8D96A3");
+    ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.fillStyle = grad; ctx.fill(); ctx.stroke();
+    ctx.beginPath(); ctx.arc(cx, cy, r * 0.66, 0, Math.PI * 2); ctx.fillStyle = "#FFFFFF"; ctx.fill(); ctx.strokeStyle = accentColor; ctx.lineWidth = 1.4; ctx.stroke();
+    ctx.save(); ctx.translate(cx, cy); ctx.rotate(angleRad); ctx.strokeStyle = accentColor; ctx.lineWidth = 2.0;
+    for (let b = 0; b < 8; b++) {
+      const a = (b * Math.PI) / 4;
+      ctx.beginPath(); ctx.moveTo(Math.cos(a) * 3, Math.sin(a) * 3);
+      ctx.quadraticCurveTo(Math.cos(a + 0.35) * (r * 0.42), Math.sin(a + 0.35) * (r * 0.42), Math.cos(a + 0.15) * (r * 0.60), Math.sin(a + 0.15) * (r * 0.60));
+      ctx.stroke();
+    }
+    ctx.restore();
+    ctx.beginPath(); ctx.arc(cx, cy, 3.2, 0, Math.PI * 2); ctx.fillStyle = INK; ctx.fill();
+    ctx.restore();
+  }
+
+  // =========================================================================
+  // STATIC CACHE FOR 60FPS
+  // =========================================================================
+  let terrainCache = null;
+
+  function buildTerrainCache() {
+    terrainCache = document.createElement("canvas");
+    terrainCache.width = canvas.width;
+    terrainCache.height = canvas.height;
+    const oldCtx = ctx;
+    ctx = terrainCache.getContext("2d");
+
+    drawSiteEarthworks();
+    drawConcretePier(96, 1096, 888, 39, false);
+    drawConcretePier(112, 542, 92, 554, true);
+    drawConcretePier(284, 830, 200, 266, true);
+    drawConcretePier(512, 795, 38, 301, true);
+    drawConcretePier(622, 836, 42, 260, true);
+    drawConcretePier(734, 876, 38, 220, true);
+    drawConcretePier(786, 1012, 186, 84, true);
+    drawConcretePier(764, 752, 208, 344, true);
+
+    ctx = oldCtx;
+  }
+
+  // =========================================================================
+  // 4. BAND 1 — HEADER
+  // =========================================================================
+  function renderHeader() {
+    drawCenteredFittedText("Turning raw limestone into Portland clinker at 1,450 °C:", 540, 74, 956, 39, "400", "normal", INK);
+    drawCenteredFittedText("a single long rotary kiln, or a 5-stage cyclone preheater with an inclined rotary kiln?", 540, 122, 956, 38, "400", "normal", INK);
+    drawCenteredFittedText("5-stage cyclone preheater & precalciner (885 °C), Ø4.8 × 72 m rotary kiln (3.5% slope, 1,450 °C), grate cooler & 3,000 MJ/t heat balance; 1,200× slower.", 540, 162, 880, 21, "400", "normal", MUTED);
+    renderHeaderBrandLockup(96, 214);
+    ctx.save(); ctx.textAlign = "right"; ctx.fillStyle = INK; ctx.font = `700 28px ${SERIF}`;
+    ctx.fillText("Rotary Kiln Clinkerization", 984, 214); ctx.restore();
+  }
+
+  // =========================================================================
+  // 5. BAND 2 — CEMENT PLANT SCENE
+  // =========================================================================
+  function renderCementPlantScene(state) {
+    const fx = 96, fy = 248, fw = 888, fh = 887;
+    const accent = state.mode === "red" ? RED : BLUE;
+
+    ctx.save();
+    ctx.beginPath(); ctx.rect(fx, fy, fw, fh); ctx.fillStyle = "#FAFAF8"; ctx.fill(); ctx.clip();
+
+    const skyG = ctx.createLinearGradient(0, fy, 0, fy + 900);
+    skyG.addColorStop(0, "#FFF9E6"); skyG.addColorStop(0.28, "#FDECC4");
+    skyG.addColorStop(0.6, "#F7D6A0"); skyG.addColorStop(1, "#EFC486");
+    ctx.fillStyle = skyG; ctx.fillRect(fx, fy, fw, fh);
+
+    const sunCX = fx + fw * 0.74, sunCY = fy + 138;
+    const sunGlow = ctx.createRadialGradient(sunCX, sunCY, 8, sunCX, sunCY, 240);
+    sunGlow.addColorStop(0, "rgba(255, 250, 215, 0.95)"); sunGlow.addColorStop(0.16, "rgba(255, 236, 170, 0.55)");
+    sunGlow.addColorStop(0.45, "rgba(255, 214, 135, 0.18)"); sunGlow.addColorStop(1, "rgba(255, 205, 125, 0)");
+    ctx.fillStyle = sunGlow; ctx.beginPath(); ctx.arc(sunCX, sunCY, 240, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.arc(sunCX, sunCY, 44, 0, Math.PI * 2); ctx.fillStyle = "#FFFBDF"; ctx.fill();
+
+    ctx.fillStyle = "rgba(206, 165, 118, 0.55)";
+    ctx.beginPath(); ctx.moveTo(fx, 1024); ctx.lineTo(fx + 80, 918); ctx.lineTo(fx + 180, 968);
+    ctx.lineTo(fx + 300, 884); ctx.lineTo(fx + 430, 958); ctx.lineTo(fx + 540, 906);
+    ctx.lineTo(fx + 672, 972); ctx.lineTo(fx + 790, 894); ctx.lineTo(fx + 888, 962);
+    ctx.lineTo(fx + 888, 1050); ctx.lineTo(fx, 1050); ctx.closePath(); ctx.fill();
+
+    ctx.fillStyle = "rgba(176, 134, 94, 0.55)";
+    ctx.beginPath(); ctx.moveTo(fx, 1044); ctx.lineTo(fx + 140, 1002); ctx.lineTo(fx + 280, 1040);
+    ctx.lineTo(fx + 430, 1006); ctx.lineTo(fx + 590, 1042); ctx.lineTo(fx + 740, 1010);
+    ctx.lineTo(fx + 888, 1038); ctx.lineTo(fx + 888, 1096); ctx.lineTo(fx, 1096); ctx.closePath(); ctx.fill();
+
+    const groundG = ctx.createLinearGradient(0, 1040, 0, fy + fh);
+    groundG.addColorStop(0, "#E2CFA8"); groundG.addColorStop(0.5, "#CDB98F"); groundG.addColorStop(1, "#B3A075");
+    ctx.fillStyle = groundG; ctx.fillRect(fx, 1040, fw, fy + fh - 1040);
+
+    const haze = ctx.createLinearGradient(0, 980, 0, 1090);
+    haze.addColorStop(0, "rgba(255, 244, 214, 0)"); haze.addColorStop(0.5, "rgba(255, 244, 214, 0.45)"); haze.addColorStop(1, "rgba(255, 244, 214, 0)");
+    ctx.fillStyle = haze; ctx.fillRect(fx, 980, fw, 110);
+
+    ctx.fillStyle = "rgba(92, 72, 55, 0.35)";
+    ctx.fillRect(fx + 120, 1032, 22, 7); ctx.fillRect(fx + 126, 1026, 10, 7);
+    ctx.fillRect(fx + 700, 1030, 20, 6); ctx.fillRect(fx + 705, 1025, 9, 6);
+
+    ctx.save(); ctx.globalAlpha = 0.026; drawKinetiaIsotype(585, 435, 96, KINETIA_DARK); ctx.restore();
+
+    ctx.save();
+    ctx.strokeStyle = "rgba(22, 24, 26, 0.09)"; ctx.setLineDash([4, 6]); ctx.lineWidth = 1.0;
+    [
+      { y: 1096, lbl: "EL +0.0 m",  x: fx + 8 },
+      { y: 830,  lbl: "EL +18.0 m", x: fx + 8 },
+      { y: 561,  lbl: "EL +42.0 m", x: fx + 8 },
+      { y: 282,  lbl: "EL +68.0 m", x: 492 }
+    ].forEach(el => {
+      ctx.beginPath(); ctx.moveTo(fx, el.y); ctx.lineTo(fx + fw, el.y); ctx.stroke();
+      ctx.fillStyle = "rgba(85, 90, 96, 0.55)"; ctx.font = `400 11.5px ${SERIF}`; ctx.textAlign = "left"; ctx.fillText(el.lbl, el.x, el.y - 4);
+    });
+    ctx.restore();
+
+    // Caché: dibujar el terreno pre-renderizado en vez de recalcular la textura
+    if (!terrainCache) buildTerrainCache();
+    ctx.drawImage(terrainCache, 0, 0);
+
+    const siloXs = [798, 868, 938], siloR = 30, siloTopY = 432, siloCylBotY = 678, coneBotY = 736;
+    drawDetailedSteelTruss(762, 412, 974, 412, 20, 7, true);
+    ctx.fillStyle = "#D4DBE3"; ctx.strokeStyle = INK; ctx.lineWidth = 1.5;
+    ctx.fillRect(914, 370, 44, 30); ctx.strokeRect(914, 370, 44, 30);
+    ctx.fillStyle = "#8C95A2"; ctx.fillRect(928, 355, 12, 15); ctx.strokeRect(928, 355, 12, 15);
+
+    siloXs.forEach((sx, idx) => {
+      const sGrad = ctx.createLinearGradient(sx - siloR, 0, sx + siloR, 0);
+      sGrad.addColorStop(0, "#E7EAEE"); sGrad.addColorStop(0.35, "#F9FAFB"); sGrad.addColorStop(0.75, "#CFD5DD"); sGrad.addColorStop(1, "#A8B0BC");
+      ctx.fillStyle = sGrad; ctx.strokeStyle = INK; ctx.lineWidth = 1.7;
+      ctx.fillRect(sx - siloR, siloTopY, siloR * 2, siloCylBotY - siloTopY);
+      ctx.strokeRect(sx - siloR, siloTopY, siloR * 2, siloCylBotY - siloTopY);
+      ctx.strokeStyle = "rgba(22, 24, 26, 0.25)"; ctx.lineWidth = 1.0;
+      for (let ry = siloTopY + 34; ry < siloCylBotY; ry += 34) { ctx.beginPath(); ctx.moveTo(sx - siloR, ry); ctx.lineTo(sx + siloR, ry); ctx.stroke(); }
+      ctx.beginPath(); ctx.moveTo(sx - siloR + 3, siloCylBotY); ctx.lineTo(sx + siloR - 3, siloCylBotY);
+      ctx.lineTo(sx + 7, coneBotY); ctx.lineTo(sx - 7, coneBotY); ctx.closePath();
+      ctx.fillStyle = "#B8C0CA"; ctx.fill(); ctx.strokeStyle = INK; ctx.lineWidth = 1.5; ctx.stroke();
+      ctx.fillStyle = KINETIA_DARK; ctx.fillRect(sx - 6, coneBotY, 12, 12); ctx.strokeRect(sx - 6, coneBotY, 12, 12);
+
+      const slotW = 16, slotTop = siloTopY + 18, slotBot = siloCylBotY - 14, slotH = slotBot - slotTop;
+      ctx.fillStyle = "#FFFFFF"; ctx.strokeStyle = INK; ctx.lineWidth = 1.2;
+      ctx.fillRect(sx - slotW / 2, slotTop, slotW, slotH); ctx.strokeRect(sx - slotW / 2, slotTop, slotW, slotH);
+      const levelRatio = clamp(state.siloFillRatio - idx * 0.08, 0.35, 0.92);
+      const fillH = slotH * levelRatio;
+      const fillGrad = ctx.createLinearGradient(0, slotBot - fillH, 0, slotBot);
+      fillGrad.addColorStop(0, KINETIA_MID); fillGrad.addColorStop(1, KINETIA_DARK);
+      ctx.fillStyle = fillGrad; ctx.fillRect(sx - slotW / 2 + 1, slotBot - fillH, slotW - 2, fillH);
+      ctx.strokeStyle = "rgba(22, 24, 26, 0.35)"; ctx.lineWidth = 0.9;
+      for (let t = 0.25; t <= 0.75; t += 0.25) { const ty = slotBot - slotH * t; ctx.beginPath(); ctx.moveTo(sx - slotW / 2, ty); ctx.lineTo(sx - slotW / 2 + 5, ty); ctx.stroke(); }
+    });
+
+    drawDetailedSteelTruss(746, 750, 746, 405, 16, 11, false);
+
+    ctx.strokeStyle = KINETIA_DARK; ctx.lineWidth = 6.0;
+    ctx.beginPath(); ctx.moveTo(165, 1082); ctx.lineTo(746, 1082); ctx.lineTo(746, 405); ctx.lineTo(938, 405); ctx.stroke();
+    ctx.strokeStyle = KINETIA_LIGHT; ctx.lineWidth = 2.4;
+    ctx.beginPath(); ctx.moveTo(165, 1082); ctx.lineTo(746, 1082); ctx.lineTo(746, 405); ctx.lineTo(938, 405); ctx.stroke();
+    drawFlowChevrons([[165, 1082], [746, 1082], [746, 405], [938, 405]], state.beltPhase, KINETIA_DARK, 7, 4.2);
+
+    const colXs = [292, 384, 476], floorYs = [282, 375, 468, 561, 654, 747, 828];
+    colXs.forEach(cx => drawSteelHColumn(cx, 272, 830, 10));
+    floorYs.forEach((fyFloor, fIdx) => {
+      drawSteelMember(286, fyFloor, 482, fyFloor, 5.5, "#9BA4B0");
+      if (fIdx < floorYs.length - 1) {
+        ctx.strokeStyle = "#6C7480"; ctx.lineWidth = 1.2; ctx.beginPath();
+        ctx.moveTo(278, fyFloor - 11); ctx.lineTo(490, fyFloor - 11);
+        for (let rx = 280; rx <= 488; rx += 26) { ctx.moveTo(rx, fyFloor); ctx.lineTo(rx, fyFloor - 11); }
+        ctx.stroke();
+      }
+    });
+    for (let f = 0; f < floorYs.length - 1; f++) {
+      const yA = floorYs[f] + 3, yB = floorYs[f + 1] - 3;
+      const bayLeft = (f % 2 === 0) ? 297 : 389, bayRight = (f % 2 === 0) ? 379 : 471;
+      drawSteelMember(bayLeft, yA, bayRight, yB, 3.0, "#A2ABB8");
+      drawSteelMember(bayRight, yA, bayLeft, yB, 3.0, "#A2ABB8");
+      drawGussetNode((bayLeft + bayRight) * 0.5, (yA + yB) * 0.5, 4.5);
+    }
+    ctx.strokeStyle = INK; ctx.lineWidth = 1.3;
+    ctx.beginPath(); ctx.moveTo(281, 276); ctx.lineTo(281, 826); ctx.moveTo(275, 276); ctx.lineTo(275, 826); ctx.stroke();
+    for (let ly = 284; ly < 824; ly += 10) { ctx.beginPath(); ctx.moveTo(275, ly); ctx.lineTo(281, ly); ctx.stroke(); }
+
+    const cyclones = [
+      { id: 1, cx: 336, cy: 318 }, { id: 2, cx: 430, cy: 396 }, { id: 3, cx: 336, cy: 478 }, { id: 4, cx: 430, cy: 560 }, { id: 5, cx: 336, cy: 642 }
+    ];
+    ctx.save();
+    for (let i = cyclones.length - 1; i >= 1; i--) {
+      const lower = cyclones[i], upper = cyclones[i - 1];
+      const heatRatio = i / 4, ductColor = heatRatio > 0.5 ? RED : "#D95B38";
+      ctx.strokeStyle = INK; ctx.lineWidth = 10.5; ctx.lineCap = "round"; ctx.lineJoin = "round";
+      ctx.beginPath(); ctx.moveTo(lower.cx, lower.cy - 22); ctx.lineTo(lower.cx, upper.cy + 2); ctx.lineTo(upper.cx, upper.cy + 2); ctx.stroke();
+      ctx.strokeStyle = ductColor; ctx.lineWidth = 7.2;
+      ctx.beginPath(); ctx.moveTo(lower.cx, lower.cy - 22); ctx.lineTo(lower.cx, upper.cy + 2); ctx.lineTo(upper.cx, upper.cy + 2); ctx.stroke();
+      drawFlowChevrons([[lower.cx, lower.cy - 22], [lower.cx, upper.cy + 2], [upper.cx, upper.cy + 2]], state.gasPhase, "#FFFFFF", 3, 3.4);
+    }
+    ctx.restore();
+
+    ctx.strokeStyle = INK; ctx.lineWidth = 10;
+    ctx.beginPath(); ctx.moveTo(336, 294); ctx.lineTo(336, 274); ctx.lineTo(256, 274); ctx.stroke();
+    ctx.strokeStyle = "#E06D44"; ctx.lineWidth = 6.8;
+    ctx.beginPath(); ctx.moveTo(336, 294); ctx.lineTo(336, 274); ctx.lineTo(256, 274); ctx.stroke();
+    drawCentrifugalFan(238, 286, 19, state.fanAngleRad, RED, "up");
+    drawArrow(246, 256, 246, 236, RED, 2.3, 7.5);
+
+    cyclones.forEach((cyc, idx) => {
+      const w = 44, cylH = 26, coneH = 30, heatAlpha = 0.14 + idx * 0.08;
+      const nextTarget = idx < cyclones.length - 1 ? { x: cyclones[idx + 1].cx, y: cyclones[idx + 1].cy - 10 } : { x: 416, y: 695 };
+      ctx.strokeStyle = INK; ctx.lineWidth = 5.4;
+      ctx.beginPath(); ctx.moveTo(cyc.cx, cyc.cy + cylH / 2 + coneH); ctx.lineTo(cyc.cx, nextTarget.y - 12); ctx.lineTo(nextTarget.x, nextTarget.y); ctx.stroke();
+      ctx.strokeStyle = idx >= 2 ? "#F2A58D" : "#B8D0F0"; ctx.lineWidth = 3.0;
+      ctx.beginPath(); ctx.moveTo(cyc.cx, cyc.cy + cylH / 2 + coneH); ctx.lineTo(cyc.cx, nextTarget.y - 12); ctx.lineTo(nextTarget.x, nextTarget.y); ctx.stroke();
+
+      const fvX = cyc.cx, fvY = cyc.cy + cylH / 2 + coneH + 10;
+      ctx.fillStyle = "#5E6672"; ctx.fillRect(fvX - 4.5, fvY - 3.5, 9, 7); ctx.strokeStyle = INK; ctx.lineWidth = 1.2; ctx.strokeRect(fvX - 4.5, fvY - 3.5, 9, 7);
+      const armAng = 0.35 + state.flapOsc * 0.22 * (idx % 2 === 0 ? 1 : -1);
+      ctx.beginPath(); ctx.moveTo(fvX + 4, fvY); ctx.lineTo(fvX + 4 + Math.cos(armAng) * 11, fvY + Math.sin(armAng) * 11); ctx.stroke();
+      ctx.beginPath(); ctx.arc(fvX + 4 + Math.cos(armAng) * 11, fvY + Math.sin(armAng) * 11, 2.5, 0, Math.PI * 2); ctx.fillStyle = RED; ctx.fill();
+
+      const cGrad = ctx.createLinearGradient(cyc.cx - w / 2, 0, cyc.cx + w / 2, 0);
+      cGrad.addColorStop(0, "#D4DAE2"); cGrad.addColorStop(0.45, "#F6F7F9"); cGrad.addColorStop(1, "#9BA4B0");
+      ctx.beginPath(); ctx.moveTo(cyc.cx - w / 2, cyc.cy - cylH / 2); ctx.lineTo(cyc.cx + w / 2, cyc.cy - cylH / 2);
+      ctx.lineTo(cyc.cx + w / 2, cyc.cy + cylH / 2); ctx.lineTo(cyc.cx + 4, cyc.cy + cylH / 2 + coneH);
+      ctx.lineTo(cyc.cx - 4, cyc.cy + cylH / 2 + coneH); ctx.lineTo(cyc.cx - w / 2, cyc.cy + cylH / 2); ctx.closePath();
+      ctx.fillStyle = cGrad; ctx.fill(); ctx.strokeStyle = INK; ctx.lineWidth = 1.6; ctx.stroke();
+      ctx.fillStyle = `rgba(200, 50, 40, ${heatAlpha.toFixed(2)})`; ctx.fill();
+
+      ctx.save(); ctx.beginPath(); ctx.ellipse(cyc.cx, cyc.cy + 4, w * 0.30, 14, 0, 0, Math.PI * 2);
+      ctx.fillStyle = "#FFF7F4"; ctx.fill(); ctx.strokeStyle = INK; ctx.lineWidth = 1.0; ctx.stroke();
+      ctx.strokeStyle = idx >= 2 ? RED : BLUE; ctx.lineWidth = 1.4;
+      const vShift = ((state.gasPhase * 2 + idx * 0.3) % 1) * 6;
+      for (let v = -6; v <= 6; v += 6) { ctx.beginPath(); ctx.ellipse(cyc.cx, cyc.cy + 3 + v + vShift * 0.4, w * 0.22, 3.2, 0, 0, Math.PI); ctx.stroke(); }
+      ctx.restore();
+
+      ctx.fillStyle = "#7D8692"; ctx.fillRect(cyc.cx - 7, cyc.cy - cylH / 2 - 5, 14, 11); ctx.strokeRect(cyc.cx - 7, cyc.cy - cylH / 2 - 5, 14, 11);
+    });
+
+    const pcX = 402, pcY = 674, pcW = 66, pcH = 148;
+    ctx.fillStyle = "#B4BCC8"; ctx.strokeStyle = INK; ctx.lineWidth = 1.8;
+    ctx.fillRect(pcX, pcY, pcW, pcH); ctx.strokeRect(pcX, pcY, pcW, pcH);
+    ctx.save(); ctx.beginPath(); ctx.rect(pcX + 7, pcY + 8, pcW - 14, pcH - 16); ctx.fillStyle = "#FFF0EA"; ctx.fill(); ctx.clip();
+    const pcGlow = ctx.createRadialGradient(pcX + pcW / 2, pcY + pcH * 0.62, 4, pcX + pcW / 2, pcY + pcH * 0.5, 65);
+    pcGlow.addColorStop(0, "#FF6A3D"); pcGlow.addColorStop(0.55, "rgba(200, 50, 40, 0.78)"); pcGlow.addColorStop(1, "rgba(200, 50, 40, 0.22)");
+    ctx.fillStyle = pcGlow; ctx.fillRect(pcX + 7, pcY + 8, pcW - 14, pcH - 16);
+    for (let p = 0; p < 14; p++) {
+      const py = pcY + pcH - 14 - (((state.gasPhase * 1.4 + p * 0.17) % 1) * (pcH - 28));
+      const px = pcX + pcW / 2 + Math.sin(py * 0.14 + p) * 16;
+      ctx.beginPath(); ctx.arc(px, py, 2.3, 0, Math.PI * 2); ctx.fillStyle = py < pcY + pcH * 0.45 ? "#FFF4D6" : "#FFFFFF"; ctx.fill();
+    }
+    ctx.restore();
+    ctx.strokeStyle = RED; ctx.lineWidth = 1.6; ctx.strokeRect(pcX + 7, pcY + 8, pcW - 14, pcH - 16);
+
+    [pcY + 95, pcY + 118].forEach(by => {
+      ctx.fillStyle = "#3E434B"; ctx.fillRect(pcX - 10, by - 3, 18, 6); drawArrow(pcX + 8, by, pcX + 28, by - 4, RED, 2.2, 6.5);
+    });
+    ctx.strokeStyle = INK; ctx.lineWidth = 11;
+    ctx.beginPath(); ctx.moveTo(pcX + pcW / 2, pcY); ctx.lineTo(pcX + pcW / 2, 654); ctx.lineTo(484, 654); ctx.lineTo(484, 718); ctx.stroke();
+    ctx.strokeStyle = RED; ctx.lineWidth = 7.4;
+    ctx.beginPath(); ctx.moveTo(pcX + pcW / 2, pcY); ctx.lineTo(pcX + pcW / 2, 654); ctx.lineTo(484, 654); ctx.lineTo(484, 718); ctx.stroke();
+
+    drawSteelHColumn(122, 435, 542, 8); drawSteelHColumn(194, 435, 542, 8);
+    drawSteelMember(118, 495, 198, 495, 4.5, "#9BA4B0");
+    drawSteelMember(126, 440, 190, 492, 3.0, "#A2ABB8"); drawSteelMember(190, 440, 126, 492, 3.0, "#A2ABB8");
+
+    ctx.beginPath(); ctx.moveTo(114, 342); ctx.lineTo(202, 342); ctx.lineTo(186, 412); ctx.lineTo(130, 412); ctx.closePath();
+    const hopGrad = ctx.createLinearGradient(114, 0, 202, 0);
+    hopGrad.addColorStop(0, "#CDD4DE"); hopGrad.addColorStop(0.5, "#EEF1F5"); hopGrad.addColorStop(1, "#9BA4B2");
+    ctx.fillStyle = hopGrad; ctx.fill(); ctx.strokeStyle = INK; ctx.lineWidth = 1.7; ctx.stroke();
+    [136, 158, 180].forEach(rx => {
+      ctx.beginPath(); ctx.moveTo(rx, 342); ctx.lineTo(158 + (rx - 158) * 0.65, 412); ctx.strokeStyle = "rgba(22, 24, 26, 0.35)"; ctx.lineWidth = 1.4; ctx.stroke();
+    });
+    for (let r = 0; r < 7; r++) {
+      const drop = ((state.beltPhase * 1.6 + r * 0.23) % 1);
+      const rx = 132 + (r % 4) * 16 + Math.sin(r * 2.1) * 4;
+      const ry = 316 + drop * 30;
+      ctx.beginPath(); ctx.arc(rx, ry, 4.2, 0, Math.PI * 2); ctx.fillStyle = "#8C939E"; ctx.fill(); ctx.strokeStyle = INK; ctx.lineWidth = 1.0; ctx.stroke();
+    }
+    ctx.fillStyle = "#D4DBE3"; ctx.strokeStyle = INK; ctx.lineWidth = 1.7;
+    ctx.fillRect(122, 412, 72, 46); ctx.strokeRect(122, 412, 72, 46);
+    ctx.fillStyle = "#FFFFFF"; ctx.fillRect(129, 418, 58, 34); ctx.strokeRect(129, 418, 58, 34);
+    drawGearWheel(146, 435, 13.5, 10, state.crusherAngleRad, "#8C96A4");
+    drawGearWheel(170, 435, 13.5, 10, -state.crusherAngleRad + 0.31, "#8C96A4");
+
+    const convStart = { x: 162, y: 472 }, convEnd = { x: 314, y: 298 };
+    drawSteelHColumn(238, 396, 561, 7); drawSteelMember(238, 465, 290, 468, 3.2, "#9AA3B0");
+    drawDetailedSteelTruss(convStart.x, convStart.y + 10, convEnd.x, convEnd.y + 10, 20, 7, true);
+    ctx.strokeStyle = INK; ctx.lineWidth = 5.0;
+    ctx.beginPath(); ctx.moveTo(convStart.x, convStart.y); ctx.lineTo(convEnd.x, convEnd.y); ctx.stroke();
+    ctx.strokeStyle = BLUE; ctx.lineWidth = 2.2;
+    ctx.beginPath(); ctx.moveTo(convStart.x, convStart.y - 2); ctx.lineTo(convEnd.x, convEnd.y - 2); ctx.stroke();
+    [convStart, convEnd].forEach(pt => {
+      ctx.beginPath(); ctx.arc(pt.x, pt.y + 2, 6.5, 0, Math.PI * 2); ctx.fillStyle = "#6C7480"; ctx.fill(); ctx.strokeStyle = INK; ctx.lineWidth = 1.4; ctx.stroke();
+    });
+    for (let k = 0; k < 9; k++) {
+      const u = ((state.beltPhase + k / 9) % 1);
+      const px = lerp(convStart.x + 6, convEnd.x - 6, u), py = lerp(convStart.y - 4, convEnd.y - 4, u);
+      ctx.beginPath(); ctx.arc(px, py, 2.8, 0, Math.PI * 2); ctx.fillStyle = BLUE; ctx.fill();
+    }
+
+    const tertStart = { x: 806, y: 782 }, tertEnd = { x: 474, y: 696 };
+    drawSteelHColumn(556, 718, 795, 7); drawSteelHColumn(688, 752, 836, 7);
+    drawDetailedSteelTruss(tertEnd.x, tertEnd.y - 16, tertStart.x, tertStart.y - 16, 18, 10, false);
+    ctx.strokeStyle = INK; ctx.lineWidth = 11.5;
+    ctx.beginPath(); ctx.moveTo(tertStart.x, tertStart.y); ctx.lineTo(tertEnd.x, tertEnd.y); ctx.stroke();
+    ctx.strokeStyle = RED; ctx.lineWidth = 8.0;
+    ctx.beginPath(); ctx.moveTo(tertStart.x, tertStart.y); ctx.lineTo(tertEnd.x, tertEnd.y); ctx.stroke();
+    drawFlowChevrons([[tertStart.x, tertStart.y], [tertEnd.x, tertEnd.y]], state.gasPhase, "#FFFFFF", 5, 3.8);
+
+    const kStart = { x: 484, y: 726 }, kEnd = { x: 792, y: 842 };
+    const kAngle = Math.atan2(kEnd.y - kStart.y, kEnd.x - kStart.x);
+    const kLen = Math.hypot(kEnd.x - kStart.x, kEnd.y - kStart.y);
+    const kR = 31;
+
+    ctx.fillStyle = "#C6CED8"; ctx.strokeStyle = INK; ctx.lineWidth = 1.7;
+    ctx.fillRect(466, 696, 28, 62); ctx.strokeRect(466, 696, 28, 62);
+
+    const tyreFractions = [0.16, 0.49, 0.82];
+    tyreFractions.forEach(tf => {
+      const tx = lerp(kStart.x, kEnd.x, tf), ty = lerp(kStart.y, kEnd.y, tf);
+      const nx = -Math.sin(kAngle), ny = Math.cos(kAngle);
+      const contactX = tx + nx * (kR + 6), contactY = ty + ny * (kR + 6);
+      ctx.fillStyle = "#7D8590"; ctx.strokeStyle = INK; ctx.lineWidth = 1.4;
+      ctx.fillRect(contactX - 20, contactY + 4, 40, 12); ctx.strokeRect(contactX - 20, contactY + 4, 40, 12);
+      [-11, 11].forEach(dx => {
+        ctx.beginPath(); ctx.arc(contactX + dx, contactY + 3, 7.2, 0, Math.PI * 2); ctx.fillStyle = "#D4DCE6"; ctx.fill(); ctx.stroke();
+        ctx.beginPath(); ctx.arc(contactX + dx, contactY + 3, 2.5, 0, Math.PI * 2); ctx.fillStyle = INK; ctx.fill();
+      });
+    });
+
+    const gearX = lerp(kStart.x, kEnd.x, 0.43), gearY = lerp(kStart.y, kEnd.y, 0.43);
+    drawGearWheel(gearX - 6, gearY + kR + 13, 13, 12, -state.kilnAngleRad * 3.2, "#7C8592");
+    ctx.fillStyle = KINETIA_DARK; ctx.strokeStyle = INK; ctx.lineWidth = 1.4;
+    ctx.fillRect(gearX - 38, gearY + kR + 7, 24, 15); ctx.strokeRect(gearX - 38, gearY + kR + 7, 24, 15);
+
+    ctx.save();
+    ctx.translate(kStart.x, kStart.y); ctx.rotate(kAngle);
+    const shellGrad = ctx.createLinearGradient(0, -kR, 0, kR);
+    shellGrad.addColorStop(0, "#E4E8EE"); shellGrad.addColorStop(0.35, "#B5BDC8"); shellGrad.addColorStop(0.75, "#838C98"); shellGrad.addColorStop(1, "#5A626E");
+    ctx.fillStyle = shellGrad; ctx.strokeStyle = INK; ctx.lineWidth = 2.0;
+    ctx.fillRect(0, -kR, kLen, kR * 2); ctx.strokeRect(0, -kR, kLen, kR * 2);
+
+    const thermalShell = ctx.createLinearGradient(kLen * 0.45, 0, kLen, 0);
+    thermalShell.addColorStop(0, "rgba(200, 50, 40, 0.0)");
+    thermalShell.addColorStop(0.65, `rgba(200, 50, 40, ${(0.22 * state.sinterGlow).toFixed(2)})`);
+    thermalShell.addColorStop(1, `rgba(200, 50, 40, ${(0.38 * state.sinterGlow).toFixed(2)})`);
+    ctx.fillStyle = thermalShell; ctx.fillRect(kLen * 0.45, -kR, kLen * 0.55, kR * 2);
+
+    ctx.strokeStyle = "rgba(22, 24, 26, 0.35)"; ctx.lineWidth = 1.1;
+    for (let sx = 24; sx < kLen; sx += 26) { ctx.beginPath(); ctx.moveTo(sx, -kR); ctx.lineTo(sx, kR); ctx.stroke(); }
+
+    const cwX = 14, cwW = kLen - 26, cwH = kR * 1.48, cwY = -cwH / 2;
+    ctx.save(); ctx.beginPath(); ctx.roundRect(cwX, cwY, cwW, cwH, 6); ctx.fillStyle = "#261A18"; ctx.fill(); ctx.clip();
+
+    const intGrad = ctx.createLinearGradient(cwX, 0, cwX + cwW, 0);
+    intGrad.addColorStop(0, "#4B2B26"); intGrad.addColorStop(0.55, "#8E2820"); intGrad.addColorStop(0.85, "#C83228"); intGrad.addColorStop(1, "#E85D2A");
+    ctx.fillStyle = intGrad; ctx.fillRect(cwX, cwY, cwW, cwH);
+
+    const brickH = 6.2, brickW = 9.0, rotShift = (state.kilnAngleRad * 6) % brickW;
+    for (let bx = cwX - brickW + rotShift; bx < cwX + cwW + brickW; bx += brickW) {
+      const isHotZone = bx > cwX + cwW * 0.58;
+      ctx.fillStyle = isHotZone ? "#E58B6B" : "#D6CEC2"; ctx.strokeStyle = "#3A2C28"; ctx.lineWidth = 0.8;
+      ctx.fillRect(bx, cwY, brickW, brickH); ctx.strokeRect(bx, cwY, brickW, brickH);
+      ctx.fillRect(bx + brickW * 0.5, cwY + cwH - brickH, brickW, brickH); ctx.strokeRect(bx + brickW * 0.5, cwY + cwH - brickH, brickW, brickH);
+    }
+
+    const bedTopY = cwY + cwH - brickH - 9.5;
+    const bedGrad = ctx.createLinearGradient(cwX, 0, cwX + cwW, 0);
+    bedGrad.addColorStop(0, "#E7DFD2"); bedGrad.addColorStop(0.52, "#E57A44"); bedGrad.addColorStop(0.82, "#FF4E26"); bedGrad.addColorStop(1, "#FF8A3D");
+    ctx.beginPath(); ctx.moveTo(cwX, cwY + cwH - brickH);
+    for (let bx = cwX; bx <= cwX + cwW; bx += 8) {
+      const wave = Math.sin(bx * 0.16 - state.kilnAngleRad * 2.5) * 2.2;
+      ctx.lineTo(bx, bedTopY + wave);
+    }
+    ctx.lineTo(cwX + cwW, cwY + cwH - brickH); ctx.closePath(); ctx.fillStyle = bedGrad; ctx.fill();
+
+    for (let n = 0; n < 18; n++) {
+      const u = ((state.beltPhase * 1.2 + n / 18) % 1);
+      const nxPos = cwX + cwW * 0.54 + u * (cwW * 0.44), nyPos = bedTopY + 3.5 + Math.sin(n * 3.1 + state.kilnAngleRad * 2) * 3.0;
+      ctx.beginPath(); ctx.arc(nxPos, nyPos, 2.3, 0, Math.PI * 2); ctx.fillStyle = u > 0.4 ? "#FFE380" : "#FF6B35"; ctx.fill();
+    }
+
+    const burnerTipX = cwX + cwW - 14, burnerY = -2;
+    const flamePulse = 1 + 0.06 * Math.sin(state.kilnAngleRad * 5), flameLen = 96 * flamePulse;
+    ctx.beginPath(); ctx.moveTo(burnerTipX, burnerY - 2);
+    ctx.quadraticCurveTo(burnerTipX - flameLen * 0.55, burnerY - 14, burnerTipX - flameLen, burnerY);
+    ctx.quadraticCurveTo(burnerTipX - flameLen * 0.55, burnerY + 14, burnerTipX, burnerY + 2); ctx.closePath(); ctx.fillStyle = "rgba(255, 92, 38, 0.72)"; ctx.fill();
+    ctx.beginPath(); ctx.moveTo(burnerTipX, burnerY - 1.5);
+    ctx.quadraticCurveTo(burnerTipX - flameLen * 0.42, burnerY - 8.5, burnerTipX - flameLen * 0.72, burnerY);
+    ctx.quadraticCurveTo(burnerTipX - flameLen * 0.42, burnerY + 8.5, burnerTipX, burnerY + 1.5); ctx.closePath(); ctx.fillStyle = "rgba(255, 175, 55, 0.88)"; ctx.fill();
+    ctx.beginPath(); ctx.moveTo(burnerTipX, burnerY - 1);
+    ctx.quadraticCurveTo(burnerTipX - flameLen * 0.25, burnerY - 4, burnerTipX - flameLen * 0.42, burnerY);
+    ctx.quadraticCurveTo(burnerTipX - flameLen * 0.25, burnerY + 4, burnerTipX, burnerY + 1); ctx.closePath(); ctx.fillStyle = "#FFF9DB"; ctx.fill();
+    ctx.fillStyle = "#5D6570"; ctx.strokeStyle = INK; ctx.lineWidth = 1.2;
+    ctx.fillRect(burnerTipX, burnerY - 3.2, 22, 6.4); ctx.strokeRect(burnerTipX, burnerY - 3.2, 22, 6.4);
+    ctx.restore();
+
+    ctx.strokeStyle = INK; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.roundRect(cwX, cwY, cwW, cwH, 6); ctx.stroke();
+
+    tyreFractions.forEach(tf => {
+      const tx = tf * kLen;
+      ctx.fillStyle = "#D8DFE8"; ctx.strokeStyle = INK; ctx.lineWidth = 1.6;
+      ctx.fillRect(tx - 6, -kR - 4.5, 12, (kR + 4.5) * 2); ctx.strokeRect(tx - 6, -kR - 4.5, 12, (kR + 4.5) * 2);
+    });
+
+    const gxLocal = 0.43 * kLen;
+    ctx.fillStyle = "#6E7682"; ctx.fillRect(gxLocal - 4, -kR - 6.5, 8, (kR + 6.5) * 2); ctx.strokeRect(gxLocal - 4, -kR - 6.5, 8, (kR + 6.5) * 2);
+    const toothShift = ((state.kilnAngleRad * 14) % 8);
+    ctx.strokeStyle = "#FFFFFF"; ctx.lineWidth = 1.1;
+    for (let ty = -kR - 4 + toothShift; ty < kR + 4; ty += 8) { ctx.beginPath(); ctx.moveTo(gxLocal - 4, ty); ctx.lineTo(gxLocal + 4, ty); ctx.stroke(); }
+    ctx.restore();
+
+    ctx.fillStyle = "#C4CCD6"; ctx.strokeStyle = INK; ctx.lineWidth = 1.8;
+    ctx.fillRect(784, 784, 46, 96); ctx.strokeRect(784, 784, 46, 96);
+    drawArrow(812, 874, 796, 846, RED, 2.4, 7.5);
+
+    const coolX = 784, coolY = 880, coolW = 188, coolH = 102;
+    ctx.fillStyle = "#CFD6DF"; ctx.strokeStyle = INK; ctx.lineWidth = 1.8;
+    ctx.fillRect(coolX, coolY, coolW, coolH); ctx.strokeRect(coolX, coolY, coolW, coolH);
+
+    ctx.save(); ctx.beginPath(); ctx.rect(coolX + 6, coolY + 6, coolW - 12, coolH - 12); ctx.fillStyle = "#F4F6F9"; ctx.fill(); ctx.clip();
+    const coolAirGrad = ctx.createLinearGradient(coolX, 0, coolX + coolW, 0);
+    coolAirGrad.addColorStop(0, "rgba(200, 50, 40, 0.34)"); coolAirGrad.addColorStop(0.45, "rgba(235, 110, 60, 0.16)"); coolAirGrad.addColorStop(1, "rgba(36, 107, 206, 0.14)");
+    ctx.fillStyle = coolAirGrad; ctx.fillRect(coolX + 6, coolY + 6, coolW - 12, 54);
+
+    const steps = 6, stepW = (coolW - 28) / steps;
+    for (let s = 0; s < steps; s++) {
+      const movableShift = (s % 2 === 1) ? state.grateStroke * 4.5 : 0;
+      const gx = coolX + 10 + s * stepW + movableShift, gy = coolY + 46 + s * 4.2;
+      ctx.fillStyle = "#5D6570"; ctx.strokeStyle = INK; ctx.lineWidth = 1.1;
+      ctx.fillRect(gx, gy, stepW + 3, 5); ctx.strokeRect(gx, gy, stepW + 3, 5);
+      const heat = 1 - s / (steps - 1);
+      ctx.fillStyle = heat > 0.5 ? RED : (heat > 0.2 ? "#D96B43" : "#7D8590");
+      ctx.beginPath(); ctx.roundRect(gx, gy - 7, stepW + 2, 7, 2); ctx.fill();
+      const jetY = gy + 24 - ((state.gasPhase * 22 + s * 4) % 20);
+      drawArrow(gx + stepW * 0.5, gy + 26, gx + stepW * 0.5, jetY - 6, BLUE, 1.8, 5.5);
+    }
+    ctx.strokeStyle = INK; ctx.lineWidth = 1.3;
+    [coolX + 68, coolX + 128].forEach(px => { ctx.beginPath(); ctx.moveTo(px, coolY + 66); ctx.lineTo(px, coolY + coolH - 6); ctx.stroke(); });
+    drawGearWheel(coolX + coolW - 16, coolY + 74, 9.5, 8, state.crusherAngleRad, "#6E7682");
+    ctx.restore();
+
+    [818, 880, 942].forEach((fxFan, fIdx) => { drawCentrifugalFan(fxFan, 998, 13.5, state.fanAngleRad + fIdx * 0.7, BLUE, "up"); });
+
+    drawDetailedSteelTruss(484, 1026, 956, 1026, 16, 14, false);
+    ctx.strokeStyle = INK; ctx.lineWidth = 4.2; ctx.beginPath(); ctx.moveTo(956, 1018); ctx.lineTo(484, 1018); ctx.stroke();
+    drawFlowChevrons([[956, 1018], [484, 1018]], state.beltPhase, BLUE, 6, 3.8);
+
+    const gypX = 602, gypY = 934;
+    drawSteelHColumn(gypX - 18, gypY + 34, 1014, 6); drawSteelHColumn(gypX + 18, gypY + 34, 1014, 6);
+    ctx.beginPath(); ctx.moveTo(gypX - 24, gypY); ctx.lineTo(gypX + 24, gypY); ctx.lineTo(gypX + 12, gypY + 36); ctx.lineTo(gypX - 12, gypY + 36); ctx.closePath();
+    ctx.fillStyle = "#DCE8F8"; ctx.fill(); ctx.strokeStyle = BLUE; ctx.lineWidth = 1.6; ctx.stroke();
+    drawArrow(gypX, gypY + 38, gypX, gypY + 68, BLUE, 2.0, 6.5);
+
+    const rMillX = 246, rMillY = 964, rMillW = 216, rMillH = 34;
+    ctx.fillStyle = "#B8C0CA"; ctx.strokeStyle = INK; ctx.lineWidth = 1.5;
+    ctx.fillRect(rMillX, rMillY, rMillW, rMillH); ctx.strokeRect(rMillX, rMillY, rMillW, rMillH);
+    ctx.fillStyle = "#7D8692"; ctx.fillRect(rMillX + 26, rMillY - 3, 10, rMillH + 6); ctx.strokeRect(rMillX + 26, rMillY - 3, 10, rMillH + 6);
+
+    const mX = 214, mY = 1006, mW = 258, mH = 62;
+    
+    ctx.fillStyle = "#9CA3AF";
+    ctx.strokeStyle = INK; ctx.lineWidth = 1.8;
+    ctx.fillRect(mX - 18, mY + 42, 30, 48);
+    ctx.strokeRect(mX - 18, mY + 42, 30, 48);
+    ctx.fillRect(mX + mW - 12, mY + 42, 30, 48);
+    ctx.strokeRect(mX + mW - 12, mY + 42, 30, 48);
+
+    ctx.fillStyle = "#475569";
+    ctx.fillRect(mX - 16, mY + 34, 26, 8);
+    ctx.strokeRect(mX - 16, mY + 34, 26, 8);
+    ctx.fillRect(mX + mW - 10, mY + 34, 26, 8);
+    ctx.strokeRect(mX + mW - 10, mY + 34, 26, 8);
+
+    ctx.fillStyle = "#1E293B";
+    [mX - 12, mX + 6].forEach(bx => ctx.fillRect(bx, mY + 32, 2, 4));
+    [mX + mW - 6, mX + mW + 12].forEach(bx => ctx.fillRect(bx, mY + 32, 2, 4));
+
+    ctx.fillStyle = "#8C95A2"; ctx.strokeStyle = INK; ctx.lineWidth = 1.6;
+    ctx.fillRect(mX - 12, mY + 20, 12, 22); ctx.strokeRect(mX - 12, mY + 20, 12, 22);
+    ctx.fillRect(mX + mW, mY + 20, 12, 22); ctx.strokeRect(mX + mW, mY + 20, 12, 22);
+
+    const millGrad = ctx.createLinearGradient(0, mY, 0, mY + mH);
+    millGrad.addColorStop(0, "#E4E8EE"); millGrad.addColorStop(0.5, "#B4BCC8"); millGrad.addColorStop(1, "#7B8490");
+    ctx.fillStyle = millGrad; ctx.fillRect(mX, mY, mW, mH); ctx.strokeRect(mX, mY, mW, mH);
+    ctx.fillStyle = "#5D6570"; ctx.fillRect(mX + mW - 34, mY - 4, 10, mH + 8); ctx.strokeRect(mX + mW - 34, mY - 4, 10, mH + 8);
+
+    ctx.save(); ctx.beginPath(); ctx.roundRect(mX + 14, mY + 7, mW - 56, mH - 14, 5); ctx.fillStyle = "#F7F8FA"; ctx.fill(); ctx.clip();
+    const diaX = mX + 104;
+    ctx.fillStyle = "#6C7480"; ctx.fillRect(diaX, mY + 7, 6, mH - 14);
+    for (let b = 0; b < 28; b++) {
+      const isFine = b >= 14;
+      const zoneX0 = isFine ? diaX + 12 : mX + 20, zoneW = isFine ? 82 : 76;
+      const phase = (state.millAngleRad * 1.4 + b * 0.47);
+      const bx = zoneX0 + ((b * 19 + Math.cos(phase) * 14 + zoneW) % zoneW);
+      const by = mY + mH - 14 - Math.abs(Math.sin(phase + b)) * 24;
+      const br = isFine ? 2.4 : 3.5;
+      ctx.beginPath(); ctx.arc(bx, by, br, 0, Math.PI * 2); ctx.fillStyle = isFine ? "#6E7784" : "#4A525D"; ctx.fill(); ctx.strokeStyle = INK; ctx.lineWidth = 0.7; ctx.stroke();
+    }
+    ctx.restore();
+    ctx.strokeStyle = INK; ctx.lineWidth = 1.4; ctx.beginPath(); ctx.roundRect(mX + 14, mY + 7, mW - 56, mH - 14, 5); ctx.stroke();
+
+    (function drawPneumaticStation() {
+      const mixX = 165, mixY = 1082;
+      ctx.fillStyle = "#5D6570"; ctx.strokeStyle = INK; ctx.lineWidth = 1.3;
+      ctx.fillRect(127, 1076, 60, 7); ctx.strokeRect(127, 1076, 60, 7);
+      
+      const bCX = 147, bCY = 1052, bS = 13;
+      
+      ctx.save();
+      ctx.fillStyle = "rgba(226, 232, 240, 0.4)"; 
+      ctx.strokeStyle = "#64748B"; 
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.roundRect(118, 1026, 68, 56, 4);
+      ctx.fill();
+      ctx.stroke();
+      
+      ctx.strokeStyle = "#475569"; 
+      ctx.lineWidth = 2.0;
+      ctx.beginPath(); ctx.moveTo(152, 1026); ctx.lineTo(152, 1082); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(118, 1054); ctx.lineTo(186, 1054); ctx.stroke();
+      
+      ctx.fillStyle = "#334155";
+      [[122, 1030], [182, 1030], [122, 1078], [182, 1078]].forEach(([bx, by]) => {
+        ctx.beginPath(); ctx.arc(bx, by, 1.5, 0, Math.PI * 2); ctx.fill();
+      });
+      ctx.restore();
+
+      ctx.beginPath(); ctx.arc(bCX - bS * 0.42, bCY, bS * 0.66, 0, Math.PI * 2, false); ctx.arc(bCX + bS * 0.42, bCY, bS * 0.66, 0, Math.PI * 2, false);
+      ctx.fillStyle = "#CBD3DD"; ctx.fill(); ctx.strokeStyle = INK; ctx.lineWidth = 1.4; ctx.stroke();
+      
+      const rotA = state.fanAngleRad * 2.4;
+      drawTrilobeRotor(bCX - bS * 0.42, bCY, bS * 0.47, rotA, "#8A93A0");
+      drawTrilobeRotor(bCX + bS * 0.42, bCY, bS * 0.47, -rotA + Math.PI / 3, "#8A93A0");
+      
+      ctx.fillStyle = "#7D8692"; ctx.fillRect(bCX - 4, bCY - bS - 8, 8, 8); ctx.strokeRect(bCX - 4, bCY - bS - 8, 8, 8);
+      ctx.fillStyle = "#4A525D"; for (let i = 0; i < 3; i++) ctx.fillRect(bCX - 3.5, bCY - bS - 7 + i * 2.2, 7, 1.0);
+      
+      ctx.strokeStyle = INK; ctx.lineWidth = 3.4;
+      ctx.beginPath(); ctx.moveTo(bCX + bS * 0.60, bCY + 3); ctx.lineTo(bCX + bS * 0.60, mixY); ctx.lineTo(mixX, mixY); ctx.stroke();
+      ctx.strokeStyle = KINETIA_DARK; ctx.lineWidth = 1.9;
+      ctx.beginPath(); ctx.moveTo(bCX + bS * 0.60, bCY + 3); ctx.lineTo(bCX + bS * 0.60, mixY); ctx.lineTo(mixX, mixY); ctx.stroke();
+      
+      const mX = bCX + bS * 0.82, mY = bCY - 7;
+      ctx.fillStyle = KINETIA_DARK; ctx.strokeStyle = INK; ctx.lineWidth = 1.2;
+      ctx.fillRect(mX, mY, 12, 10); ctx.strokeRect(mX, mY, 12, 10);
+      ctx.strokeStyle = "#2C4A42"; ctx.lineWidth = 0.9;
+      for (let f = 0; f < 4; f++) { ctx.beginPath(); ctx.moveTo(mX + 2 + f * 2.8, mY + 1); ctx.lineTo(mX + 2 + f * 2.8, mY + 9); ctx.stroke(); }
+      ctx.fillStyle = "#9AA3AF"; ctx.strokeStyle = INK; ctx.lineWidth = 1.1;
+      ctx.fillRect(mX - 1, mY + 10, 14, 3); ctx.strokeRect(mX - 1, mY + 10, 14, 3);
+      
+      const alX = mixX - 8, alY = mixY - 19;
+      ctx.fillStyle = "#CFD6DF"; ctx.strokeStyle = INK; ctx.lineWidth = 1.2;
+      ctx.beginPath(); ctx.roundRect(alX, alY, 16, 11, 2.5); ctx.fill(); ctx.stroke();
+      ctx.save(); ctx.translate(alX + 8, alY + 5.5); ctx.rotate(state.crusherAngleRad * 0.45); ctx.strokeStyle = "#5D6570"; ctx.lineWidth = 1.3;
+      for (let v = 0; v < 6; v++) { const va = (v * Math.PI) / 3; ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(Math.cos(va) * 6.5, Math.sin(va) * 6.5); ctx.stroke(); }
+      ctx.restore();
+      ctx.fillStyle = "#B8C0CA"; ctx.strokeStyle = INK; ctx.lineWidth = 1.1;
+      ctx.beginPath(); ctx.moveTo(alX + 2, alY); ctx.lineTo(alX + 14, alY); ctx.lineTo(alX + 12, alY - 8); ctx.lineTo(alX + 4, alY - 8); ctx.closePath(); ctx.fill(); ctx.stroke();
+      
+      ctx.fillStyle = KINETIA_DARK; ctx.font = `600 7.5px ${BRAND_FONT}`; ctx.textAlign = "center";
+      ctx.fillText("ROOTS BLOWER", 152, 1093);
+    })();
+
+    function drawStationCallout(title, sub, anchorX, anchorY, labelX, labelY, align = "left", col = INK) {
+      ctx.save();
+      ctx.strokeStyle = "rgba(22, 24, 26, 0.48)"; ctx.lineWidth = 1.2;
+      ctx.beginPath(); ctx.moveTo(anchorX, anchorY);
+      const elbowX = align === "left" ? labelX - 6 : labelX + 6;
+      ctx.lineTo(elbowX, labelY - 4); ctx.lineTo(labelX, labelY - 4); ctx.stroke();
+      ctx.beginPath(); ctx.arc(anchorX, anchorY, 2.8, 0, Math.PI * 2); ctx.fillStyle = col; ctx.fill();
+      ctx.textAlign = align; ctx.lineJoin = "round";
+
+      ctx.font = `700 16.5px ${SERIF}`;
+      ctx.strokeStyle = "rgba(252, 250, 244, 0.85)"; ctx.lineWidth = 3.2;
+      ctx.strokeText(title, labelX, labelY - 8); ctx.fillStyle = col; ctx.fillText(title, labelX, labelY - 8);
+
+      ctx.font = `italic 14.5px ${SERIF}`;
+      ctx.strokeStyle = "rgba(252, 250, 244, 0.8)"; ctx.lineWidth = 3.0;
+      ctx.strokeText(sub, labelX, labelY + 10); ctx.fillStyle = MUTED; ctx.fillText(sub, labelX, labelY + 10);
+      ctx.restore();
+    }
+
+    drawStationCallout("1. Crushing & Raw Meal", "1.65 t feed · 90 °C", 158, 342, 114, 286, "left", BLUE);
+    drawStationCallout("2. 5-Stage Preheater & Precalciner", "885 °C · 92% calcined · 65% fuel", 476, 515, 502, 488, "left", RED);
+    drawStationCallout("3. Rotary Kiln (Ø4.8 × 72 m)", "3.5% slope · 3.8 rpm · 1,450 °C", 635, 748, 502, 608, "left", RED);
+    drawStationCallout("Tertiary air (820 °C)", "Secondary air (950 °C)", 648, 740, 514, 656, "left", RED);
+    drawStationCallout("4. Grate Cooler", "1,400 → 105 °C", 882, 880, 966, 822, "right", BLUE);
+    drawStationCallout("5. Ball Mills (+5% Gypsum)", "Clinker + CaSO₄·2H₂O", 344, 1006, 502, 922, "left", INK);
+    drawStationCallout("6. Cement Silos (3×)", "1.00 t Portland cement", 868, 432, 742, 376, "right", KINETIA_DARK);
+
+    drawRightAlignedFittedText(state.stageTitle, fx + fw - 18, fy + 30, 450, 21, "700", "normal", accent);
+    drawRightAlignedFittedText(state.stageSub, fx + fw - 18, fy + 52, 500, 16.5, "400", "normal", MUTED);
+
+    ctx.restore();
+
+    ctx.save(); ctx.strokeStyle = INK; ctx.lineWidth = 2.2; ctx.strokeRect(fx, fy, fw, fh); ctx.restore();
+  }
+
+  // =========================================================================
+  // 6. BAND 3 — EQUATIONS
+  // =========================================================================
+  function renderLiveEquations(state) {
+    const activeColor = state.mode === "red" ? RED : BLUE;
+    const tempStr = `${state.activeTempC.toLocaleString("en-US")} °C`;
+
+    ctx.save();
+    ctx.font = `400 32px ${SERIF}`;
+    const l1A = "Specific heat: Q_in = ", l1V1 = "3,000 MJ/t", l1B = "  |  Clinker reaction: ", l1V2 = "1,750 MJ/t (58.3%)";
+    const w1A = ctx.measureText(l1A).width, w1B = ctx.measureText(l1B).width;
+    ctx.font = `700 32px ${SERIF}`;
+    const w1V1 = ctx.measureText(l1V1).width, w1V2 = ctx.measureText(l1V2).width;
+    const x1 = 540 - (w1A + w1V1 + w1B + w1V2) / 2;
+    ctx.textAlign = "left"; ctx.fillStyle = INK; ctx.font = `400 32px ${SERIF}`; ctx.fillText(l1A, x1, 1185);
+    ctx.fillStyle = RED; ctx.font = `700 32px ${SERIF}`; ctx.fillText(l1V1, x1 + w1A, 1185);
+    ctx.fillStyle = INK; ctx.font = `400 32px ${SERIF}`; ctx.fillText(l1B, x1 + w1A + w1V1, 1185);
+    ctx.fillStyle = KINETIA_DARK; ctx.font = `700 32px ${SERIF}`; ctx.fillText(l1V2, x1 + w1A + w1V1 + w1B, 1185);
+
+    ctx.font = `400 32px ${SERIF}`;
+    const l2A = "Kiln: Ø4.8×72 m @ 3.8 rpm  |  Active T: ", l2B = "  |  Fuel saved: ", l2V2 = "−28.6%";
+    const w2A = ctx.measureText(l2A).width, w2B = ctx.measureText(l2B).width;
+    ctx.font = `700 32px ${SERIF}`;
+    const w2V1 = ctx.measureText(tempStr).width, w2V2 = ctx.measureText(l2V2).width;
+    const x2 = 540 - (w2A + w2V1 + w2B + w2V2) / 2;
+    ctx.fillStyle = INK; ctx.font = `400 32px ${SERIF}`; ctx.fillText(l2A, x2, 1245);
+    ctx.fillStyle = activeColor; ctx.font = `700 32px ${SERIF}`; ctx.fillText(tempStr, x2 + w2A, 1245);
+    ctx.fillStyle = INK; ctx.font = `400 32px ${SERIF}`; ctx.fillText(l2B, x2 + w2A + w2V1, 1245);
+    ctx.fillStyle = BLUE; ctx.font = `700 32px ${SERIF}`; ctx.fillText(l2V2, x2 + w2A + w2V1 + w2B, 1245);
+    ctx.restore();
+  }
+
+  // =========================================================================
+  // 7. BAND 4 — CHART
+  // =========================================================================
+  function renderThermalChart(state) {
+    const gx = 178, gy = 1355, gw = 724, gh = 340, maxT = 1600;
+    ctx.save();
+    ctx.textAlign = "left"; ctx.fillStyle = INK; ctx.font = `400 23px ${SERIF}`;
+    ctx.fillText("process temperature T / °C", gx - 24, gy - 20);
+    ctx.textAlign = "right"; ctx.fillStyle = KINETIA_DARK; ctx.font = `italic 600 20px ${SERIF}`;
+    ctx.fillText("3,000 MJ/t vs. 4,200 MJ/t long kiln (−28.6% fuel)", gx + gw, gy - 20);
+
+    [0, 500, 1000, 1450].forEach(val => {
+      const yy = gy + gh * (1 - val / maxT);
+      if (val > 0) {
+        ctx.strokeStyle = val === 1450 ? "rgba(200, 50, 40, 0.28)" : FAINT; ctx.lineWidth = val === 1450 ? 1.6 : 1.3;
+        ctx.beginPath(); ctx.moveTo(gx, yy); ctx.lineTo(gx + gw, yy); ctx.stroke();
+      }
+      ctx.fillStyle = val === 1450 ? RED : MUTED;
+      ctx.font = val === 1450 ? `700 20px ${SERIF}` : `400 20px ${SERIF}`;
+      ctx.textAlign = "right"; ctx.fillText(`${val.toLocaleString("en-US")}`, gx - 12, yy + 6);
+    });
+
+    ctx.strokeStyle = INK; ctx.lineWidth = 2.2;
+    ctx.beginPath(); ctx.moveTo(gx, gy); ctx.lineTo(gx, gy + gh); ctx.lineTo(gx + gw, gy + gh); ctx.stroke();
+
+    THERMAL_STAGES.forEach((st, idx) => {
+      const u = idx / (THERMAL_STAGES.length - 1);
+      const sx = gx + u * gw, sy = gy + gh * (1 - st.tempC / maxT);
+      ctx.save(); ctx.setLineDash([4, 4]); ctx.strokeStyle = "#AEB3BA"; ctx.lineWidth = 1.3;
+      ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(sx, gy + gh); ctx.stroke(); ctx.restore();
+      ctx.beginPath(); ctx.arc(sx, sy, 4.5, 0, Math.PI * 2); ctx.fillStyle = st.mode === "red" ? RED : BLUE; ctx.fill();
+      const labelY = gy + gh + (idx % 2 === 0 ? 28 : 54);
+      ctx.textAlign = idx === 0 ? "left" : (idx === THERMAL_STAGES.length - 1 ? "right" : "center");
+      ctx.fillStyle = st.mode === "red" ? RED : BLUE; ctx.font = `600 17.5px ${SERIF}`;
+      ctx.fillText(st.label, sx, labelY);
+    });
+
+    ctx.beginPath();
+    for (let i = 0; i <= 120; i++) {
+      const p = (i / 120) * 0.6, px = gx + p * gw, py = gy + gh * (1 - getThermalAtProgress(p) / maxT);
+      if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+    }
+    ctx.strokeStyle = RED; ctx.lineWidth = 3.4; ctx.stroke();
+
+    ctx.beginPath();
+    for (let i = 0; i <= 80; i++) {
+      const p = 0.6 + (i / 80) * 0.4, px = gx + p * gw, py = gy + gh * (1 - getThermalAtProgress(p) / maxT);
+      if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+    }
+    ctx.strokeStyle = BLUE; ctx.lineWidth = 3.4; ctx.stroke();
+
+    ctx.textAlign = "left"; ctx.fillStyle = RED; ctx.font = `italic 21px ${SERIF}`;
+    ctx.fillText("preheat & sintering (90 → 1,450 °C)", gx + gw * 0.08, gy + gh * 0.34);
+    ctx.textAlign = "right"; ctx.fillStyle = BLUE;
+    ctx.fillText("grate cooling & air recovery", gx + gw * 0.98, gy + gh * 0.48);
+
+    const curProg = clamp(state.chartProgress, 0, 1);
+    const curT = getThermalAtProgress(curProg);
+    const curX = gx + curProg * gw, curY = gy + gh * (1 - curT / maxT);
+    const cursorCol = curProg <= 0.6 ? RED : BLUE;
+
+    ctx.save(); ctx.setLineDash([4, 4]); ctx.strokeStyle = "#6C727A"; ctx.lineWidth = 1.8;
+    ctx.beginPath(); ctx.moveTo(curX, gy); ctx.lineTo(curX, gy + gh); ctx.stroke(); ctx.restore();
+    ctx.beginPath(); ctx.arc(curX, curY, 8.2, 0, Math.PI * 2); ctx.fillStyle = cursorCol; ctx.fill();
+    ctx.lineWidth = 2.0; ctx.strokeStyle = "#FFFFFF"; ctx.stroke();
+    ctx.restore();
+  }
+
+  // =========================================================================
+  // 8. BAND 5 — FOOTER
+  // =========================================================================
+  function renderFooter() {
+    drawCenteredFittedText("red = 5-stage precalciner & 1,450 °C rotary kiln sinter clinker (1,750 MJ/t); blue = cooler air recovery (−28.6% fuel).", 540, 1854, 956, 21.5, "400", "normal", MUTED);
+    ctx.save(); ctx.textAlign = "left"; ctx.fillStyle = MUTED; ctx.font = `600 15px ${BRAND_FONT}`;
+    ctx.fillText("LAB-009-01", 96, 1898); ctx.restore();
+    renderFooterBrandStamp(984, 1898);
+  }
+
+  // =========================================================================
+  // 9. RENDER LOOP
+  // =========================================================================
+  function drawFrame(state) {
+    ctx.fillStyle = BG; ctx.fillRect(0, 0, canvas.width, canvas.height);
+    renderHeader();
+    renderCementPlantScene(state);
+    renderLiveEquations(state);
+    renderThermalChart(state);
+    renderFooter();
+  }
+
+  function loop(ts) {
+    if (exporting) { requestAnimationFrame(loop); return; }
+    if (!lastTs) lastTs = ts;
+    // Clamp dt para evitar saltos si la pestaña se inactiva
+    const dt = Math.min(0.05, (ts - lastTs) / 1000); 
+    lastTs = ts;
+    if (!paused && manualHold === null) simTime = (simTime + dt) % DURATION;
+    else if (manualHold !== null) simTime = manualHold;
+    const state = getStateAtTime(simTime);
+    updateSoundEffects(state); drawFrame(state);
+    requestAnimationFrame(loop);
+  }
+
+  // Pre-render del terreno
+  buildTerrainCache();
+
+  function unlockLiveAudio() {
+    try { initAudioEngine(); } catch (_) {}
+  }
+
+  unlockLiveAudio();
+  ["pointerdown", "mousedown", "touchstart", "click"].forEach(evt => {
+    window.addEventListener(evt, unlockLiveAudio, { passive: true });
+  });
+  if (audioPill) {
+    audioPill.addEventListener("click", (e) => {
+      e.stopPropagation();
+      unlockLiveAudio();
+    });
+  }
+
+  // =========================================================================
+  // 10. EXPORTERS & KEYBOARD
+  // =========================================================================
+  let isRecording = false;
+  function startRealtimeRecording() {
+    if (isRecording) return;
+    initAudioEngine();
+    manualHold = null; paused = false; simTime = 0;
+    soundEngine.prevSimTime = 0; soundEngine.lastDetentId = "";
+    const videoStream = canvas.captureStream(60);
+    const tracks = [...videoStream.getVideoTracks()];
+    if (soundEngine.mediaDest) tracks.push(...soundEngine.mediaDest.stream.getAudioTracks());
+    const combinedStream = new MediaStream(tracks);
+    const mimeTypes = ["video/webm;codecs=vp9,opus", "video/webm;codecs=vp8,opus", "video/webm"];
+    const mimeType = mimeTypes.find(m => MediaRecorder.isTypeSupported(m)) || "";
+    const recorder = mimeType ? new MediaRecorder(combinedStream, { mimeType, videoBitsPerSecond: 14000000 }) : new MediaRecorder(combinedStream);
+    const chunks = [];
+    recorder.ondataavailable = (e) => { if (e.data && e.data.size > 0) chunks.push(e.data); };
+    recorder.onstop = () => {
+      const blob = new Blob(chunks, { type: recorder.mimeType || "video/webm" });
+      const url = URL.createObjectURL(blob); const a = document.createElement("a");
+      a.style.display = "none"; a.href = url; a.download = "LAB-009-01_9x16_en.webm";
+      document.body.appendChild(a); a.click();
+      setTimeout(() => { document.body.removeChild(a); URL.revokeObjectURL(url); }, 250);
+      isRecording = false;
+    };
+    isRecording = true; recorder.start();
+    setTimeout(() => { if (recorder.state !== "inactive") recorder.stop(); }, DURATION * 1000 + 80);
+  }
+
+  // =========================================================================
+  // EXPORT MP4 FOTOGRAMA A FOTOGRAMA (WebCodecs, NO en tiempo real)
+  //   - Cada frame se dibuja en su instante exacto (i/60 s) y se codifica.
+  //   - El audio se renderiza aparte (OfflineAudioContext) con el mismo motor.
+  //   - Se escribe un MP4 normal (moov al inicio): con duración y barra de avance.
+  //   Si el navegador no soporta H.264 por WebCodecs, cae al grabador en tiempo real.
+  // =========================================================================
+  class MiniMp4Muxer {
+    constructor(o) {
+      this.w = o.width; this.h = o.height; this.fps = o.fps;
+      this.audio = o.audio || null;        // { codec: "aac"|"opus", sampleRate, channels }
+      this.v = []; this.vKey = []; this.avcC = null;
+      this.a = []; this.aDur = []; this.aDesc = null;
+    }
+    static _copyDesc(d) {
+      if (!d) return null;
+      const u = (d instanceof ArrayBuffer) ? new Uint8Array(d)
+        : new Uint8Array(d.buffer, d.byteOffset || 0, d.byteLength);
+      return new Uint8Array(u);            // copia
+    }
+    addVideo(chunk, meta) {
+      const d = new Uint8Array(chunk.byteLength); chunk.copyTo(d);
+      this.v.push(d); this.vKey.push(chunk.type === "key");
+      if (!this.avcC && meta && meta.decoderConfig && meta.decoderConfig.description) {
+        this.avcC = MiniMp4Muxer._copyDesc(meta.decoderConfig.description);
+      }
+    }
+    addAudio(chunk, meta) {
+      const d = new Uint8Array(chunk.byteLength); chunk.copyTo(d);
+      this.a.push(d);
+      const sr = this.audio.sampleRate;
+      this.aDur.push(Math.max(1, Math.round((chunk.duration || 0) * sr / 1e6)) || (this.audio.codec === "aac" ? 1024 : 960));
+      if (!this.aDesc && meta && meta.decoderConfig && meta.decoderConfig.description) {
+        this.aDesc = MiniMp4Muxer._copyDesc(meta.decoderConfig.description);
+      }
+    }
+    finalize() {
+      const cat = (arrs) => {
+        let n = 0; for (const a of arrs) n += a.length;
+        const out = new Uint8Array(n); let p = 0;
+        for (const a of arrs) { out.set(a, p); p += a.length; }
+        return out;
+      };
+      const U = (x) => (x instanceof Uint8Array ? x : Uint8Array.from(x));
+      const be32 = (n) => [(n >>> 24) & 255, (n >>> 16) & 255, (n >>> 8) & 255, n & 255];
+      const be16 = (n) => [(n >>> 8) & 255, n & 255];
+      const fcc = (s) => [...s].map(c => c.charCodeAt(0));
+      const box = (type, ...parts) => {
+        const body = cat(parts.map(U));
+        const out = new Uint8Array(8 + body.length);
+        out.set(be32(out.length), 0); out.set(fcc(type), 4); out.set(body, 8);
+        return out;
+      };
+      const full = (type, ver, flags, ...parts) =>
+        box(type, [ver, (flags >> 16) & 255, (flags >> 8) & 255, flags & 255], ...parts);
+      const MATRIX = [].concat(be32(0x00010000), be32(0), be32(0), be32(0), be32(0x00010000), be32(0), be32(0), be32(0), be32(0x40000000));
+
+      const fps = this.fps, nV = this.v.length, nA = this.a.length;
+      const hasA = !!(this.audio && nA > 0);
+      const sr = hasA ? this.audio.sampleRate : 48000;
+      const vTimescale = fps * 1000, vDelta = 1000;
+      const vDurTs = nV * vDelta;
+      const vDurMs = Math.round(nV * 1000 / fps);
+      let aTotal = 0; for (const d of this.aDur) aTotal += d;
+      const aDurMs = hasA ? Math.round(aTotal * 1000 / sr) : 0;
+      const movDurMs = Math.max(vDurMs, aDurMs);
+
+      // ---- reparto en chunks de 1 s e intercalado audio/video ----
+      const vCh = []; for (let i = 0; i < nV; i++) { const c = Math.floor(i / fps); (vCh[c] = vCh[c] || []).push(i); }
+      const aCh = []; let cum = 0;
+      for (let i = 0; i < nA; i++) { const c = Math.floor(cum / sr); (aCh[c] = aCh[c] || []).push(i); cum += this.aDur[i]; }
+      const nC = Math.max(vCh.length, hasA ? aCh.length : 0);
+      let local = 0;
+      const vOff = [], aOff = [], vCnt = [], aCnt = [];
+      const samples = [];
+      for (let c = 0; c < nC; c++) {
+        if (vCh[c]) { vOff.push(local); vCnt.push(vCh[c].length); for (const i of vCh[c]) { samples.push(this.v[i]); local += this.v[i].length; } }
+        if (hasA && aCh[c]) { aOff.push(local); aCnt.push(aCh[c].length); for (const i of aCh[c]) { samples.push(this.a[i]); local += this.a[i].length; } }
+      }
+      const mdatSize = local;
+
+      const rle = (arr) => { const out = []; for (const x of arr) { const l = out[out.length - 1]; if (l && l[1] === x) l[0]++; else out.push([1, x]); } return out; };
+      const stscBox = (counts) => {
+        const ent = []; let prev = -1;
+        counts.forEach((n, i) => { if (n !== prev) { ent.push(be32(i + 1), be32(n), be32(1)); prev = n; } });
+        return full("stsc", 0, 0, be32(ent.length / 3), ...ent);
+      };
+      const sttsBox = (pairs) => full("stts", 0, 0, be32(pairs.length), ...pairs.map(p => [].concat(be32(p[0]), be32(p[1]))));
+      const stszBox = (arrs) => full("stsz", 0, 0, be32(0), be32(arrs.length), ...arrs.map(a => be32(a.length)));
+      const stcoBox = (offs, base) => full("stco", 0, 0, be32(offs.length), ...offs.map(o => be32(base + o)));
+
+      const dinf = box("dinf", full("dref", 0, 0, be32(1), full("url ", 0, 1)));
+
+      const buildVideoTrak = (base) => {
+        const avc1 = box("avc1", new Uint8Array(6), be16(1), be16(0), be16(0), new Uint8Array(12),
+          be16(this.w), be16(this.h), be32(0x00480000), be32(0x00480000), be32(0), be16(1),
+          new Uint8Array(32), be16(0x18), be16(0xFFFF), box("avcC", this.avcC));
+        const keys = []; this.vKey.forEach((k, i) => { if (k) keys.push(i + 1); });
+        const stbl = box("stbl",
+          full("stsd", 0, 0, be32(1), avc1),
+          sttsBox([[nV, vDelta]]),
+          full("stss", 0, 0, be32(keys.length), ...keys.map(be32)),
+          stscBox(vCnt),
+          stszBox(this.v),
+          stcoBox(vOff, base));
+        return box("trak",
+          full("tkhd", 0, 7, be32(0), be32(0), be32(1), be32(0), be32(movDurMs), be32(0), be32(0), be16(0), be16(0), be16(0), be16(0), MATRIX, be32((this.w * 65536) >>> 0), be32((this.h * 65536) >>> 0)),
+          box("mdia",
+            full("mdhd", 0, 0, be32(0), be32(0), be32(vTimescale), be32(vDurTs), be16(0x55C4), be16(0)),
+            full("hdlr", 0, 0, be32(0), fcc("vide"), be32(0), be32(0), be32(0), [...fcc("VideoHandler"), 0]),
+            box("minf", full("vmhd", 0, 1, be16(0), be16(0), be16(0), be16(0)), dinf, stbl)));
+      };
+
+      const audioEntry = () => {
+        const ch = this.audio.channels;
+        let fourcc, ext;
+        if (this.audio.codec === "aac") {
+          fourcc = "mp4a";
+          let asc = this.aDesc;
+          if (!asc) {
+            const rates = [96000, 88200, 64000, 48000, 44100, 32000, 24000, 22050, 16000, 12000, 11025, 8000, 7350];
+            const idx = Math.max(0, rates.indexOf(sr));
+            asc = Uint8Array.from([(2 << 3) | (idx >> 1), ((idx & 1) << 7) | (ch << 3)]);
+          }
+          const dsi = [0x05, asc.length, ...asc];
+          const dcd = [0x04, 13 + dsi.length, 0x40, 0x15, 0, 0, 0, ...be32(192000), ...be32(128000), ...dsi];
+          const sl = [0x06, 1, 0x02];
+          const es = [0x03, 3 + dcd.length + sl.length, 0, 0, 0, ...dcd, ...sl];
+          ext = full("esds", 0, 0, es);
+        } else {
+          fourcc = "Opus";
+          let pre = 312, chn = ch;
+          const d = this.aDesc;
+          if (d && d.length >= 19 && fcc("OpusHead").every((c, i) => d[i] === c)) { chn = d[9]; pre = d[10] | (d[11] << 8); }
+          ext = box("dOps", [0, chn], be16(pre), be32(sr), be16(0), [0]);
+        }
+        return box(fourcc, new Uint8Array(6), be16(1), be32(0), be32(0), be16(ch), be16(16), be16(0), be16(0), be32((sr * 65536) >>> 0), ext);
+      };
+
+      const buildAudioTrak = (base) => {
+        const stbl = box("stbl",
+          full("stsd", 0, 0, be32(1), audioEntry()),
+          sttsBox(rle(this.aDur)),
+          stscBox(aCnt),
+          stszBox(this.a),
+          stcoBox(aOff, base));
+        return box("trak",
+          full("tkhd", 0, 7, be32(0), be32(0), be32(2), be32(0), be32(movDurMs), be32(0), be32(0), be16(0), be16(0), be16(0x0100), be16(0), MATRIX, be32(0), be32(0)),
+          box("mdia",
+            full("mdhd", 0, 0, be32(0), be32(0), be32(sr), be32(aTotal), be16(0x55C4), be16(0)),
+            full("hdlr", 0, 0, be32(0), fcc("soun"), be32(0), be32(0), be32(0), [...fcc("SoundHandler"), 0]),
+            box("minf", full("smhd", 0, 0, be16(0), be16(0)), dinf, stbl)));
+      };
+
+      const buildMoov = (base) => box("moov",
+        full("mvhd", 0, 0, be32(0), be32(0), be32(1000), be32(movDurMs), be32(0x00010000), be16(0x0100), be16(0), be32(0), be32(0), MATRIX, new Uint8Array(24), be32(hasA ? 3 : 2)),
+        buildVideoTrak(base),
+        ...(hasA ? [buildAudioTrak(base)] : []));
+
+      const ftyp = box("ftyp", fcc("isom"), be32(512), fcc("isom"), fcc("iso2"), fcc("avc1"), fcc("mp41"));
+      const moovLen = buildMoov(0).length;
+      const base = ftyp.length + moovLen + 8;
+      const moov = buildMoov(base);
+      const mdatHdr = Uint8Array.from([...be32(mdatSize + 8), ...fcc("mdat")]);
+      return new Blob([ftyp, moov, mdatHdr, ...samples], { type: "video/mp4" });
+    }
+  }
+
+  function exportDuration() {
+    if (typeof DURATION !== "undefined") return DURATION;
+    return CFG.duration;
+  }
+
+  async function renderOfflineAudio(sr) {
+    const oc = new OfflineAudioContext(2, Math.ceil(exportDuration() * sr), sr);
+    let fakeNow = 0;
+    Object.defineProperty(oc, "currentTime", { get: () => fakeNow, configurable: true });
+    Object.defineProperty(oc, "state", { get: () => "running", configurable: true });
+
+    const saved = Object.assign({}, soundEngine);
+    const savedFlags = { paused, manualHold, simTime };
+    try {
+      for (const k of Object.keys(soundEngine)) soundEngine[k] = null;
+      soundEngine.enabled = false; soundEngine.prevSimTime = 0; soundEngine.lastDetentId = "";
+      initAudioEngine(oc);
+      paused = false; manualHold = null;
+      const STEP = 1 / 60;
+      for (let k = 0; k * STEP < exportDuration(); k++) {
+        fakeNow = k * STEP;
+        updateSoundEffects(getStateAtTime(fakeNow));
+      }
+    } finally {
+      Object.assign(soundEngine, saved);
+      paused = savedFlags.paused; manualHold = savedFlags.manualHold; simTime = savedFlags.simTime;
+    }
+    return await oc.startRendering();
+  }
+
+  function exportFileName(title) {
+    const t = String(title || "");
+    const m = t.match(/LAB-\d+-\d+_[A-Za-z0-9]+_[A-Za-z0-9]+/);
+    if (m) return m[0] + ".mp4";
+    if (typeof CFG !== "undefined" && CFG) {
+      const f = CFG.exportFilename || CFG.downloadFilename || CFG.outputFilename;
+      if (f) return String(f).replace(/\.[A-Za-z0-9]+$/, "") + ".mp4";
+      if (CFG.episodeCode) return CFG.episodeCode + "_9x16_en.mp4";
+    }
+    const code = t.split(/\s+[—–-]\s+/)[0].trim().replace(/[^\w.\-]+/g, "_");
+    return (code || "kine-lab") + ".mp4";
+  }
+
+  async function exportMp4Offline() {
+    const FPS = 60, W = canvas.width, H = canvas.height, N = Math.round(exportDuration() * FPS), SR = 48000;
+
+    let vCfg = null;
+    for (const codec of ["avc1.64002A", "avc1.640032", "avc1.640033", "avc1.4D002A", "avc1.42E02A"]) {
+      const cfg = { codec, width: W, height: H, bitrate: 12_000_000, framerate: FPS, latencyMode: "quality", avc: { format: "avc" } };
+      try { if ((await VideoEncoder.isConfigSupported(cfg)).supported) { vCfg = cfg; break; } } catch (_) {}
+    }
+    if (!vCfg) return false;
+    let aKind = null, aCfg = null;
+    for (const [kind, codec] of [["aac", "mp4a.40.2"], ["opus", "opus"]]) {
+      const cfg = { codec, sampleRate: SR, numberOfChannels: 2, bitrate: 128000 };
+      try { if ((await AudioEncoder.isConfigSupported(cfg)).supported) { aKind = kind; aCfg = cfg; break; } } catch (_) {}
+    }
+    if (!aKind) return false;
+
+    exporting = true;
+    const baseTitle = document.title;
+    try {
+      document.title = "⏳ Renderizando audio…";
+      const abuf = await renderOfflineAudio(SR);
+
+      const muxer = new MiniMp4Muxer({ width: W, height: H, fps: FPS, audio: { codec: aKind, sampleRate: SR, channels: 2 } });
+      let encError = null;
+      const venc = new VideoEncoder({ output: (c, m) => muxer.addVideo(c, m), error: (e) => { encError = e; } });
+      venc.configure(vCfg);
+      const aenc = new AudioEncoder({ output: (c, m) => muxer.addAudio(c, m), error: (e) => { encError = e; } });
+      aenc.configure(aCfg);
+
+      const L = abuf.getChannelData(0), R = abuf.getChannelData(abuf.numberOfChannels > 1 ? 1 : 0);
+      const CH = 4800;
+      for (let off = 0; off < abuf.length; off += CH) {
+        const n = Math.min(CH, abuf.length - off);
+        const data = new Float32Array(n * 2);
+        data.set(L.subarray(off, off + n), 0); data.set(R.subarray(off, off + n), n);
+        const ad = new AudioData({ format: "f32-planar", sampleRate: SR, numberOfFrames: n, numberOfChannels: 2, timestamp: Math.round(off * 1e6 / SR), data });
+        aenc.encode(ad); ad.close();
+      }
+
+      for (let i = 0; i < N; i++) {
+        if (encError) throw encError;
+        drawFrame(getStateAtTime(i / FPS));
+        const frame = new VideoFrame(canvas, { timestamp: Math.round(i * 1e6 / FPS), duration: Math.round(1e6 / FPS) });
+        venc.encode(frame, { keyFrame: i % FPS === 0 });
+        frame.close();
+        while (venc.encodeQueueSize > 6) await new Promise(r => setTimeout(r, 2));
+        if (i % 12 === 0) {
+          document.title = `⏳ Exportando MP4… ${Math.round(100 * i / N)}%`;
+          await new Promise(r => setTimeout(r, 0));
+        }
+      }
+      await venc.flush(); await aenc.flush();
+      venc.close(); aenc.close();
+      if (encError) throw encError;
+
+      const blob = muxer.finalize();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.style.display = "none"; a.href = url; a.download = exportFileName(baseTitle);
+      document.body.appendChild(a); a.click();
+      setTimeout(() => { document.body.removeChild(a); URL.revokeObjectURL(url); }, 1000);
+      return true;
+    } finally {
+      exporting = false; lastTs = null; simTime = 0;
+      document.title = baseTitle;
+    }
+  }
+
+  let exportBusy = false;
+  async function start14sRecording() {
+    if (isRecording || exportBusy) return;
+    exportBusy = true;
+    let done = false;
+    try {
+      if (window.VideoEncoder && window.AudioEncoder && window.VideoFrame && window.AudioData && window.OfflineAudioContext) {
+        done = await exportMp4Offline();
+      }
+    } catch (err) {
+      console.warn("Export offline falló, uso grabación en tiempo real:", err);
+    }
+    exportBusy = false;
+    if (!done) startRealtimeRecording();
+  }
+
+  // Headless keyboard shortcuts
+  window.addEventListener("keydown", (e) => {
+    unlockLiveAudio();
+    if (exporting || exportBusy) return;
+    if (e.target && (e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA")) return;
+    if (e.code === "Space") {
+      e.preventDefault();
+      if (manualHold !== null) { manualHold = null; paused = !paused; }
+      else paused = !paused;
+      return;
+    }
+    if (e.key === "0" || e.key === "Escape") { manualHold = null; paused = false; return; }
+    if (e.key === "1") { manualHold = 1.6; paused = true; return; }
+    if (e.key === "2") { manualHold = 4.8; paused = true; return; }
+    if (e.key === "3") { manualHold = 8.5; paused = true; return; }
+    if (e.key === "4") { manualHold = 12.3; paused = true; return; }
+    if (e.key === "r" || e.key === "R") { start14sRecording(); return; }
+    if (e.key === "e" || e.key === "E") { start14sRecording(); return; }
+  });
+
+  requestAnimationFrame(loop);
+
+  console.log("%c[LAB-009-01] Keyboard:", "color:#1F3A34;font-weight:700");
+  console.log("  1 / 2 / 3 / 4  →  jump to a station (hold)");
+  console.log("  Space          →  pause / resume");
+  console.log("  0 or Esc       →  resume normal loop");
+  console.log("  R              →  export MP4 60fps frame-by-frame (14 s, with audio)");
+})();
+</script>
+</body>
+</html>
