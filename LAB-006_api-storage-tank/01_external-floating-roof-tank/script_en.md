@@ -38,11 +38,15 @@ During maintenance at 2.2 m liquid level, the 2,400 kN roof rests on tubular sup
 Full engineering simulation library on YouTube: @kinelab.kinetia
 
 #KINElab #KINETIA #MechanicalEngineering #StructuralEngineering #ChemicalEngineering #OilAndGasEngineering #StorageTank #API650 #FluidMechanics #IndustrialEngineering #ProcessEngineering #EngineeringAnimation #TechnicalDrawing #CADDesign #Hydraulics #Buoyancy #CivilEngineering #EnergyInfrastructure #RefineryEngineering #STEMEducation #PhysicsSimulation #MechanismDesign #PipingEngineering #IndustrialDesign #EngineeringStudent
+```
 
 **Cover Text:**
+```text
 Floating Roof Tank: −97% Vapor Loss
+```
 
 **Alt Text:**
+```text
 Technical cutaway animation of an API 650 external floating roof storage tank showing a Ø56 m steel shell on a concrete ringwall, a buoyant pontoon deck rising from 2.2 m to 18.2 m with zero vapor headspace, an articulated swivel-joint roof drain, a rolling ladder, and tubular support legs unloading from 2,400 kN to 0 kN.
 ```
 ---
