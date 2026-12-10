@@ -25,6 +25,8 @@
 | **LAB-007-01** | Pipeline Pigging System | Differential-Pressure Multi-Disc Scraper Pig & Intrusive Signaller | [EN](https://jfpr07.github.io/kine-lab-videos/LAB-007_pipeline-pigging-system/01_differential-pressure-cleaning-pig/LAB-007-01_9x16_en.html) | `9:16` |
 | **LAB-008-01** | Bucket-Wheel Excavator | Twin-Mast 16-Part Boom Hoist Reeving | [EN](https://jfpr07.github.io/kine-lab-videos/LAB-008_bucket-wheel-excavator/01_twin-mast-boom-hoist-reeving/LAB-008-01_9x16_en.html) | `9:16` |
 | **LAB-009-01** | Cement Manufacturing Process | Rotary Kiln Clinkerization | [EN](https://jfpr07.github.io/kine-lab-videos/LAB-009_cement-manufacturing-process/01_rotary-kiln-clinkerization/LAB-009-01_9x16_en.html) | `9:16` |
+| **LAB-010-01** | Activated-Sludge Wastewater Plant | 6-Stage Purification & 65% RAS Biomass Recycle | [EN](https://jfpr07.github.io/kine-lab-videos/LAB-010_wastewater-treatment-plant/01_activated-sludge-biological-reactor/LAB-010-01_9x16_en.html) | `9:16` |
+| **LAB-011-01** | Centrifugal Pump Mechanical Seal | Hydrodynamic Seal Face Film | [EN](https://jfpr07.github.io/kine-lab-videos/LAB-011_centrifugal-pump-mechanical-seal/01_hydrodynamic-seal-face-film/LAB-011-01_9x16_en.html) | `9:16` |
 
 ---
 
