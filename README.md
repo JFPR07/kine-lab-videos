@@ -16,6 +16,15 @@
 | **LAB-003-01** | Hydraulic Gangway Tower | Hydraulic Luffing & Telescopic Kinematics | [EN](https://jfpr07.github.io/kine-lab-videos/LAB-003_hydraulic-gangway-tower/01_hydraulic-luffing-kinematics/LAB-003-01_9x16_en.html) | `9:16` |
 | **LAB-003-02** | Hydraulic Gangway Tower | 105° Hydraulic Slewing Drive & Self-Locking Worm | [EN](https://jfpr07.github.io/kine-lab-videos/LAB-003_hydraulic-gangway-tower/02_hydraulic-slewing-drive/LAB-003-02_9x16_en.html) | `9:16` |
 | **LAB-004-01** | Pumped Hydro Storage | Reversible Francis Unit & Round-Trip Balance | [EN](https://jfpr07.github.io/kine-lab-videos/LAB-004_gravity-energy-storage/01_pumped-hydro-storage/LAB-004-01_9x16_en.html) | `9:16` |
+| **LAB-004-02** | Gravity Block Tower | Regenerative Hoist Drive & Round-Trip Balance | [EN](https://jfpr07.github.io/kine-lab-videos/LAB-004_gravity-energy-storage/02_gravity-block-tower/LAB-004-02_9x16_en.html) | `9:16` |
+| **LAB-004-03** | Deep-Shaft Gravity Storage | Regenerative Hoist, Magnetic Brake & Round-Trip Balance | [EN](https://jfpr07.github.io/kine-lab-videos/LAB-004_gravity-energy-storage/03_deep-shaft-gravity-storage/LAB-004-03_9x16_en.html) | `9:16` |
+| **LAB-005-01** | Formula DRS Rear Wing | 3D Isometric DRS Flap Kinematics | [EN](https://jfpr07.github.io/kine-lab-videos/LAB-005_formula-drs-rear-wing/01_3d-drs-flap-kinematics/LAB-005-01_9x16_en.html) | `9:16` |
+| **LAB-006-01** | API 650 Storage Tank | External Floating Roof, Pontoon & Swivel Drain | [EN](https://jfpr07.github.io/kine-lab-videos/LAB-006_api-storage-tank/01_external-floating-roof-tank/LAB-006-01_9x16_en.html) | `9:16` |
+| **LAB-006-02** | API 650 Storage Tank | Aluminum Geodesic Dome & Internal Floating Roof | [EN](https://jfpr07.github.io/kine-lab-videos/LAB-006_api-storage-tank/02_internal-floating-roof-tank/LAB-006-02_9x16_en.html) | `9:16` |
+| **LAB-006-03** | API 650 Storage Tank | Floating Roof Pantograph Shoe & Dual Rim Seal | [EN](https://jfpr07.github.io/kine-lab-videos/LAB-006_api-storage-tank/03_floating-roof-rim-seal/LAB-006-03_9x16_en.html) | `9:16` |
+| **LAB-007-01** | Pipeline Pigging System | Differential-Pressure Multi-Disc Scraper Pig & Intrusive Signaller | [EN](https://jfpr07.github.io/kine-lab-videos/LAB-007_pipeline-pigging-system/01_differential-pressure-cleaning-pig/LAB-007-01_9x16_en.html) | `9:16` |
+| **LAB-008-01** | Bucket-Wheel Excavator | Twin-Mast 16-Part Boom Hoist Reeving | [EN](https://jfpr07.github.io/kine-lab-videos/LAB-008_bucket-wheel-excavator/01_twin-mast-boom-hoist-reeving/LAB-008-01_9x16_en.html) | `9:16` |
+| **LAB-009-01** | Cement Manufacturing Process | Rotary Kiln Clinkerization | [EN](https://jfpr07.github.io/kine-lab-videos/LAB-009_cement-manufacturing-process/01_rotary-kiln-clinkerization/LAB-009-01_9x16_en.html) | `9:16` |
 
 ---
 
