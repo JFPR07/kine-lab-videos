@@ -10,11 +10,15 @@ How a 50,000 m³ Floating Roof Tank Cuts Vapor Loss by 97%
 Instead of leaving a volatile vapor headspace beneath a fixed cone roof, an API 650 Annex C external floating roof tank rides directly on the crude oil surface using an annular hollow rim pontoon and dual rim seals. Watch how the 2,400 kN deck lifts off its 2.2 m maintenance support legs at 2.5 m liquid level, rises to 18.2 m with zero vapor space (−97% VOC evaporative loss), and articulates its submerged swivel-joint rainwater drain and rolling ladder across a 14-second fill-and-drain cycle (shown 1,800× slower).
 
 #Shorts #Engineering #KINElab #MechanicalEngineering #FluidMechanics
+```
 
 **Tags:**
+```text
 external floating roof tank, API 650 storage tank, crude oil storage tank, floating roof pontoon, swivel joint roof drain, rolling ladder tank, mechanical engineering animation, VOC emissions reduction, civil and structural engineering, industrial process simulation, telemetry animation, KINE lab
+```
 
 **Pinned Comment:**
+```text
 Why must the roof rainwater drain pipe articulate through sealed swivel joints submerged inside the crude oil instead of draining through an open standpipe? Share your engineering take below.
 ```
 
