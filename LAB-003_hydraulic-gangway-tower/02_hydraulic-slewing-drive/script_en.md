@@ -15,11 +15,11 @@ Deploying 6.9 m gangway across 4.175 m gap: fixed or 105° hydraulic slewing tow
 ```text
 Deploying a 6.9 m gangway across a 4.175 m fender gap: leaving it fixed over water, or a 105° hydraulic slewing tower?
 
-⚙️ Kinematics & Geometry: Mounted on a fixed pier pedestal (MSL +5.0 m), an axial-piston hydraulic motor drives a 60:1 self-locking worm and slewing ring gear (0° → 90° → 75° → 105° → 0°), projecting the 800 mm-wide aluminum gangway across the 4.175 m fender standoff onto the bulk carrier's weather deck.
+• Kinematics & Geometry: Mounted on a fixed pier pedestal (MSL +5.0 m), an axial-piston hydraulic motor drives a 60:1 self-locking worm and slewing ring gear (0° → 90° → 75° → 105° → 0°), projecting the 800 mm-wide aluminum gangway across the 4.175 m fender standoff onto the bulk carrier's weather deck.
 
-📐 Before / After Physical Effect: Once landed on deck, the vessel drifts longitudinally along the square-proportioned marine cell fender between ψ = +75.0° (aft drift) and the ψ = +105.0° mechanical limit (forward drift), while the telescopic boom continuously adjusts its active span L(ψ) = 4.175 / sin(ψ) + deck overlap (5.88 m to 6.90 m).
+• Before / After Physical Effect: Once landed on deck, the vessel drifts longitudinally along the square-proportioned marine cell fender between ψ = +75.0° (aft drift) and the ψ = +105.0° mechanical limit (forward drift), while the telescopic boom continuously adjusts its active span L(ψ) = 4.175 / sin(ψ) + deck overlap (5.88 m to 6.90 m).
 
-🔒 Reversal & Self-Locking: Whenever the directional valve centers (Q = 0 LPM), the 60:1 worm lead angle prevents back-driving under 42.5 km/h wind loads with zero continuous pump flow—until red reverse flow (105° → 0°) retracts and stows the gangway parallel to the quay wall.
+• Reversal & Self-Locking: Whenever the directional valve centers (Q = 0 LPM), the 60:1 worm lead angle prevents back-driving under 42.5 km/h wind loads with zero continuous pump flow—until red reverse flow (105° → 0°) retracts and stows the gangway parallel to the quay wall.
 
 #Engineering #MechanicalEngineering #Hydraulics #MarineEngineering #NavalArchitecture #Kinematics #ControlSystems #PortEngineering #KINE #KINETIA
 ```
