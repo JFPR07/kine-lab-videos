@@ -30,6 +30,7 @@
 | **LAB-012-01** | Ultrasonic Weld Inspection | Phased-Array Flaw Detection | [EN](https://jfpr07.github.io/kine-lab-videos/LAB-012_weld-ndt-inspection/01_ultrasonic-phased-array-flaw-detection/LAB-012-01_9x16_en.html) | `9:16` |
 | **LAB-013-01** | Automotive Disc Brake Hydraulics | Master Cylinder, 4-Piston Caliper & Pascal's Law | [EN](https://jfpr07.github.io/kine-lab-videos/LAB-013_automotive-disc-brake-hydraulics/01_master-cylinder-caliper-pascals-law/LAB-013-01_9x16_en.html) | `9:16` |
 | **LAB-014-01** | Balanced Cantilever Bridge | Overhead Form Traveler & Segmental Post-Tensioning | [EN](https://jfpr07.github.io/kine-lab-videos/LAB-014_bridge-construction-methods/01_balanced-cantilever-construction/LAB-014-01_9x16_en.html) | `9:16` |
+| **LAB-015-01** | EPB Tunnel Boring Machine | Face Pressure Balance, Thrust Jacks & Segment Lining | [EN](https://jfpr07.github.io/kine-lab-videos/LAB-015_tbm-tunnel-boring-construction/01_epb-shield-cutterhead-segment-lining/LAB-015-01_9x16_en.html) | `9:16` |
 
 ---
 
