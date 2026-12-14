@@ -33,6 +33,7 @@
 | **LAB-014-02** | Cable-Stayed Launching Gantry | Segmental Erection & 4,800 kN Stay Stressing | [EN](https://jfpr07.github.io/kine-lab-videos/LAB-014_bridge-construction-methods/02_cable-stayed-launching-gantry/LAB-014-02_9x16_en.html) | `9:16` |
 | **LAB-015-01** | EPB Tunnel Boring Machine | Face Pressure Balance, Thrust Jacks & Segment Lining | [EN](https://jfpr07.github.io/kine-lab-videos/LAB-015_tbm-tunnel-boring-construction/01_epb-shield-cutterhead-segment-lining/LAB-015-01_9x16_en.html) | `9:16` |
 | **LAB-016-01** | Supersonic Nozzle Shock Waves | Prandtl-Meyer Expansion & Shock Diamonds | [EN](https://jfpr07.github.io/kine-lab-videos/LAB-016_supersonic-nozzle-shock-waves/01_prandtl-meyer-expansion-shock-diamonds/LAB-016-01_9x16_en.html) | `9:16` |
+| **LAB-016-02** | Thrust-Vectoring Nozzle | ±20° Gimbal Convergent-Divergent Petals | [EN](https://jfpr07.github.io/kine-lab-videos/LAB-016_supersonic-nozzle-shock-waves/02_thrust-vectoring-convergent-divergent-petals/LAB-016-02_9x16_en.html) | `9:16` |
 
 ---
 
