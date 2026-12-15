@@ -1,88 +1,105 @@
-# LAB-018-01 — Three-Phase Induction Motor: Rotating Magnetic Field, Slip & Torque
+# LAB-018-01 — Social Media Copy & Metadata
 
-## YouTube Shorts (Vertical 9:16, ≤ 60 s)
+- **Episode ID:** `LAB-018-01`
+- **Topic:** Three-Phase Induction Motor — Rotating Magnetic Field & Slip Torque
+- **Format:** `1080×1920` (9:16), `60 fps`, `12 Mbps`, `14.0 s` cycle (`150×` slower time scale)
+- **Cover / Thumbnail Frame:** `0:06 – 0:07` (Pos 2: `45.0 kW` rated load, `2,928 rpm` rotor speed, `2.4%` slip, `147 N·m` torque, `B_s = 0.85 T` vector rotating)
 
-**Title:**
+---
+
+## YouTube Shorts
+
+### Title
 ```text
-How a 3-Phase Induction Motor Spins Without Brushes or Magnets (1,500 rpm)
+How a 3,000 rpm Rotating Field Spins a Brushless 45 kW Rotor
 ```
 
-**Description:**
+### Description
 ```text
-Three stationary stator windings fed by 120°-shifted sinusoidal currents create a 0.85 T rotating magnetic field at 1,500 rpm—spinning a brushless aluminum squirrel-cage rotor through electromagnetic slip (0.2% to 5.0%) and induced Lorentz torque up to 540 N·m. Calibrated Real-World Design (45 kW, 400 V, 50 Hz, 4-pole; shown 150× slower).
+Spinning a 3-phase induction rotor without brushes or magnets: mechanical commutators, or a rotating magnetic field? Inside a 45 kW 2-pole squirrel-cage motor (400 V, 50 Hz), three opposite stator phase pairs (+A/−A, +B/−B, +C/−C) fed by 120°-shifted AC currents generate a 0.85 T magnetic field rotating at 3,000 rpm.
 
-#Shorts #Engineering #KINElab #ElectricalEngineering #InductionMotor #ThreePhase #Electromagnetism
+• No-Load Operation (Pos 1 — s = 0.2%, 2,994 rpm): With minimal brake load, the 28-bar aluminum squirrel-cage rotor spins nearly in step with the 3,000 rpm rotating field, drawing 28 A rms and producing 7 N·m of torque.
+• Rated 45.0 kW Load (Pos 2 — s = 2.4%, 2,928 rpm): Applying mechanical load slows the rotor to 2,928 rpm; the relative slip cuts the rotor bars, inducing axial currents (⊙ / ⊗) and generating 147 N·m of electromagnetic torque at 81 A rms.
+• Peak Overload & Recovery (Pos 3 — s = 5.0%, 2,850 rpm): Under heavy brake torque, slip rises to 5.0% (2,850 rpm), driving phase current to 142 A rms and peak torque to 270 N·m before unloading smoothly across a 14.0 s cycle shown 150× slower.
+
+Calibrated real-world design (45 kW, 400 V, 50 Hz, 2-pole squirrel-cage induction motor with 6 salient stator poles) · 14.0 s simulation cycle · 150× slower time scale — subscribe to KINE lab | by KINETIA (@kinelab.kinetia) for more engineering & physics simulations.
+
+#Shorts #Engineering #KINElab #InductionMotor #ElectricalEngineering #Electromagnetism #RotatingMagneticField #ThreePhase #Physics #STEM
 ```
 
-**Tags:**
+### Tags
 ```text
-three phase induction motor, squirrel cage rotor, rotating magnetic field, electromagnetic slip, induced torque, 3 phase AC motor, stator windings, electrical engineering, KINE lab, KINETIA
+three phase induction motor, rotating magnetic field, squirrel cage rotor, slip torque, electrical engineering, electromagnetism simulation, AC motor physics, 3000 rpm synchronous speed, 120 degree phase shift, Lorentz force, KINE lab, KINETIA
 ```
 
-**Pinned comment:**
+### Pinned Comment
 ```text
-What happens to induced rotor torque if rotor speed ever reaches exact synchronous speed (n_r = 1,500 rpm, slip s = 0%)? Drop your answer below!
+What happens to the induced rotor torque if the rotor ever reaches exact synchronous speed (3,000 rpm, 0% slip) — and why?
 ```
 ---
 
-## Instagram Reels (Vertical 9:16)
+## Instagram Reels
 
-**Caption:**
+### Caption
 ```text
-How do you spin a 45 kW industrial rotor without brushes, commutators, or permanent magnets?
+Spinning a 3-phase induction rotor without brushes or magnets: mechanical commutators, or a rotating magnetic field?
 
-Three stationary stator windings spaced 120° apart carry three-phase sinusoidal currents (blue i_A, red i_B, green i_C). Their vector sum creates a pure 0.85 T rotating magnetic field spinning at n_s = 1,500 rpm.
+Inside a 45 kW 2-pole squirrel-cage induction motor (400 V, 50 Hz), nothing physically touches the rotor to deliver electrical current:
 
-When mechanical load slows the 28-bar aluminum squirrel-cage rotor slightly below synchronous speed (slip s = 0.2% at no-load → 2.4% at 45.0 kW rated load → 5.0% under overload), the rotating flux cuts the rotor bars, inducing axial currents and electromagnetic torque up to 540 N·m.
+• 120°-Shifted Stator Windings: Energizing three opposite phase pairs (+A/−A, +B/−B, +C/−C) with 50 Hz three-phase currents creates a 2-pole (N–S) magnetic field of 0.85 T rotating smoothly at 3,000 rpm.
+• No-Load vs. Rated 45.0 kW Load: At no-load, the 28-bar aluminum rotor spins at 2,994 rpm (0.2% slip, 28 A, 7 N·m). Under 45.0 kW rated load, the rotor lags behind at 2,928 rpm (2.4% slip), cutting the sweeping flux to induce bar currents and 147 N·m of torque at 81 A.
+• Peak Overload: At 5.0% slip (2,850 rpm), current climbs to 142 A and electromagnetic torque reaches 270 N·m before smoothly unloading across a 14.0 s cycle shown 150× slower.
 
+Calibrated real-world design · 50 Hz electrical cycle shown 150× slower — KINE lab | by KINETIA.
 Full engineering simulation library on YouTube: @kinelab.kinetia
 
-#KINElab #KINETIA #ElectricalEngineering #InductionMotor #ThreePhase #Electromagnetism #MechanicalEngineering #EngineeringExplained #PhysicsSimulation #PowerEngineering #ACMotor #SquirrelCage #STEM #EngineeringDesign #IndustrialEngineering #TechnicalDrawing #CAD #MotorControl #ElectricMachines #EnergyConversion
+### Hashtags
+#KINElab #KINETIA #ElectricalEngineering #InductionMotor #SquirrelCageMotor #Electromagnetism #RotatingMagneticField #ThreePhase #ElectricMotors #PowerEngineering #EngineeringDesign #PhysicsSimulation #TechnicalDrawing #CAD #STEM #MechanicalEngineering #LorentzForce #IndustrialEngineering #CleanTech #ScienceExplained
 ```
 
-**Cover text:**
+### Cover Text
 ```text
-3-Phase Induction Motor: Rotating Field & Slip
+3,000 rpm Rotating Magnetic Field (45 kW)
 ```
 
-**Alt text:**
+### Alt Text
 ```text
-Technical CAD cutaway animation of a 45 kW 4-pole three-phase squirrel-cage induction motor showing a 24-slot stator, rotating 0.85 T magnetic field vector, 28-bar aluminum rotor with slip lag, live equations, and 120°-shifted sinusoidal phase currents.
+Technical CAD cross-section animation of a 45 kW three-phase squirrel-cage induction motor showing six salient stator poles with copper windings, rotating magnetic flux lines, force vectors on a 28-bar aluminum rotor, and synchronized 120-degree phase current sine waves.
 ```
+
 ---
 
-## Technical Parameters
+## Technical Parameters & Simulation Notes
 
-### Modeling Mode Declaration
-* **Calibrated Real-World Design:** All electrical ratings ($45.0\text{ kW}$, $400\text{ V}$ line-to-line RMS, $50\text{ Hz}$, $4\text{ poles}$), synchronous speed ($n_s = 1{,}500\text{ rpm}$), air-gap geometry ($D_s = 240\text{ mm}$, $g = 1.0\text{ mm}$, $B_{\text{peak}} = 0.85\text{ T}$), slot/bar counts ($24$ stator slots, $28$ squirrel-cage rotor bars), and steady-state operating points ($s \in [0.2\%, 5.0\%]$, $I_{\text{rms}} \in [28\text{ A}, 142\text{ A}]$, $\tau_e \in [14\text{ N}\cdot\text{m}, 540\text{ N}\cdot\text{m}]$) are calibrated to standard industrial 3-phase induction motor physics using generic KINE lab technical nomenclature without proprietary manufacturer references. Visual playback is slowed by a factor of $150\times$ ($f_{e,\text{vis}} = \frac{1}{3}\text{ Hz}$, $T_{e,\text{vis}} = 3.0\text{ s}$).
+- **Modeling Mode:** **Calibrated Real-World Design** — 45.0 kW, 400 V rms, 50 Hz, 2-pole three-phase squirrel-cage induction motor modeled with 6 salient stator poles (3 opposite phase pairs spaced at 120°), rendered 150× slower than real electrical frequency.
 
-### Governing Equations
-* **Synchronous Speed & Angular Velocity:**
-  $$n_s = \frac{120 \cdot f}{p} = \frac{120 \times 50}{4} = 1{,}500\text{ rpm}, \qquad \omega_s = \frac{2\pi n_s}{60} = 157.1\text{ rad/s}$$
-* **Per-Unit & Percentage Slip:**
-  $$s = \frac{n_s - n_r}{n_s} = \frac{\Delta n}{n_s}, \qquad n_r = n_s (1 - s)$$
-* **Three-Phase Balanced Stator Currents ($120^\circ$ Electrical Shift):**
-  $$i_A(t) = I_{\text{peak}}\sin(\omega_e t), \qquad i_B(t) = I_{\text{peak}}\sin(\omega_e t - 120^\circ), \qquad i_C(t) = I_{\text{peak}}\sin(\omega_e t - 240^\circ)$$
-  where $I_{\text{peak}} = \sqrt{2}\,I_{\text{rms}}$.
-* **Resultant Rotating Air-Gap Magnetic Flux Density:**
-  $$\vec{B}_s(t) = \frac{2}{3} B_{\text{peak}} \left[ i_A(t)\,\hat{u}_A + i_B(t)\,\hat{u}_B + i_C(t)\,\hat{u}_C \right] / I_{\text{peak}}, \qquad |\vec{B}_s(t)| = 0.85\text{ T}$$
-* **Mechanical Shaft Power & Induced Electromagnetic Torque:**
-  $$P_{\text{mech}} = \tau_e \cdot \omega_r = \tau_e \cdot \frac{2\pi n_r}{60}$$
+### Governing Physical Equations
 
-### Calibrated System & Operating Parameters
+1. **Synchronous Rotating Field Speed:**
+   $$n_s = \frac{120\,f}{p} = \frac{120 \times 50\text{ Hz}}{2} = 3{,}000\text{ rpm} \qquad (\omega_s = 314.2\text{ rad/s})$$
 
-| Parameter | Symbol | Value / Range | Unit |
-| :--- | :---: | :---: | :---: |
-| Rated Mechanical Power | $P_{\text{rated}}$ | $45.0$ | $\text{kW}$ |
-| Rated Line-to-Line Voltage | $V_{\text{LL}}$ | $400$ | $\text{V}_{\text{rms}}$ |
-| Supply Frequency | $f$ | $50$ | $\text{Hz}$ |
-| Number of Magnetic Poles | $p$ | $4$ | — |
-| Synchronous Speed | $n_s$ | $1{,}500$ ($157.1\text{ rad/s}$) | $\text{rpm}$ |
-| Stator Inner Bore Diameter | $D_s$ | $240$ | $\text{mm}$ |
-| Radial Air-Gap Length | $g$ | $1.0$ | $\text{mm}$ |
-| Peak Air-Gap Flux Density | $B_{\text{peak}}$ | $0.85$ | $\text{T}$ |
-| Stator Slots / Rotor Bars | $N_s / N_r$ | $24 / 28$ | — |
-| **Pos 1 — No-Load** ($0.0\text{–}3.8\text{ s}$, Key `[1]`) | $s / n_r / I_{\text{rms}} / \tau_e$ | $0.2\% \;/\; 1{,}497\text{ rpm} \;/\; 28\text{ A} \;/\; 14\text{ N}\cdot\text{m}$ | — |
-| **Pos 2 — Rated Load** ($3.8\text{–}9.2\text{ s}$, Key `[2]`) | $s / n_r / I_{\text{rms}} / \tau_e$ | $2.4\% \;/\; 1{,}464\text{ rpm} \;/\; 81\text{ A} \;/\; 294\text{ N}\cdot\text{m}$ | — |
-| **Pos 3 — Peak Overload** ($9.2\text{–}12.6\text{ s}$, Key `[3]`) | $s / n_r / I_{\text{rms}} / \tau_e$ | $5.0\% \;/\; 1{,}425\text{ rpm} \;/\; 142\text{ A} \;/\; 540\text{ N}\cdot\text{m}$ | — |
-| Visual Time Scaling Factor | — | $150\times$ slower ($14.0\text{ s}$ loop) | — |
+2. **Rotor Slip & Mechanical Shaft Speed:**
+   $$s = \frac{n_s - n_r}{n_s} \quad \Longrightarrow \quad n_r = n_s (1 - s)$$
+
+3. **Resultant Rotating Air-Gap Flux Vector (120°-Shifted Three-Phase Excitation):**
+   $$\vec{B}_s(t) = \frac{2}{3}\,B_{\text{peak}}\Big[\sin(\omega t)\,\hat{u}_A + \sin\!\left(\omega t - \tfrac{2\pi}{3}\right)\hat{u}_B + \sin\!\left(\omega t - \tfrac{4\pi}{3}\right)\hat{u}_C\Big], \qquad |\vec{B}_s(t)| = 0.85\text{ T}$$
+
+4. **Induced Lorentz Force on Squirrel-Cage Rotor Bars:**
+   $$\vec{F} = I_{\text{bar}}\,(\vec{L} \times \vec{B}_s) = \vec{F}_t + \vec{F}_r$$
+   where the tangential component $\vec{F}_t$ produces net electromagnetic shaft torque $\tau_e$.
+
+### System Parameter Table
+
+| Parameter | Symbol | Value | Unit | Notes / Reference |
+| :--- | :---: | :---: | :---: | :--- |
+| Rated Mechanical Output Power | $P_{\text{rated}}$ | $45.0$ | $\text{kW}$ | Continuous S1 duty at rated load |
+| Line-to-Line Voltage & Frequency | $V_{LL} / f$ | $400 / 50$ | $\text{V}_{\text{rms}}\text{ / Hz}$ | Balanced 3-phase supply ($V_{\text{ph,peak}} = 326.6\text{ V}$) |
+| Magnetic Poles / Stator Geometry | $p / N_{\text{salient}}$ | $2 / 6$ | $\text{poles}$ | 3 opposite salient pole pairs ($+A/-A, +B/-B, +C/-C$) |
+| Synchronous Field Speed | $n_s$ | $3{,}000$ | $\text{rpm}$ | $\omega_s = 314.2\text{ rad/s}$ |
+| Air-Gap Flux Density & Radial Gap | $B_{\text{peak}} / g$ | $0.85 / 1.0$ | $\text{T / mm}$ | Constant-amplitude dipole rotating field |
+| Squirrel-Cage Rotor Bars | $N_{\text{bars}}$ | $28$ | $\text{bars}$ | Cast-aluminum bars with copper end-rings |
+| Operating Slip States (Pos 1 / 2 / 3) | $s$ | $0.2\text{ / }2.4\text{ / }5.0$ | $\%$ | No-load / Rated $45.0\text{ kW}$ / Peak overload |
+| Mechanical Rotor Speed | $n_r$ | $2{,}994\text{ / }2{,}928\text{ / }2{,}850$ | $\text{rpm}$ | Lags synchronous field by $6\text{ / }72\text{ / }150\text{ rpm}$ |
+| Stator Phase RMS Current | $I_{\text{rms}}$ | $28\text{ / }81\text{ / }142$ | $\text{A}$ | Peak instantaneous current up to $200.8\text{ A}$ at overload |
+| Electromagnetic Shaft Torque | $\tau_e$ | $7\text{ / }147\text{ / }270$ | $\text{N·m}$ | $\tau_e = 147\text{ N·m}$ delivers $45.0\text{ kW}$ at $2{,}928\text{ rpm}$ |
+| Visualization Time Scale | $\tau$ | $150\times\text{ slower}$ | — | $14.0\text{ s}$ deterministic cycle ($3.0$ electrical periods, $60\text{ fps}$) |
