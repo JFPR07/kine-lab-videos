@@ -53,6 +53,11 @@ Technical elevation animation of a counterweighted pantograph marine loading arm
 ## Technical Parameters
 
 - **Modeling Mode:** Calibrated Illustrative Design (DN400 / 16-inch ANSI Class 150 crude oil marine loading arm).
+- **Governing Physical Equations:**
+  - Pipe cross-sectional area and mean crude oil flow velocity:
+    $$A_{\text{pipe}} = \frac{\pi D_i^2}{4} = 0.1179\text{ m}^2, \qquad v_{\text{flow}} = \frac{Q}{A_{\text{pipe}}} \approx 10.6\text{ m/s}$$
+  - Planar two-link inverse kinematics tracking ship manifold heave $\Delta z_{\text{heave}}(t)$:
+    $$\theta_{\text{in}} = \operatorname{atan2}(\Delta y, \Delta x) - \arccos\!\left(\frac{L_{\text{in}}^2 + r^2 - L_{\text{out}}^2}{2 L_{\text{in}} r}\right), \qquad r = \sqrt{\Delta x^2 + \Delta y^2}$$
 - **Kinematic & Structural Geometry:**
   - Riser elevation height: $H_{\text{riser}} = 9.5\text{ m}$
   - Inboard boom length: $L_{\text{in}} = 11.0\text{ m}$
@@ -65,4 +70,4 @@ Technical elevation animation of a counterweighted pantograph marine loading arm
   - Pipe nominal diameter / internal diameter: $\text{DN}400$ ($D_i = 387.4\text{ mm}$)
   - Crude offloading pressure: $P_{\text{manifold}} = 16.0\text{ bar}$
   - Volumetric flow rate & velocity: $Q = 4{,}500\text{ m}^3/\text{h}$ ($v \approx 10.6\text{ m/s}$)
-  - Simulation cycle duration: $T = 14.0\text{ s}$ ($5\times$ faster than a $\sim 30\text{ s}$ real-world connection cycle)[cite: 2]
+  - Simulation cycle duration: $T = 14.0\text{ s}$ ($4\times$ faster than a $\sim 56\text{ s}$ real-world connection cycle)
