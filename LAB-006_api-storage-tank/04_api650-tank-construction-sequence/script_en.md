@@ -1,4 +1,11 @@
-# LAB-006-04 — API 650 Bottom-Up Erection (TK-106)
+# LAB-006-04 — Social Media Copy & Metadata
+
+- **Episode ID:** `LAB-006-04`
+- **Topic:** API 650 Bottom-Up Erection — Tank `TK-106` (`Ø16.0 m × 12.5 m`, `2,500 m³`, Stepped Shell & Self-Supporting Cone Roof)
+- **Format:** `1080×1920` (9:16), `60 fps`, `12 Mbps`, `36.0 s` cycle (`shown 80,000× slower`)
+- **Cover / Thumbnail Frame:** `0:29` (`Pos 3`: 16-sector self-supporting cone roof `12.0 mm` at `16.5°` slope, crown cap & vent, `P_base = 122.6 kPa`, `σ_θ1 = 95.6 MPa`)
+
+---
 
 ## YouTube Shorts
 
