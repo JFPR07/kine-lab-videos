@@ -22,6 +22,7 @@
 | **LAB-006-01** | API 650 Storage Tank | External Floating Roof, Pontoon & Swivel Drain | [EN](https://jfpr07.github.io/kine-lab-videos/LAB-006_api-storage-tank/01_external-floating-roof-tank/LAB-006-01_9x16_en.html) | `9:16` |
 | **LAB-006-02** | API 650 Storage Tank | Aluminum Geodesic Dome & Internal Floating Roof | [EN](https://jfpr07.github.io/kine-lab-videos/LAB-006_api-storage-tank/02_internal-floating-roof-tank/LAB-006-02_9x16_en.html) | `9:16` |
 | **LAB-006-03** | API 650 Storage Tank | Floating Roof Pantograph Shoe & Dual Rim Seal | [EN](https://jfpr07.github.io/kine-lab-videos/LAB-006_api-storage-tank/03_floating-roof-rim-seal/LAB-006-03_9x16_en.html) | `9:16` |
+| **LAB-006-04** | API Storage Tank (`API 650`) | API 650 Tank Construction Sequence (Stepped Shell 10→6 mm, Self-Supporting Cone Roof & Hydrotest) | [EN](https://jfpr07.github.io/kine-lab-videos/LAB-006_api-storage-tank/04_api650-tank-construction-sequence/LAB-006-04_9x16_en.html) | `9:16` |
 | **LAB-007-01** | Pipeline Pigging System | Differential-Pressure Multi-Disc Scraper Pig & Intrusive Signaller | [EN](https://jfpr07.github.io/kine-lab-videos/LAB-007_pipeline-pigging-system/01_differential-pressure-cleaning-pig/LAB-007-01_9x16_en.html) | `9:16` |
 | **LAB-008-01** | Bucket-Wheel Excavator | Twin-Mast 16-Part Boom Hoist Reeving | [EN](https://jfpr07.github.io/kine-lab-videos/LAB-008_bucket-wheel-excavator/01_twin-mast-boom-hoist-reeving/LAB-008-01_9x16_en.html) | `9:16` |
 | **LAB-009-01** | Cement Manufacturing Process | Rotary Kiln Clinkerization | [EN](https://jfpr07.github.io/kine-lab-videos/LAB-009_cement-manufacturing-process/01_rotary-kiln-clinkerization/LAB-009-01_9x16_en.html) | `9:16` |
@@ -37,6 +38,7 @@
 | **LAB-017-01** | Marine Loading Arm (MLA) | Manifold QCDC Connection Sequence | [EN](https://jfpr07.github.io/kine-lab-videos/LAB-017_marine-loading-arm/01_manifold-qcdc-connection-sequence/LAB-017-01_9x16_en.html) | `9:16` |
 | **LAB-018-01** | Three-Phase Induction Motor | Rotating Magnetic Field & Slip Torque | [EN](https://jfpr07.github.io/kine-lab-videos/LAB-018_three-phase-induction-motor/01_rotating-magnetic-field-slip-torque/LAB-018-01_9x16_en.html) | `9:16` |
 | **LAB-019-01** | Power Transformer Electromagnetism | Mutual Induction & Step-Down Core (13.8 kV / 240 V) | [EN](https://jfpr07.github.io/kine-lab-videos/LAB-019_power-transformer-electromagnetism/01_mutual-induction-step-down-core/LAB-019-01_9x16_en.html) | `9:16` |
+| **LAB-019-02** | Power Transformer Electromagnetism | On-Load Tap Changer (OLTC) Voltage Regulation | [EN](https://jfpr07.github.io/kine-lab-videos/LAB-019_power-transformer-electromagnetism/02_on-load-tap-changer-voltage-regulation/LAB-019-02_9x16_en.html) | `9:16` |
 
 ---
 
