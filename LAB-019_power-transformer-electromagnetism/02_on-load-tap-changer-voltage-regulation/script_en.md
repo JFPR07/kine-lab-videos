@@ -1,3 +1,5 @@
+LAB-019-02 — Social Media Copy & MetadataEpisode ID: LAB-019-02Topic: 50 MVA 3-Phase Oil Transformer — Resistor-Type On-Load Tap Changer (OLTC) & Make-Before-Break RegulationFormat: 1080×1920 (9:16), 60 fps, 12 Mbps, 14.0 s cycle (120× slower time scale)Cover / Thumbnail Frame: 0:06 – 0:07 (Pos 2: Diverter switch bridging via twin 3.2 Ω resistors highlighted in red, $I_{\text{circ}} = 130\text{ A}$, 0 ms break at star neutral)
+
 ## YouTube Shorts (Vertical 9:16, ≤ 60 s)
 
 **Title:**
