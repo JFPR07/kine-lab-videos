@@ -1,1 +1,3003 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>LAB-019-03_9x16_en — KINE lab | by KINETIA (1080×1920)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=STIX+Two+Text:ital,wght@0,400;0,600;0,700;1,400&family=Space+Grotesk:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    width: 100%;
+    height: 100%;
+    background: #111315;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+  }
+  canvas {
+    width: auto;
+    height: auto;
+    max-width: 100vw;
+    max-height: min(100dvh, 1920px);
+    aspect-ratio: 9 / 16;
+    display: block;
+    background: #FFFFFF;
+    box-shadow: 0 24px 64px rgba(0, 0, 0, 0.7);
+  }
+</style>
+</head>
+<body>
+<canvas id="scene" width="1080" height="1920"></canvas>
 
+<script>
+(() => {
+  // ==================== [ZONE 1: LOCKED CORE — NO TOCAR EN ITERACIONES] ====================
+  const canvas = document.getElementById("scene");
+  const ctx = canvas.getContext("2d");
+
+  const SERIF = "'STIX Two Text', 'Latin Modern Roman', 'CMU Serif', 'Times New Roman', Georgia, serif";
+  const BRAND_FONT = "'Space Grotesk', system-ui, -apple-system, sans-serif";
+
+  // KINETIA & Editorial Technical Palette
+  const BG = "#FFFFFF";
+  const INK = "#16181A";
+  const MUTED = "#555A60";
+  const FAINT = "#D8DADF";
+  const BLUE = "#246BCE";
+  const RED = "#C83228";
+  const GREEN = "#237A5B";
+  const HATCH_BG = "#F1EFE9";
+
+  const KINETIA_DARK = "#1F3A34";
+  const KINETIA_MID = "#4D7C71";
+  const KINETIA_LIGHT = "#6BA395";
+
+  // Procedural Foley Sound Engine (Mobile-speaker calibrated, no voice, OfflineAudioContext safe)
+  const soundEngine = {
+    ctx: null,
+    masterGain: null,
+    mediaDest: null,
+    enabled: false,
+    humOsc: null,
+    hum2ndOsc: null,
+    humGain: null,
+    flowFilter: null,
+    flowGain: null,
+    prevSimTime: 0,
+    lastDetentId: ""
+  };
+
+  function initAudioEngine(forcedCtx = null) {
+    if (!soundEngine.ctx) {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      const ac = forcedCtx || new AudioCtx();
+      soundEngine.ctx = ac;
+
+      const master = ac.createGain();
+      master.gain.value = 0.78;
+      master.connect(ac.destination);
+
+      let mediaDest = null;
+      if (!forcedCtx && ac.createMediaStreamDestination) {
+        mediaDest = ac.createMediaStreamDestination();
+        master.connect(mediaDest);
+      }
+
+      soundEngine.masterGain = master;
+      soundEngine.mediaDest = mediaDest;
+
+      // 1. Subtle 120 Hz transformer oil-tank magnetic hum
+      const humFilter = ac.createBiquadFilter();
+      humFilter.type = "lowpass";
+      humFilter.frequency.value = 340;
+      humFilter.Q.value = 1.0;
+
+      const humGain = ac.createGain();
+      humGain.gain.value = 0.0;
+
+      const humOsc = ac.createOscillator();
+      humOsc.type = "sine";
+      humOsc.frequency.value = 120;
+
+      const hum2ndOsc = ac.createOscillator();
+      hum2ndOsc.type = "triangle";
+      hum2ndOsc.frequency.value = 240;
+      const g2 = ac.createGain();
+      g2.gain.value = 0.30;
+
+      humOsc.connect(humFilter);
+      hum2ndOsc.connect(g2);
+      g2.connect(humFilter);
+      humFilter.connect(humGain);
+      humGain.connect(master);
+
+      humOsc.start();
+      hum2ndOsc.start();
+
+      soundEngine.humOsc = humOsc;
+      soundEngine.hum2ndOsc = hum2ndOsc;
+      soundEngine.humGain = humGain;
+
+      // 2. Soft mineral-oil convection / surge filtered noise (Math.random only here)
+      const bufSize = ac.sampleRate * 2;
+      const noiseBuf = ac.createBuffer(1, bufSize, ac.sampleRate);
+      const data = noiseBuf.getChannelData(0);
+      let b0 = 0, b1 = 0, b2 = 0;
+      for (let i = 0; i < bufSize; i++) {
+        const white = Math.random() * 2 - 1;
+        b0 = 0.996 * b0 + white * 0.032;
+        b1 = 0.980 * b1 + white * 0.038;
+        b2 = 0.940 * b2 + white * 0.052;
+        data[i] = (b0 + b1 + b2 + white * 0.025) * 0.85;
+      }
+
+      const noiseSrc = ac.createBufferSource();
+      noiseSrc.buffer = noiseBuf;
+      noiseSrc.loop = true;
+
+      const flowFilter = ac.createBiquadFilter();
+      flowFilter.type = "bandpass";
+      flowFilter.frequency.value = 210;
+      flowFilter.Q.value = 1.1;
+
+      const flowGain = ac.createGain();
+      flowGain.gain.value = 0.0;
+
+      noiseSrc.connect(flowFilter);
+      flowFilter.connect(flowGain);
+      flowGain.connect(master);
+      noiseSrc.start();
+
+      soundEngine.flowFilter = flowFilter;
+      soundEngine.flowGain = flowGain;
+    }
+
+    if (!forcedCtx && soundEngine.ctx.state === "suspended") {
+      soundEngine.ctx.resume();
+    }
+    soundEngine.enabled = true;
+  }
+
+  function playMechanicalDetent(highTone = 920, bodyTone = 210, gainLevel = 0.14) {
+    if (!soundEngine.enabled || !soundEngine.ctx) return;
+    const ac = soundEngine.ctx;
+    const now = ac.currentTime;
+
+    const clickOsc = ac.createOscillator();
+    const clickGain = ac.createGain();
+    clickOsc.type = "sine";
+    clickOsc.frequency.setValueAtTime(highTone, now);
+    clickOsc.frequency.exponentialRampToValueAtTime(highTone * 0.30, now + 0.032);
+    clickGain.gain.setValueAtTime(gainLevel, now);
+    clickGain.gain.exponentialRampToValueAtTime(0.0008, now + 0.038);
+    clickOsc.connect(clickGain);
+    clickGain.connect(soundEngine.masterGain);
+    clickOsc.start(now);
+    clickOsc.stop(now + 0.042);
+
+    const bodyOsc = ac.createOscillator();
+    const bodyGain = ac.createGain();
+    bodyOsc.type = "triangle";
+    bodyOsc.frequency.setValueAtTime(bodyTone, now);
+    bodyOsc.frequency.exponentialRampToValueAtTime(88, now + 0.052);
+    bodyGain.gain.setValueAtTime(gainLevel * 0.85, now);
+    bodyGain.gain.exponentialRampToValueAtTime(0.0008, now + 0.056);
+    bodyOsc.connect(bodyGain);
+    bodyGain.connect(soundEngine.masterGain);
+    bodyOsc.start(now);
+    bodyOsc.stop(now + 0.060);
+  }
+
+  function playAlertTone(freq = 660, dur = 0.18, gainLevel = 0.065) {
+    if (!soundEngine.enabled || !soundEngine.ctx) return;
+    const ac = soundEngine.ctx;
+    const now = ac.currentTime;
+
+    const osc = ac.createOscillator();
+    const g = ac.createGain();
+    osc.type = "sine";
+    osc.frequency.setValueAtTime(freq, now);
+    g.gain.setValueAtTime(0.0008, now);
+    g.gain.linearRampToValueAtTime(gainLevel, now + 0.015);
+    g.gain.exponentialRampToValueAtTime(0.0008, now + dur);
+    osc.connect(g);
+    g.connect(soundEngine.masterGain);
+    osc.start(now);
+    osc.stop(now + dur + 0.02);
+  }
+
+  function updateSoundEffects(state) {
+    if (!soundEngine.enabled || !soundEngine.ctx) return;
+    if (soundEngine.ctx.state === "suspended") return;
+
+    const ac = soundEngine.ctx;
+    const now = ac.currentTime;
+
+    const activePlay = (!paused && manualHold === null);
+    const oilNorm = Math.max(0, Math.min(1, (state.vOilMs - 0.06) / 0.05));
+    const surgeNorm = Math.max(0, Math.min(1, state.vSurgeMs / 1.25));
+
+    const targetHum = activePlay ? (0.036 + 0.016 * oilNorm + (state.status === "TRIP" ? 0.018 : 0)) : 0.0;
+    const targetFlow = activePlay ? (0.018 + 0.024 * oilNorm + 0.070 * surgeNorm) : 0.0;
+    const targetFreq = 190 + 130 * oilNorm + 480 * surgeNorm;
+
+    soundEngine.humGain.gain.setTargetAtTime(targetHum, now, 0.05);
+    soundEngine.flowGain.gain.setTargetAtTime(targetFlow, now, 0.05);
+    soundEngine.flowFilter.frequency.setTargetAtTime(targetFreq, now, 0.06);
+
+    const t = state.t;
+    const prevT = soundEngine.prevSimTime;
+    if (activePlay) {
+      if (prevT > t) {
+        soundEngine.lastDetentId = "";
+      }
+      if (state.audioEventId && state.audioEventId !== soundEngine.lastDetentId) {
+        soundEngine.lastDetentId = state.audioEventId;
+        if (state.audioEventKind === "alarm") {
+          playAlertTone(640, 0.16, 0.058);
+        } else if (state.audioEventKind === "trip") {
+          playMechanicalDetent(980, 225, 0.17);
+          playAlertTone(880, 0.24, 0.085);
+        } else if (state.audioEventKind === "reset") {
+          playMechanicalDetent(760, 185, 0.11);
+        }
+      }
+    }
+    soundEngine.prevSimTime = t;
+  }
+
+  // Official Brand Lockup: "KINE lab | by [Isotype] KINETIA"
+  function traceExactKinetiaTriangle(cx, cy, apothem, cornerR, rotDeg, ccw = false) {
+    const rotRad = (rotDeg * Math.PI) / 180;
+    const dc = 2 * apothem - 2 * cornerR;
+    const indices = ccw ? [0, 2, 1] : [0, 1, 2];
+
+    for (let idx = 0; idx < 3; idx++) {
+      const k = indices[idx];
+      const theta = rotRad + (k * Math.PI * 2) / 3;
+      const fcx = cx + dc * Math.cos(theta);
+      const fcy = cy + dc * Math.sin(theta);
+
+      if (!ccw) {
+        const aStart = theta - Math.PI / 3;
+        const aEnd = theta + Math.PI / 3;
+        if (idx === 0) {
+          ctx.moveTo(fcx + cornerR * Math.cos(aStart), fcy + cornerR * Math.sin(aStart));
+        }
+        ctx.arc(fcx, fcy, cornerR, aStart, aEnd, false);
+      } else {
+        const aStart = theta + Math.PI / 3;
+        const aEnd = theta - Math.PI / 3;
+        if (idx === 0) {
+          ctx.moveTo(fcx + cornerR * Math.cos(aStart), fcy + cornerR * Math.sin(aStart));
+        }
+        ctx.arc(fcx, fcy, cornerR, aStart, aEnd, true);
+      }
+    }
+    ctx.closePath();
+  }
+
+  function drawKinetiaIsotype(cx, cy, aOut, color = KINETIA_DARK) {
+    const rcOut = 0.5692 * aOut;
+    const aIn = 0.4833 * aOut;
+    const rcIn = 0.2343 * aOut;
+
+    ctx.save();
+    ctx.beginPath();
+    traceExactKinetiaTriangle(cx, cy, aOut, rcOut, -90.0, false);
+    traceExactKinetiaTriangle(cx, cy, aIn, rcIn, -49.84, true);
+    ctx.fillStyle = color;
+    ctx.fill("evenodd");
+    ctx.restore();
+  }
+
+  function renderHeaderBrandLockup(x, y) {
+    ctx.save();
+    ctx.textAlign = "left";
+
+    ctx.fillStyle = KINETIA_DARK;
+    ctx.font = `700 26px ${BRAND_FONT}`;
+    ctx.fillText("KINE", x, y);
+    const wKine = ctx.measureText("KINE").width;
+
+    ctx.fillStyle = KINETIA_MID;
+    ctx.font = `400 26px ${BRAND_FONT}`;
+    ctx.fillText(" lab", x + wKine, y);
+    const wLab = ctx.measureText(" lab").width;
+
+    const sepX = x + wKine + wLab + 14;
+    ctx.strokeStyle = KINETIA_LIGHT;
+    ctx.lineWidth = 1.9;
+    ctx.beginPath();
+    ctx.moveTo(sepX, y - 21);
+    ctx.lineTo(sepX, y + 4);
+    ctx.stroke();
+
+    const byX = sepX + 14;
+    ctx.fillStyle = KINETIA_MID;
+    ctx.font = `400 20px ${BRAND_FONT}`;
+    ctx.fillText("by", byX, y - 1.5);
+    const wBy = ctx.measureText("by").width;
+
+    const aOut = 12.6;
+    const isoCx = byX + wBy + 12 + aOut * 1.25;
+    const isoCy = y - 8.5;
+    drawKinetiaIsotype(isoCx, isoCy, aOut, KINETIA_DARK);
+
+    const kinetiaX = isoCx + aOut * 1.25 + 9;
+    ctx.fillStyle = KINETIA_DARK;
+    ctx.font = `700 26px ${BRAND_FONT}`;
+    ctx.fillText("KINETIA", kinetiaX, y);
+
+    ctx.restore();
+  }
+
+  function renderFooterEpisodeCode(leftX, baselineY, code = CFG.episodeCode) {
+    ctx.save();
+    ctx.textAlign = "left";
+    ctx.fillStyle = KINETIA_MID;
+    ctx.font = `700 13.5px ${BRAND_FONT}`;
+    ctx.fillText(code, leftX, baselineY);
+    ctx.restore();
+  }
+
+  function renderFooterBrandStamp(rightX, baselineY) {
+    ctx.save();
+
+    ctx.font = `700 13.5px ${BRAND_FONT}`;
+    const wKinetia = ctx.measureText("KINETIA").width;
+
+    const aOut = 6.4;
+    const isoHalfW = aOut * 1.25;
+
+    ctx.font = `400 11.5px ${BRAND_FONT}`;
+    const wBy = ctx.measureText("by").width;
+
+    ctx.font = `700 13.5px ${BRAND_FONT}`;
+    const wKine = ctx.measureText("KINE").width;
+    ctx.font = `400 13.5px ${BRAND_FONT}`;
+    const wLab = ctx.measureText(" lab").width;
+
+    const kinetiaX = rightX - wKinetia;
+    const isoCx = kinetiaX - 5 - isoHalfW;
+    const byX = isoCx - isoHalfW - 6 - wBy;
+    const sepX = byX - 8;
+    const labX = sepX - 8 - wLab;
+    const kineX = labX - wKine;
+
+    ctx.textAlign = "left";
+    ctx.fillStyle = KINETIA_DARK;
+    ctx.font = `700 13.5px ${BRAND_FONT}`;
+    ctx.fillText("KINE", kineX, baselineY);
+
+    ctx.fillStyle = KINETIA_MID;
+    ctx.font = `400 13.5px ${BRAND_FONT}`;
+    ctx.fillText(" lab", labX, baselineY);
+
+    ctx.strokeStyle = KINETIA_LIGHT;
+    ctx.lineWidth = 1.3;
+    ctx.beginPath();
+    ctx.moveTo(sepX, baselineY - 11);
+    ctx.lineTo(sepX, baselineY + 2);
+    ctx.stroke();
+
+    ctx.fillStyle = KINETIA_MID;
+    ctx.font = `400 11.5px ${BRAND_FONT}`;
+    ctx.fillText("by", byX, baselineY - 0.5);
+
+    drawKinetiaIsotype(isoCx, baselineY - 4.5, aOut, KINETIA_DARK);
+
+    ctx.fillStyle = KINETIA_DARK;
+    ctx.font = `700 13.5px ${BRAND_FONT}`;
+    ctx.fillText("KINETIA", kinetiaX, baselineY);
+
+    ctx.restore();
+  }
+
+  // Deterministic Single-Frame Renderer
+  function drawFrame(state) {
+    ctx.fillStyle = BG;
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    const lensCx = 540;
+    const lensCy = 842;
+    const lensR = 338;
+
+    renderHeader();
+    renderMacroView(state, lensCx, lensCy, lensR);
+    renderDetailCutaway(state, lensCx, lensCy, lensR);
+    renderLiveEquations(state);
+    renderBottomChart(state);
+  }
+
+  let simTime = 0;
+  let paused = false;
+  let manualHold = null;
+  let lastTs = null;
+  let exporting = false;
+
+  function loop(ts) {
+    if (exporting) {
+      requestAnimationFrame(loop);
+      return;
+    }
+    if (!lastTs) lastTs = ts;
+    const dt = (ts - lastTs) / 1000;
+    lastTs = ts;
+
+    if (!paused && manualHold === null) {
+      simTime = (simTime + dt) % CFG.duration;
+    } else if (manualHold !== null) {
+      simTime = manualHold;
+    }
+
+    const state = getStateAtTime(simTime);
+    updateSoundEffects(state);
+    drawFrame(state);
+
+    requestAnimationFrame(loop);
+  }
+
+  try { initAudioEngine(); } catch (_) {}
+  window.addEventListener("pointerdown", () => {
+    initAudioEngine();
+  }, { once: false });
+
+  // Fallback real-time MediaRecorder (only if WebCodecs offline MP4 is unsupported)
+  let isRecording = false;
+  function startRealtimeRecording() {
+    if (isRecording) return;
+    initAudioEngine();
+
+    manualHold = null;
+    paused = false;
+    simTime = 0;
+    soundEngine.prevSimTime = 0;
+    soundEngine.lastDetentId = "";
+
+    const videoStream = canvas.captureStream(60);
+    const tracks = [...videoStream.getVideoTracks()];
+    if (soundEngine.mediaDest) {
+      tracks.push(...soundEngine.mediaDest.stream.getAudioTracks());
+    }
+    const combinedStream = new MediaStream(tracks);
+
+    const mimeTypes = [
+      "video/mp4;codecs=avc1.64002A,mp4a.40.2",
+      "video/mp4",
+      "video/webm;codecs=vp9,opus",
+      "video/webm"
+    ];
+    const mimeType = mimeTypes.find(m => MediaRecorder.isTypeSupported(m)) || "";
+    const recorder = mimeType
+      ? new MediaRecorder(combinedStream, { mimeType, videoBitsPerSecond: 12000000 })
+      : new MediaRecorder(combinedStream);
+
+    const chunks = [];
+    recorder.ondataavailable = (e) => {
+      if (e.data && e.data.size > 0) chunks.push(e.data);
+    };
+    recorder.onstop = () => {
+      const isMp4 = (recorder.mimeType || "").includes("mp4");
+      const ext = isMp4 ? "mp4" : "webm";
+      const blob = new Blob(chunks, { type: recorder.mimeType || "video/webm" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `${CFG.episodeCode}_9x16_en.${ext}`;
+      a.click();
+      URL.revokeObjectURL(url);
+      isRecording = false;
+    };
+
+    isRecording = true;
+    recorder.start();
+    setTimeout(() => {
+      if (recorder.state !== "inactive") recorder.stop();
+    }, CFG.duration * 1000 + 80);
+  }
+
+  // =========================================================================
+  // EXPORT MP4 FOTOGRAMA A FOTOGRAMA (WebCodecs, NO en tiempo real)
+  //   - Cada frame se dibuja en su instante exacto (i/30 s) y se codifica.
+  //   - El audio se renderiza aparte (OfflineAudioContext) con el mismo motor.
+  //   - Se escribe un MP4 normal (moov al inicio): con duración y barra de avance.
+  //   Si el navegador no soporta H.264 por WebCodecs, cae al grabador en tiempo real.
+  // =========================================================================
+  class MiniMp4Muxer {
+    constructor(o) {
+      this.w = o.width; this.h = o.height; this.fps = o.fps;
+      this.audio = o.audio || null;        // { codec: "aac"|"opus", sampleRate, channels }
+      this.v = []; this.vKey = []; this.avcC = null;
+      this.a = []; this.aDur = []; this.aDesc = null;
+    }
+    static _copyDesc(d) {
+      if (!d) return null;
+      const u = (d instanceof ArrayBuffer) ? new Uint8Array(d)
+        : new Uint8Array(d.buffer, d.byteOffset || 0, d.byteLength);
+      return new Uint8Array(u);            // copia
+    }
+    addVideo(chunk, meta) {
+      const d = new Uint8Array(chunk.byteLength); chunk.copyTo(d);
+      this.v.push(d); this.vKey.push(chunk.type === "key");
+      if (!this.avcC && meta && meta.decoderConfig && meta.decoderConfig.description) {
+        this.avcC = MiniMp4Muxer._copyDesc(meta.decoderConfig.description);
+      }
+    }
+    addAudio(chunk, meta) {
+      const d = new Uint8Array(chunk.byteLength); chunk.copyTo(d);
+      this.a.push(d);
+      const sr = this.audio.sampleRate;
+      this.aDur.push(Math.max(1, Math.round((chunk.duration || 0) * sr / 1e6)) || (this.audio.codec === "aac" ? 1024 : 960));
+      if (!this.aDesc && meta && meta.decoderConfig && meta.decoderConfig.description) {
+        this.aDesc = MiniMp4Muxer._copyDesc(meta.decoderConfig.description);
+      }
+    }
+    finalize() {
+      const cat = (arrs) => {
+        let n = 0; for (const a of arrs) n += a.length;
+        const out = new Uint8Array(n); let p = 0;
+        for (const a of arrs) { out.set(a, p); p += a.length; }
+        return out;
+      };
+      const U = (x) => (x instanceof Uint8Array ? x : Uint8Array.from(x));
+      const be32 = (n) => [(n >>> 24) & 255, (n >>> 16) & 255, (n >>> 8) & 255, n & 255];
+      const be16 = (n) => [(n >>> 8) & 255, n & 255];
+      const fcc = (s) => [...s].map(c => c.charCodeAt(0));
+      const box = (type, ...parts) => {
+        const body = cat(parts.map(U));
+        const out = new Uint8Array(8 + body.length);
+        out.set(be32(out.length), 0); out.set(fcc(type), 4); out.set(body, 8);
+        return out;
+      };
+      const full = (type, ver, flags, ...parts) =>
+        box(type, [ver, (flags >> 16) & 255, (flags >> 8) & 255, flags & 255], ...parts);
+      const MATRIX = [].concat(be32(0x00010000), be32(0), be32(0), be32(0), be32(0x00010000), be32(0), be32(0), be32(0), be32(0x40000000));
+
+      const fps = this.fps, nV = this.v.length, nA = this.a.length;
+      const hasA = !!(this.audio && nA > 0);
+      const sr = hasA ? this.audio.sampleRate : 48000;
+      const vTimescale = fps * 1000, vDelta = 1000;
+      const vDurTs = nV * vDelta;
+      const vDurMs = Math.round(nV * 1000 / fps);
+      let aTotal = 0; for (const d of this.aDur) aTotal += d;
+      const aDurMs = hasA ? Math.round(aTotal * 1000 / sr) : 0;
+      const movDurMs = Math.max(vDurMs, aDurMs);
+
+      // ---- reparto en chunks de 1 s e intercalado audio/video ----
+      const vCh = []; for (let i = 0; i < nV; i++) { const c = Math.floor(i / fps); (vCh[c] = vCh[c] || []).push(i); }
+      const aCh = []; let cum = 0;
+      for (let i = 0; i < nA; i++) { const c = Math.floor(cum / sr); (aCh[c] = aCh[c] || []).push(i); cum += this.aDur[i]; }
+      const nC = Math.max(vCh.length, hasA ? aCh.length : 0);
+      const order = []; let local = 0;
+      const vOff = [], aOff = [], vCnt = [], aCnt = [];
+      const samples = [];
+      for (let c = 0; c < nC; c++) {
+        if (vCh[c]) { vOff.push(local); vCnt.push(vCh[c].length); for (const i of vCh[c]) { samples.push(this.v[i]); local += this.v[i].length; } }
+        if (hasA && aCh[c]) { aOff.push(local); aCnt.push(aCh[c].length); for (const i of aCh[c]) { samples.push(this.a[i]); local += this.a[i].length; } }
+      }
+      const mdatSize = local;
+
+      const rle = (arr) => { const out = []; for (const x of arr) { const l = out[out.length - 1]; if (l && l[1] === x) l[0]++; else out.push([1, x]); } return out; };
+      const stscBox = (counts) => {
+        const ent = []; let prev = -1;
+        counts.forEach((n, i) => { if (n !== prev) { ent.push(be32(i + 1), be32(n), be32(1)); prev = n; } });
+        return full("stsc", 0, 0, be32(ent.length / 3), ...ent);
+      };
+      const sttsBox = (pairs) => full("stts", 0, 0, be32(pairs.length), ...pairs.map(p => [].concat(be32(p[0]), be32(p[1]))));
+      const stszBox = (arrs) => full("stsz", 0, 0, be32(0), be32(arrs.length), ...arrs.map(a => be32(a.length)));
+      const stcoBox = (offs, base) => full("stco", 0, 0, be32(offs.length), ...offs.map(o => be32(base + o)));
+
+      const dinf = box("dinf", full("dref", 0, 0, be32(1), full("url ", 0, 1)));
+
+      const buildVideoTrak = (base) => {
+        const avc1 = box("avc1", new Uint8Array(6), be16(1), be16(0), be16(0), new Uint8Array(12),
+          be16(this.w), be16(this.h), be32(0x00480000), be32(0x00480000), be32(0), be16(1),
+          new Uint8Array(32), be16(0x18), be16(0xFFFF), box("avcC", this.avcC));
+        const keys = []; this.vKey.forEach((k, i) => { if (k) keys.push(i + 1); });
+        const stbl = box("stbl",
+          full("stsd", 0, 0, be32(1), avc1),
+          sttsBox([[nV, vDelta]]),
+          full("stss", 0, 0, be32(keys.length), ...keys.map(be32)),
+          stscBox(vCnt),
+          stszBox(this.v),
+          stcoBox(vOff, base));
+        return box("trak",
+          full("tkhd", 0, 7, be32(0), be32(0), be32(1), be32(0), be32(movDurMs), be32(0), be32(0), be16(0), be16(0), be16(0), be16(0), MATRIX, be32((this.w * 65536) >>> 0), be32((this.h * 65536) >>> 0)),
+          box("mdia",
+            full("mdhd", 0, 0, be32(0), be32(0), be32(vTimescale), be32(vDurTs), be16(0x55C4), be16(0)),
+            full("hdlr", 0, 0, be32(0), fcc("vide"), be32(0), be32(0), be32(0), [...fcc("VideoHandler"), 0]),
+            box("minf", full("vmhd", 0, 1, be16(0), be16(0), be16(0), be16(0)), dinf, stbl)));
+      };
+
+      const audioEntry = () => {
+        const ch = this.audio.channels;
+        let fourcc, ext;
+        if (this.audio.codec === "aac") {
+          fourcc = "mp4a";
+          let asc = this.aDesc;
+          if (!asc) {
+            const rates = [96000, 88200, 64000, 48000, 44100, 32000, 24000, 22050, 16000, 12000, 11025, 8000, 7350];
+            const idx = Math.max(0, rates.indexOf(sr));
+            asc = Uint8Array.from([(2 << 3) | (idx >> 1), ((idx & 1) << 7) | (ch << 3)]);
+          }
+          const dsi = [0x05, asc.length, ...asc];
+          const dcd = [0x04, 13 + dsi.length, 0x40, 0x15, 0, 0, 0, ...be32(192000), ...be32(128000), ...dsi];
+          const sl = [0x06, 1, 0x02];
+          const es = [0x03, 3 + dcd.length + sl.length, 0, 0, 0, ...dcd, ...sl];
+          ext = full("esds", 0, 0, es);
+        } else {
+          fourcc = "Opus";
+          let pre = 312, chn = ch;
+          const d = this.aDesc;
+          if (d && d.length >= 19 && fcc("OpusHead").every((c, i) => d[i] === c)) { chn = d[9]; pre = d[10] | (d[11] << 8); }
+          ext = box("dOps", [0, chn], be16(pre), be32(sr), be16(0), [0]);
+        }
+        return box(fourcc, new Uint8Array(6), be16(1), be32(0), be32(0), be16(ch), be16(16), be16(0), be16(0), be32((sr * 65536) >>> 0), ext);
+      };
+
+      const buildAudioTrak = (base) => {
+        const stbl = box("stbl",
+          full("stsd", 0, 0, be32(1), audioEntry()),
+          sttsBox(rle(this.aDur)),
+          stscBox(aCnt),
+          stszBox(this.a),
+          stcoBox(aOff, base));
+        return box("trak",
+          full("tkhd", 0, 7, be32(0), be32(0), be32(2), be32(0), be32(movDurMs), be32(0), be32(0), be16(0), be16(0), be16(0x0100), be16(0), MATRIX, be32(0), be32(0)),
+          box("mdia",
+            full("mdhd", 0, 0, be32(0), be32(0), be32(sr), be32(aTotal), be16(0x55C4), be16(0)),
+            full("hdlr", 0, 0, be32(0), fcc("soun"), be32(0), be32(0), be32(0), [...fcc("SoundHandler"), 0]),
+            box("minf", full("smhd", 0, 0, be16(0), be16(0)), dinf, stbl)));
+      };
+
+      const buildMoov = (base) => box("moov",
+        full("mvhd", 0, 0, be32(0), be32(0), be32(1000), be32(movDurMs), be32(0x00010000), be16(0x0100), be16(0), be32(0), be32(0), MATRIX, new Uint8Array(24), be32(hasA ? 3 : 2)),
+        buildVideoTrak(base),
+        ...(hasA ? [buildAudioTrak(base)] : []));
+
+      const ftyp = box("ftyp", fcc("isom"), be32(512), fcc("isom"), fcc("iso2"), fcc("avc1"), fcc("mp41"));
+      const moovLen = buildMoov(0).length;
+      const base = ftyp.length + moovLen + 8;
+      const moov = buildMoov(base);
+      const mdatHdr = Uint8Array.from([...be32(mdatSize + 8), ...fcc("mdat")]);
+      return new Blob([ftyp, moov, mdatHdr, ...samples], { type: "video/mp4" });
+    }
+  }
+
+  // Duracion del ciclo: usa DURATION si existe; si no, CFG.duration (Regla B)
+  function exportDuration() {
+    if (typeof DURATION !== "undefined") return DURATION;
+    return CFG.duration;
+  }
+
+  // Audio completo (14 s) con el MISMO motor de sonido, sin tiempo real.
+  async function renderOfflineAudio(sr) {
+    const oc = new OfflineAudioContext(2, Math.ceil(exportDuration() * sr), sr);
+    let fakeNow = 0;
+    Object.defineProperty(oc, "currentTime", { get: () => fakeNow, configurable: true });
+    Object.defineProperty(oc, "state", { get: () => "running", configurable: true });
+
+    const saved = Object.assign({}, soundEngine);
+    const savedFlags = { paused, manualHold, simTime };
+    try {
+      for (const k of Object.keys(soundEngine)) soundEngine[k] = null;
+      soundEngine.enabled = false; soundEngine.prevSimTime = 0; soundEngine.lastDetentId = "";
+      initAudioEngine(oc);
+      paused = false; manualHold = null;
+      const STEP = 1 / 60;
+      for (let k = 0; k * STEP < exportDuration(); k++) {
+        fakeNow = k * STEP;
+        updateSoundEffects(getStateAtTime(fakeNow));
+      }
+    } finally {
+      Object.assign(soundEngine, saved);
+      paused = savedFlags.paused; manualHold = savedFlags.manualHold; simTime = savedFlags.simTime;
+    }
+    return await oc.startRendering();
+  }
+
+  // Nombre del MP4: 1) codigo LAB-XXX-YY_<formato>_<idioma> del <title>;
+  // 2) CFG.exportFilename / downloadFilename / outputFilename (sin extension);
+  // 3) CFG.episodeCode + "_9x16_en"; 4) primer segmento del <title>.
+  function exportFileName(title) {
+    const t = String(title || "");
+    const m = t.match(/LAB-\d+-\d+_[A-Za-z0-9]+_[A-Za-z0-9]+/);
+    if (m) return m[0] + ".mp4";
+    if (typeof CFG !== "undefined" && CFG) {
+      const f = CFG.exportFilename || CFG.downloadFilename || CFG.outputFilename;
+      if (f) return String(f).replace(/\.[A-Za-z0-9]+$/, "") + ".mp4";
+      if (CFG.episodeCode) return CFG.episodeCode + "_9x16_en.mp4";
+    }
+    const code = t.split(/\s+[—–-]\s+/)[0].trim().replace(/[^\w.\-]+/g, "_");
+    return (code || "kine-lab") + ".mp4";
+  }
+
+  async function exportMp4Offline() {
+    const FPS = 60, W = canvas.width, H = canvas.height, N = Math.round(exportDuration() * FPS), SR = 48000;
+
+    // --- soporte ---
+    let vCfg = null;
+    // 1080×1920 a 60 fps exige nivel H.264 ≥ 4.2 (0x2A); 5.0/5.1 como alternativas
+    for (const codec of ["avc1.64002A", "avc1.640032", "avc1.640033", "avc1.4D002A", "avc1.42E02A"]) {
+      const cfg = { codec, width: W, height: H, bitrate: 12_000_000, framerate: FPS, latencyMode: "quality", avc: { format: "avc" } };
+      try { if ((await VideoEncoder.isConfigSupported(cfg)).supported) { vCfg = cfg; break; } } catch (_) {}
+    }
+    if (!vCfg) return false;
+    let aKind = null, aCfg = null;
+    for (const [kind, codec] of [["aac", "mp4a.40.2"], ["opus", "opus"]]) {
+      const cfg = { codec, sampleRate: SR, numberOfChannels: 2, bitrate: 128000 };
+      try { if ((await AudioEncoder.isConfigSupported(cfg)).supported) { aKind = kind; aCfg = cfg; break; } } catch (_) {}
+    }
+    if (!aKind) return false;
+
+    exporting = true;
+    const baseTitle = document.title;
+    try {
+      // --- audio ---
+      document.title = "⏳ Renderizando audio…";
+      const abuf = await renderOfflineAudio(SR);
+
+      const muxer = new MiniMp4Muxer({ width: W, height: H, fps: FPS, audio: { codec: aKind, sampleRate: SR, channels: 2 } });
+      let encError = null;
+      const venc = new VideoEncoder({ output: (c, m) => muxer.addVideo(c, m), error: (e) => { encError = e; } });
+      venc.configure(vCfg);
+      const aenc = new AudioEncoder({ output: (c, m) => muxer.addAudio(c, m), error: (e) => { encError = e; } });
+      aenc.configure(aCfg);
+
+      // --- audio al encoder ---
+      const L = abuf.getChannelData(0), R = abuf.getChannelData(abuf.numberOfChannels > 1 ? 1 : 0);
+      const CH = 4800;
+      for (let off = 0; off < abuf.length; off += CH) {
+        const n = Math.min(CH, abuf.length - off);
+        const data = new Float32Array(n * 2);
+        data.set(L.subarray(off, off + n), 0); data.set(R.subarray(off, off + n), n);
+        const ad = new AudioData({ format: "f32-planar", sampleRate: SR, numberOfFrames: n, numberOfChannels: 2, timestamp: Math.round(off * 1e6 / SR), data });
+        aenc.encode(ad); ad.close();
+      }
+
+      // --- video, frame a frame ---
+      for (let i = 0; i < N; i++) {
+        if (encError) throw encError;
+        drawFrame(getStateAtTime(i / FPS));
+        const frame = new VideoFrame(canvas, { timestamp: Math.round(i * 1e6 / FPS), duration: Math.round(1e6 / FPS) });
+        venc.encode(frame, { keyFrame: i % FPS === 0 });
+        frame.close();
+        while (venc.encodeQueueSize > 6) await new Promise(r => setTimeout(r, 2));
+        if (i % 12 === 0) {
+          document.title = `⏳ Exportando MP4… ${Math.round(100 * i / N)}%`;
+          await new Promise(r => setTimeout(r, 0));   // deja respirar a la página
+        }
+      }
+      await venc.flush(); await aenc.flush();
+      venc.close(); aenc.close();
+      if (encError) throw encError;
+
+      const blob = muxer.finalize();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.style.display = "none"; a.href = url; a.download = exportFileName(baseTitle);
+      document.body.appendChild(a); a.click();
+      setTimeout(() => { document.body.removeChild(a); URL.revokeObjectURL(url); }, 1000);
+      return true;
+    } finally {
+      exporting = false; lastTs = null; simTime = 0;
+      document.title = baseTitle;
+    }
+  }
+
+  let exportBusy = false;   // bandera propia: NO toca isRecording (la usa el grabador de respaldo y, en algunos HTML, el loop)
+  async function start14sRecording() {
+    if (isRecording || exportBusy) return;
+    exportBusy = true;
+    let done = false;
+    try {
+      if (window.VideoEncoder && window.AudioEncoder && window.VideoFrame && window.AudioData && window.OfflineAudioContext) {
+        done = await exportMp4Offline();
+      }
+    } catch (err) {
+      console.warn("Export offline falló, uso grabación en tiempo real:", err);
+    }
+    exportBusy = false;
+    if (!done) startRealtimeRecording();     // respaldo: grabador en tiempo real original
+  }
+
+  // Headless keyboard shortcuts: [1] Pos 1 (2.0 s) | [2] Pos 2 (6.5 s) | [3] Pos 3 (10.6 s) | [0] Resume | [Space] Pause | [M] Mute | [R] Export MP4
+  window.addEventListener("keydown", (e) => {
+    const key = e.key.toLowerCase();
+    if (key === "r") {
+      start14sRecording();
+    } else if (key === "m") {
+      if (!soundEngine.ctx) {
+        initAudioEngine();
+      } else if (soundEngine.enabled) {
+        soundEngine.enabled = false;
+        const now = soundEngine.ctx.currentTime;
+        soundEngine.humGain.gain.setTargetAtTime(0, now, 0.04);
+        soundEngine.flowGain.gain.setTargetAtTime(0, now, 0.04);
+      } else {
+        initAudioEngine();
+      }
+    } else if (e.code === "Space") {
+      e.preventDefault();
+      initAudioEngine();
+      manualHold = null;
+      paused = !paused;
+    } else if (key === "1") {
+      initAudioEngine();
+      manualHold = CFG.pos1Time;
+      playMechanicalDetent(760, 185, 0.12);
+    } else if (key === "2") {
+      initAudioEngine();
+      manualHold = CFG.pos2Time;
+      playAlertTone(640, 0.16, 0.06);
+    } else if (key === "3") {
+      initAudioEngine();
+      manualHold = CFG.pos3Time;
+      playMechanicalDetent(980, 225, 0.16);
+    } else if (key === "0") {
+      initAudioEngine();
+      manualHold = null;
+      paused = false;
+    }
+  });
+
+  // ==================== [ZONE 2: EPISODE MODULE — EDITABLE] ====================
+  const CFG = {
+    episodeCode: "LAB-019-03",
+    duration: 14.0,
+    // Regla E: 9:16 horizontal safe band (135 px left/right margin, 810 px usable width)
+    safeLeft: 135,
+    safeRight: 945,
+    safeW: 810,
+    // Calibrated Real-World Design (IEC 60076-2 / EN 50216-2, 50 MVA ONAN oil-immersed transformer)
+    sRatedMva: 50,
+    v1NomKv: 115.0,
+    v2NomKv: 13.80,
+    relayBoreMm: 80,           // EN 50216-2 DN 80 relay (> 10 MVA rating)
+    pipeSlopeDeg: 3.0,         // Ascending toward conservator (2°–5° per EN 50216-2)
+    rho20KgM3: 885,            // Mineral insulating oil density @ 20 °C (<= 895 kg/m³ IEC 296)
+    betaOilPerK: 0.00075,      // Mineral oil volumetric thermal expansion coefficient (1/K)
+    // Thermal & Flow Setpoints (Pos 1 -> Pos 2 -> Pos 3)
+    tTopNormalC: 58.0,
+    tBotNormalC: 44.0,
+    tTopAlarmC: 70.0,
+    tBotAlarmC: 50.0,
+    tTopTripC: 76.0,
+    tBotTripC: 54.0,
+    vOilNormalMs: 0.06,
+    vOilAlarmMs: 0.09,
+    vOilTripMs: 0.11,
+    // Buchholz Relay Thresholds & Peaks (EN 50216-2)
+    vGasAlarmCm3: 220,         // Alarm setting within 100–400 cm³
+    vGasPos2Cm3: 245,          // Accumulated slow gas at Pos 2
+    vGasPos3Cm3: 310,          // Peak gas volume during internal arc fault
+    vSurgeTripMs: 1.00,        // Selectable DN 80 trip setting (1.0 / 1.5 / 2.0 m/s, ±15%)
+    vSurgePeakMs: 1.25,        // Severe internal fault pressure-wave oil surge
+    // Key State Timestamps
+    pos1Time: 2.0,
+    pos2Time: 6.5,
+    pos3Time: 10.6,
+    // Chart Bounds
+    gx: 196,
+    gy: 1380,
+    gw: 674,
+    gh: 335,
+    yTempMin: 48.0,
+    yTempMax: 80.0,
+    yGasMax: 350.0,
+    ySurgeMax: 1.40,           // Internal scale mapped across plot height (1.25 m/s ≈ 89% height)
+    // Safe Circular Envelope inside lensR = 338 px (minimum 30 px margin)
+    lensSafeRadius: 308
+  };
+
+  function drawArrow(x1, y1, x2, y2, color, lw = 2.4, head = 8.0) {
+    const ang = Math.atan2(y2 - y1, x2 - x1);
+    ctx.save();
+    ctx.strokeStyle = color;
+    ctx.fillStyle = color;
+    ctx.lineWidth = lw;
+    ctx.beginPath();
+    ctx.moveTo(x1, y1);
+    ctx.lineTo(x2, y2);
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.moveTo(x2, y2);
+    ctx.lineTo(x2 - head * Math.cos(ang - 0.38), y2 - head * Math.sin(ang - 0.38));
+    ctx.lineTo(x2 - head * Math.cos(ang + 0.38), y2 - head * Math.sin(ang + 0.38));
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function getExternalTangents(x1, y1, r1, x2, y2, r2) {
+    const dx = x2 - x1;
+    const dy = y2 - y1;
+    const D = Math.hypot(dx, dy);
+    const theta = Math.atan2(dy, dx);
+    const cosAlpha = Math.max(-1, Math.min(1, (r1 - r2) / D));
+    const alpha = Math.acos(cosAlpha);
+
+    const phi1 = theta + alpha;
+    const phi2 = theta - alpha;
+
+    return [
+      {
+        a: { x: x1 + r1 * Math.cos(phi1), y: y1 + r1 * Math.sin(phi1) },
+        b: { x: x2 + r2 * Math.cos(phi1), y: y2 + r2 * Math.sin(phi1) }
+      },
+      {
+        a: { x: x1 + r1 * Math.cos(phi2), y: y1 + r1 * Math.sin(phi2) },
+        b: { x: x2 + r2 * Math.cos(phi2), y: y2 + r2 * Math.sin(phi2) }
+      }
+    ];
+  }
+
+  function measureFittedFontSize(text, startPx, minPx, weight, family, maxWidth) {
+    let size = startPx;
+    while (size > minPx) {
+      ctx.font = `${weight} ${size}px ${family}`;
+      if (ctx.measureText(text).width <= maxWidth) return size;
+      size -= 1;
+    }
+    return minPx;
+  }
+
+  function drawFittedCenteredText(text, cx, y, startPx, minPx, weight, color, maxWidth = CFG.safeW) {
+    const size = measureFittedFontSize(text, startPx, minPx, weight, SERIF, maxWidth);
+    ctx.save();
+    ctx.textAlign = "center";
+    ctx.fillStyle = color;
+    ctx.font = `${weight} ${size}px ${SERIF}`;
+    ctx.fillText(text, cx, y);
+    ctx.restore();
+  }
+
+  // Typographic Subscript Helpers (0.72x font size, +0.22x baseline offset — zero literal "_")
+  function measureRichMathText(runs, basePx, family = SERIF, defaultWeight = "400", defaultStyle = "normal") {
+    let totalW = 0;
+    for (const r of runs) {
+      const sz = r.sub ? Math.round(basePx * 0.72) : basePx;
+      const w = r.weight || defaultWeight;
+      const st = r.style || defaultStyle;
+      ctx.font = `${st} ${w} ${sz}px ${family}`;
+      totalW += ctx.measureText(r.text).width;
+    }
+    return totalW;
+  }
+
+  function measureFittedRichFontSize(runs, startPx, minPx, family = SERIF, maxWidth = CFG.safeW) {
+    let size = startPx;
+    while (size > minPx) {
+      if (measureRichMathText(runs, size, family) <= maxWidth) return size;
+      size -= 1;
+    }
+    return minPx;
+  }
+
+  function drawRichMathText(runs, x, y, basePx, opts = {}) {
+    const family = opts.family || SERIF;
+    const align = opts.align || "left";
+    const defaultColor = opts.color || INK;
+    const defaultWeight = opts.weight || "400";
+    const defaultStyle = opts.style || "normal";
+
+    const totalW = measureRichMathText(runs, basePx, family, defaultWeight, defaultStyle);
+    let curX = x;
+    if (align === "center") curX = x - totalW / 2;
+    else if (align === "right") curX = x - totalW;
+
+    ctx.save();
+    ctx.textAlign = "left";
+    for (const r of runs) {
+      const sz = r.sub ? Math.round(basePx * 0.72) : basePx;
+      const dy = r.sub ? Math.round(basePx * 0.22) : 0;
+      const w = r.weight || defaultWeight;
+      const st = r.style || defaultStyle;
+      ctx.font = `${st} ${w} ${sz}px ${family}`;
+      ctx.fillStyle = r.color || defaultColor;
+      ctx.fillText(r.text, curX, y + dy);
+      curX += ctx.measureText(r.text).width;
+    }
+    ctx.restore();
+    return totalW;
+  }
+
+  function smoothstep(t0, t1, t) {
+    const u = Math.max(0, Math.min(1, (t - t0) / (t1 - t0)));
+    return u * u * (3 - 2 * u);
+  }
+
+  function transitionPulse(t, tStart, span = 1.3) {
+    if (t < tStart || t > tStart + span) return 0;
+    return Math.sin(((t - tStart) / span) * Math.PI);
+  }
+
+  // Pure deterministic physical & protection state at time t ∈ [0, 14.0)
+  function getStateAtTime(t) {
+    let tTopC = CFG.tTopNormalC;
+    let tBotC = CFG.tBotNormalC;
+    let vOilMs = CFG.vOilNormalMs;
+    let vGasCm3 = 0.0;
+    let vSurgeMs = 0.0;
+    let gasRate = 0.0;       // 0..1 bubble emission intensity
+    let phaseLabel = "Pos 1: Normal ONAN";
+    let audioEventId = "";
+    let audioEventKind = "";
+
+    if (t < 4.2) {
+      tTopC = CFG.tTopNormalC;
+      tBotC = CFG.tBotNormalC;
+      vOilMs = CFG.vOilNormalMs;
+      vGasCm3 = 0.0;
+      vSurgeMs = 0.0;
+      gasRate = 0.0;
+      phaseLabel = "Pos 1: Normal ONAN";
+    } else if (t < 8.8) {
+      const k = smoothstep(4.2, 6.2, t);
+      tTopC = CFG.tTopNormalC + (CFG.tTopAlarmC - CFG.tTopNormalC) * k;
+      tBotC = CFG.tBotNormalC + (CFG.tBotAlarmC - CFG.tBotNormalC) * k;
+      vOilMs = CFG.vOilNormalMs + (CFG.vOilAlarmMs - CFG.vOilNormalMs) * k;
+      vGasCm3 = CFG.vGasPos2Cm3 * k;
+      vSurgeMs = 0.04 * k;
+      gasRate = 0.35 + 0.65 * k;
+      phaseLabel = vGasCm3 >= CFG.vGasAlarmCm3
+        ? "Pos 2: Gas ALARM"
+        : "Pos 2: Incipient gas";
+
+      if (vGasCm3 >= CFG.vGasAlarmCm3) {
+        const pulseIdx = Math.floor((t - 5.8) / 1.0);
+        if (pulseIdx >= 0 && pulseIdx <= 2) {
+          audioEventId = `alarm_${pulseIdx}`;
+          audioEventKind = "alarm";
+        }
+      }
+    } else if (t < 12.6) {
+      const kTherm = smoothstep(8.8, 9.6, t);
+      const kSurgeUp = smoothstep(8.8, 9.45, t);
+      const kSurgeHoldTail = smoothstep(11.9, 12.6, t);
+      tTopC = CFG.tTopAlarmC + (CFG.tTopTripC - CFG.tTopAlarmC) * kTherm;
+      tBotC = CFG.tBotAlarmC + (CFG.tBotTripC - CFG.tBotAlarmC) * kTherm;
+      vOilMs = CFG.vOilAlarmMs + (CFG.vOilTripMs - CFG.vOilAlarmMs) * kTherm;
+      vGasCm3 = CFG.vGasPos2Cm3 + (CFG.vGasPos3Cm3 - CFG.vGasPos2Cm3) * kTherm;
+      vSurgeMs = (0.04 + (CFG.vSurgePeakMs - 0.04) * kSurgeUp) - 0.15 * kSurgeHoldTail;
+      gasRate = 1.0;
+      phaseLabel = vSurgeMs >= CFG.vSurgeTripMs
+        ? "Pos 3: Surge TRIP"
+        : "Pos 3: Internal arc";
+
+      if (vSurgeMs >= CFG.vSurgeTripMs) {
+        audioEventId = "trip_latch";
+        audioEventKind = "trip";
+      }
+    } else {
+      const r = smoothstep(12.6, 13.85, t);
+      tTopC = CFG.tTopTripC + (CFG.tTopNormalC - CFG.tTopTripC) * r;
+      tBotC = CFG.tBotTripC + (CFG.tBotNormalC - CFG.tBotTripC) * r;
+      vOilMs = CFG.vOilTripMs + (CFG.vOilNormalMs - CFG.vOilTripMs) * r;
+      vGasCm3 = CFG.vGasPos3Cm3 * (1.0 - r);
+      vSurgeMs = 1.10 * (1.0 - r);
+      gasRate = 0.25 * (1.0 - r);
+      phaseLabel = r > 0.85 ? "Purge complete" : "Purging & reset";
+      if (t >= 12.65 && t < 13.2) {
+        audioEventId = "reset_purge";
+        audioEventKind = "reset";
+      }
+    }
+
+    const deltaT = tTopC - tBotC;
+    const deltaRho = CFG.rho20KgM3 * CFG.betaOilPerK * deltaT;
+
+    let status = "NORMAL";
+    let statusColor = GREEN;
+    if (vSurgeMs >= CFG.vSurgeTripMs) {
+      status = "TRIP";
+      statusColor = RED;
+    } else if (vGasCm3 >= CFG.vGasAlarmCm3) {
+      status = "ALARM";
+      statusColor = BLUE;
+    }
+
+    // Mechanical float & flapper deflections (strictly physical)
+    const gasFrac = Math.max(0, Math.min(1, vGasCm3 / 310));
+    const upperFloatDeg = Math.min(30, (vGasCm3 / CFG.vGasAlarmCm3) * 24 + Math.max(0, gasFrac - 0.7) * 14);
+    const surgeFrac = Math.max(0, Math.min(1, vSurgeMs / CFG.vSurgePeakMs));
+    const lowerFlapDeg = 2.0 * (vOilMs - CFG.vOilNormalMs) / 0.05 + 48.0 * Math.pow(surgeFrac, 1.35);
+
+    const focusEmphasis = Math.max(
+      transitionPulse(t, 4.15, 1.3),
+      transitionPulse(t, 8.75, 1.3)
+    );
+
+    return {
+      t,
+      tTopC,
+      tBotC,
+      deltaT,
+      deltaRho,
+      vOilMs,
+      vGasCm3,
+      vSurgeMs,
+      gasRate,
+      status,
+      statusColor,
+      phaseLabel,
+      upperFloatDeg,
+      lowerFlapDeg,
+      focusEmphasis,
+      audioEventId,
+      audioEventKind
+    };
+  }
+
+  // =========================================================================
+  // BAND 1: HEADER & BRAND LOCKUP (Regla E: x = 135 .. 945, maxWidth = 810 px)
+  // =========================================================================
+  function renderHeader() {
+    const hLine1 = "Protecting an oil-immersed transformer from arcs:";
+    const hLine2 = "pressure relief, or thermosiphon & Buchholz relay?";
+    const s1 = measureFittedFontSize(hLine1, 41, 30, "400", SERIF, CFG.safeW - 16);
+    const s2 = measureFittedFontSize(hLine2, 41, 30, "400", SERIF, CFG.safeW - 16);
+    const hSize = Math.min(s1, s2);
+
+    ctx.textAlign = "center";
+    ctx.fillStyle = INK;
+    ctx.font = `400 ${hSize}px ${SERIF}`;
+    ctx.fillText(hLine1, 540, 74);
+    ctx.fillText(hLine2, 540, 122);
+
+    const subText = "Calibrated real-world design: 50 MVA ONAN, DN 80 Buchholz (EN 50216-2); compressed time.";
+    drawFittedCenteredText(subText, 540, 162, 22, 16, "400", MUTED, CFG.safeW - 16);
+
+    renderHeaderBrandLockup(CFG.safeLeft, 214);
+
+    const rightTitle = "Buchholz Relay & Thermosiphon";
+    const rtSize = measureFittedFontSize(rightTitle, 28, 20, "700", SERIF, 370);
+    ctx.textAlign = "right";
+    ctx.fillStyle = INK;
+    ctx.font = `700 ${rtSize}px ${SERIF}`;
+    ctx.fillText(rightTitle, CFG.safeRight, 214);
+    ctx.textAlign = "left";
+  }
+
+  // =========================================================================
+  // BAND 2: MACRO 50 MVA TRANSFORMER (Reference: LAB-019-02, clamped x=135..945)
+  // =========================================================================
+  function drawPorcelainBushing(bx, baseY, height, sheds, accentColor, label) {
+    ctx.save();
+    ctx.fillStyle = "#3B424B";
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.4;
+    ctx.fillRect(bx - 7, baseY - 7, 14, 7);
+    ctx.strokeRect(bx - 7, baseY - 7, 14, 7);
+
+    const topY = baseY - 7 - height;
+    const colGrad = ctx.createLinearGradient(bx - 4, topY, bx + 4, topY);
+    colGrad.addColorStop(0, "#7E523B");
+    colGrad.addColorStop(0.45, "#B88467");
+    colGrad.addColorStop(1, "#5E3A28");
+    ctx.fillStyle = colGrad;
+    ctx.fillRect(bx - 3.6, topY, 7.2, height);
+    ctx.strokeRect(bx - 3.6, topY, 7.2, height);
+
+    for (let i = 1; i <= sheds; i++) {
+      const sy = baseY - 9 - (i / (sheds + 0.6)) * height;
+      const sw = i % 2 === 0 ? 15 : 12;
+      ctx.beginPath();
+      ctx.ellipse(bx, sy, sw * 0.5, 2.3, 0, 0, Math.PI * 2);
+      ctx.fillStyle = "#A97558";
+      ctx.fill();
+      ctx.lineWidth = 1.1;
+      ctx.strokeStyle = INK;
+      ctx.stroke();
+    }
+
+    ctx.fillStyle = "#D4DAE2";
+    ctx.beginPath();
+    ctx.arc(bx, topY - 3, 4.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.strokeStyle = accentColor;
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.moveTo(bx, topY - 7);
+    ctx.lineTo(bx, topY - 22);
+    ctx.stroke();
+
+    if (label) {
+      ctx.fillStyle = accentColor;
+      ctx.font = `700 13px ${SERIF}`;
+      ctx.textAlign = "center";
+      ctx.fillText(label, bx, topY - 26);
+    }
+    ctx.restore();
+  }
+
+  function renderMacroView(state, lensCx, lensCy, lensR) {
+    const groundY = 442;
+
+    // Containment gravel sump pit (hatched CAD, strictly inside x = 135 .. 945)
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(164, groundY, 472, 16);
+    ctx.fillStyle = HATCH_BG;
+    ctx.fill();
+    ctx.clip();
+    ctx.strokeStyle = "#C7C2B6";
+    ctx.lineWidth = 1.3;
+    for (let sx = 148; sx < 660; sx += 12) {
+      ctx.beginPath();
+      ctx.moveTo(sx, groundY);
+      ctx.lineTo(sx - 16, groundY + 16);
+      ctx.stroke();
+    }
+    ctx.restore();
+    ctx.strokeStyle = "#8C877C";
+    ctx.lineWidth = 1.3;
+    ctx.strokeRect(164, groundY, 472, 16);
+
+    // Substation ground line (strictly clamped x = 135 .. 945)
+    ctx.strokeStyle = "#7D828A";
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.moveTo(CFG.safeLeft, groundY);
+    ctx.lineTo(CFG.safeRight, groundY);
+    ctx.stroke();
+
+    // Concrete foundation pad (x = 175 .. 623, y = 432 .. 442) — ref LAB-019-02
+    ctx.fillStyle = "#D7DCE2";
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.6;
+    ctx.fillRect(175, 432, 448, 10);
+    ctx.strokeRect(175, 432, 448, 10);
+
+    // Skid I-beams under main tank
+    ctx.fillStyle = "#2A2F36";
+    ctx.fillRect(235, 426, 265, 6);
+    ctx.strokeRect(235, 426, 265, 6);
+
+    // Left & Right ONAN Cooling Radiator Banks with Thermosiphon Gradient & Arrows
+    const heatNorm = Math.max(0, Math.min(1, (state.tTopC - 55) / 24));
+    const drawRadiatorBank = (rx, ry, rw, rh, fins, dirSign) => {
+      ctx.save();
+      // Top hot oil manifold pipe
+      ctx.fillStyle = "#B84942";
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 1.3;
+      ctx.fillRect(rx, ry + 6, rw, 5);
+      ctx.strokeRect(rx, ry + 6, rw, 5);
+      // Bottom cool oil manifold pipe
+      ctx.fillStyle = "#3E70B8";
+      ctx.fillRect(rx, ry + rh - 11, rw, 5);
+      ctx.strokeRect(rx, ry + rh - 11, rw, 5);
+
+      const step = rw / fins;
+      for (let i = 0; i < fins; i++) {
+        const fx = rx + i * step + 1.2;
+        const fw = Math.max(2.5, step - 2.4);
+        const fGrad = ctx.createLinearGradient(fx, ry, fx, ry + rh);
+        fGrad.addColorStop(0, heatNorm > 0.5 ? "#C84A42" : "#9E5C5A");
+        fGrad.addColorStop(0.5, "#5A6572");
+        fGrad.addColorStop(1, "#3568B0");
+        ctx.fillStyle = fGrad;
+        ctx.fillRect(fx, ry, fw, rh);
+        ctx.strokeRect(fx, ry, fw, rh);
+      }
+
+      // Animated thermosiphon direction arrows above top & below bottom manifold
+      const cyTop = ry - 6;
+      const cyBot = ry + rh + 6;
+      const shift = ((state.t * (18 + 38 * state.vOilMs / 0.11)) % 10) - 5;
+      const tx1 = rx + rw * 0.5 - dirSign * (9 - shift * 0.25);
+      const tx2 = rx + rw * 0.5 + dirSign * (9 + shift * 0.25);
+      drawArrow(tx1, cyTop, tx2, cyTop, RED, 1.8, 5.2);
+      drawArrow(tx2, cyBot, tx1, cyBot, BLUE, 1.8, 5.2);
+      ctx.restore();
+    };
+    drawRadiatorBank(186, 336, 48, 84, 7, -1); // hot exits left on top, cool returns right on bottom
+    drawRadiatorBank(498, 342, 32, 74, 5, 1);  // hot exits right on top, cool returns left on bottom
+
+    // Main Oil-Immersed Transformer Tank (ref LAB-019-02: x = 234 .. 498, y = 326 .. 426)
+    const tankGrad = ctx.createLinearGradient(234, 326, 498, 426);
+    tankGrad.addColorStop(0, "#636E7C");
+    tankGrad.addColorStop(0.45, "#47505B");
+    tankGrad.addColorStop(1, "#2E343C");
+
+    ctx.fillStyle = tankGrad;
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 2.0;
+    ctx.beginPath();
+    ctx.roundRect(234, 326, 264, 100, 3);
+    ctx.fill();
+    ctx.stroke();
+
+    // Subtle internal warm/cool convection glow tint across tank oil height
+    const oilGlow = ctx.createLinearGradient(0, 328, 0, 424);
+    oilGlow.addColorStop(0, `rgba(200, 50, 40, ${(0.10 + 0.18 * heatNorm).toFixed(3)})`);
+    oilGlow.addColorStop(0.55, "rgba(0, 0, 0, 0)");
+    oilGlow.addColorStop(1, "rgba(36, 107, 206, 0.16)");
+    ctx.fillStyle = oilGlow;
+    ctx.fillRect(236, 328, 260, 96);
+
+    // Vertical tank stiffener ribs
+    ctx.strokeStyle = "#252A31";
+    ctx.lineWidth = 2.2;
+    [268, 312, 366, 420, 464].forEach(sx => {
+      ctx.beginPath();
+      ctx.moveTo(sx, 331);
+      ctx.lineTo(sx, 423);
+      ctx.stroke();
+    });
+
+    // Top bolted cover flange
+    ctx.fillStyle = "#7D8794";
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.6;
+    ctx.fillRect(230, 322, 272, 6);
+    ctx.strokeRect(230, 322, 272, 6);
+
+    // Rating plate placard on tank wall
+    ctx.fillStyle = "#E8ECEF";
+    ctx.fillRect(342, 364, 48, 22);
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.1;
+    ctx.strokeRect(342, 364, 48, 22);
+    ctx.fillStyle = INK;
+    ctx.font = `700 10px ${BRAND_FONT}`;
+    ctx.textAlign = "center";
+    ctx.fillText("50 MVA", 366, 378);
+
+    // Divided Oil Conservator Drum above tank (ref LAB-019-02, raised slightly to frame Buchholz)
+    ctx.strokeStyle = "#3E4650";
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.moveTo(310, 290);
+    ctx.lineTo(310, 322);
+    ctx.moveTo(436, 290);
+    ctx.lineTo(436, 322);
+    ctx.stroke();
+
+    const consGrad = ctx.createLinearGradient(0, 268, 0, 290);
+    consGrad.addColorStop(0, "#8B95A3");
+    consGrad.addColorStop(0.5, "#5C6572");
+    consGrad.addColorStop(1, "#373D46");
+    ctx.fillStyle = consGrad;
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.roundRect(282, 268, 180, 22, 10);
+    ctx.fill();
+    ctx.stroke();
+
+    // Internal partition separating Main Oil & OLTC Oil compartments
+    ctx.setLineDash([3, 2]);
+    ctx.strokeStyle = "#FFFFFF";
+    ctx.lineWidth = 1.3;
+    ctx.beginPath();
+    ctx.moveTo(418, 269);
+    ctx.lineTo(418, 289);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Conservator oil level indicator dial (needle responds to thermal expansion)
+    ctx.beginPath();
+    ctx.arc(388, 279, 6.2, 0, Math.PI * 2);
+    ctx.fillStyle = "#F7F9FB";
+    ctx.fill();
+    ctx.lineWidth = 1.1;
+    ctx.strokeStyle = INK;
+    ctx.stroke();
+    const dialAng = -0.9 + 1.4 * heatNorm;
+    ctx.strokeStyle = state.status === "TRIP" ? RED : INK;
+    ctx.lineWidth = 1.3;
+    ctx.beginPath();
+    ctx.moveTo(388, 279);
+    ctx.lineTo(388 + 4.4 * Math.cos(dialAng), 279 + 4.4 * Math.sin(dialAng));
+    ctx.stroke();
+
+    // Secondary OLTC surge relay (context detail from LAB-019-02)
+    ctx.fillStyle = "#C8CFD8";
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.2;
+    ctx.fillRect(452, 298, 12, 8);
+    ctx.strokeRect(452, 298, 12, 8);
+    ctx.beginPath();
+    ctx.moveTo(458, 290);
+    ctx.lineTo(458, 298);
+    ctx.moveTo(458, 306);
+    ctx.lineTo(458, 322);
+    ctx.stroke();
+
+    // HV Bushings (115 kV, ref LAB-019-02)
+    drawPorcelainBushing(252, 322, 46, 5, BLUE, "H1");
+    drawPorcelainBushing(278, 322, 46, 5, BLUE, "H2");
+    drawPorcelainBushing(304, 322, 46, 5, BLUE, "H3");
+    drawPorcelainBushing(328, 322, 28, 3, BLUE, "H0");
+
+    // Overhead 115 kV HV Busbar (clamped strictly >= x = 135)
+    ctx.strokeStyle = BLUE;
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.moveTo(148, 254);
+    ctx.lineTo(304, 254);
+    ctx.stroke();
+    ctx.fillStyle = BLUE;
+    ctx.font = `700 16px ${SERIF}`;
+    ctx.textAlign = "left";
+    ctx.fillText("115 kV HV", 148, 274);
+
+    // LV Bushings (13.8 kV, ref LAB-019-02)
+    drawPorcelainBushing(400, 322, 22, 2, RED, "X0");
+    drawPorcelainBushing(424, 322, 30, 3, RED, "X1");
+    drawPorcelainBushing(448, 322, 30, 3, RED, "X2");
+    drawPorcelainBushing(472, 322, 30, 3, RED, "X3");
+
+    // Outgoing 13.8 kV LV Busbar (ends safely left of telemetry)
+    ctx.strokeStyle = RED;
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.moveTo(424, 270);
+    ctx.lineTo(646, 270);
+    ctx.stroke();
+    ctx.fillStyle = RED;
+    ctx.font = `700 16px ${SERIF}`;
+    ctx.textAlign = "left";
+    ctx.fillText("13.8 kV LV", 554, 258);
+
+    // Compartment-Type OLTC Tank & Motor Drive Cabinet (ref LAB-019-02, series continuity)
+    const oltcGrad = ctx.createLinearGradient(532, 318, 606, 388);
+    oltcGrad.addColorStop(0, "#758291");
+    oltcGrad.addColorStop(0.5, "#515C68");
+    oltcGrad.addColorStop(1, "#323942");
+    ctx.fillStyle = oltcGrad;
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.roundRect(532, 318, 74, 70, 4);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.strokeStyle = "#2A3038";
+    ctx.lineWidth = 3.2;
+    ctx.beginPath();
+    ctx.moveTo(592, 388);
+    ctx.lineTo(592, 404);
+    ctx.stroke();
+
+    ctx.fillStyle = "#CFD6DF";
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.5;
+    ctx.fillRect(574, 400, 36, 30);
+    ctx.strokeRect(574, 400, 36, 30);
+    ctx.fillStyle = INK;
+    ctx.font = `700 11px ${BRAND_FONT}`;
+    ctx.textAlign = "center";
+    ctx.fillText("MD", 592, 419);
+
+    // === PATCH 1: reemplazar bloque Buchholz + Reticula dentro de renderMacroView() ===
+    // === MAIN-TANK BUCHHOLZ RELAY ON Z-PIPE BETWEEN H0 (328) AND X0 (400) ===
+    const slopeRadMacro = -CFG.pipeSlopeDeg * (Math.PI / 180);
+    const tanMacro = Math.tan(slopeRadMacro);
+    const rMacroX = 363;
+    const rMacroY = 306.8;
+    const xRiserL = 342;
+    const xRiserR = 384;
+    const yElbowL = rMacroY + (xRiserL - rMacroX) * tanMacro; // ~307.90 (lower, tank side)
+    const yElbowR = rMacroY + (xRiserR - rMacroX) * tanMacro; // ~305.70 (higher, conservator side)
+
+    const traceZPipe = () => {
+      ctx.beginPath();
+      ctx.moveTo(xRiserL, 322);
+      ctx.lineTo(xRiserL, yElbowL + 4.2);
+      ctx.quadraticCurveTo(xRiserL, yElbowL, xRiserL + 4.2, yElbowL + 4.2 * tanMacro);
+      ctx.lineTo(xRiserR - 4.2, yElbowR - 4.2 * tanMacro);
+      ctx.quadraticCurveTo(xRiserR, yElbowR, xRiserR, yElbowR - 4.2);
+      ctx.lineTo(xRiserR, 290);
+    };
+
+    ctx.save();
+    ctx.lineCap = "butt";
+    ctx.lineJoin = "round";
+
+    // Cast pipe outer wall, metallic body & top specular highlight
+    traceZPipe();
+    ctx.strokeStyle = "#2A3038";
+    ctx.lineWidth = 5.4;
+    ctx.stroke();
+
+    traceZPipe();
+    ctx.strokeStyle = "#A9B4C2";
+    ctx.lineWidth = 3.0;
+    ctx.stroke();
+
+    traceZPipe();
+    ctx.strokeStyle = "rgba(255, 255, 255, 0.45)";
+    ctx.lineWidth = 0.9;
+    ctx.stroke();
+
+    // Bolted tank-cover riser flange & conservator inlet flange
+    [
+      { x: xRiserL - 4.5, y: 319.0 },
+      { x: xRiserR - 4.5, y: 290.0 }
+    ].forEach(fl => {
+      ctx.fillStyle = "#7D8896";
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 0.9;
+      ctx.fillRect(fl.x, fl.y, 9.0, 3.0);
+      ctx.strokeRect(fl.x, fl.y, 9.0, 3.0);
+      ctx.fillStyle = "#23282E";
+      ctx.fillRect(fl.x + 0.9, fl.y - 0.7, 1.4, 4.4);
+      ctx.fillRect(fl.x + 6.7, fl.y - 0.7, 1.4, 4.4);
+    });
+
+    // Wafer isolation butterfly valves on both vertical risers
+    [
+      { x: xRiserL, y: 315.4, dir: -1 },
+      { x: xRiserR, y: 297.2, dir: 1 }
+    ].forEach(v => {
+      ctx.fillStyle = "#697482";
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 0.85;
+      ctx.fillRect(v.x - 3.6, v.y - 1.3, 7.2, 2.6);
+      ctx.strokeRect(v.x - 3.6, v.y - 1.3, 7.2, 2.6);
+      ctx.strokeStyle = "#2B323A";
+      ctx.lineWidth = 1.0;
+      ctx.beginPath();
+      ctx.moveTo(v.x + v.dir * 3.6, v.y);
+      ctx.lineTo(v.x + v.dir * 5.8, v.y);
+      ctx.stroke();
+    });
+
+    // Miniature CAD DN 80 Buchholz relay housing aligned to true -3.0° ascending slope
+    ctx.save();
+    ctx.translate(rMacroX, rMacroY);
+    ctx.rotate(slopeRadMacro);
+
+    // Side DN 80 bolted pipe flanges
+    [-13.5, 10.5].forEach(fx => {
+      ctx.fillStyle = "#8B96A4";
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 0.9;
+      ctx.fillRect(fx, -6.8, 3.0, 13.6);
+      ctx.strokeRect(fx, -6.8, 3.0, 13.6);
+      ctx.fillStyle = "#262C33";
+      [-4.6, 4.6].forEach(by => {
+        ctx.fillRect(fx - 0.8, by - 0.9, 4.6, 1.8);
+      });
+    });
+
+    // Lower cast drain plug boss
+    ctx.fillStyle = "#606B78";
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 0.8;
+    ctx.fillRect(-2.0, 7.4, 4.0, 2.1);
+    ctx.strokeRect(-2.0, 7.4, 4.0, 2.1);
+
+    // Cast-aluminum body housing (metallic cylindrical shading)
+    const mbGrad = ctx.createLinearGradient(0, -7.8, 0, 7.8);
+    mbGrad.addColorStop(0, "#919CAA");
+    mbGrad.addColorStop(0.35, "#6C7785");
+    mbGrad.addColorStop(0.85, "#4A535E");
+    mbGrad.addColorStop(1, "#39414A");
+    ctx.fillStyle = mbGrad;
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.1;
+    ctx.beginPath();
+    ctx.roundRect(-10.5, -7.5, 21.0, 15.0, 2.2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Subtle horizontal body rib seam
+    ctx.strokeStyle = "rgba(255, 255, 255, 0.22)";
+    ctx.lineWidth = 0.7;
+    ctx.beginPath();
+    ctx.moveTo(-9.2, -5.8);
+    ctx.lineTo(9.2, -5.8);
+    ctx.stroke();
+
+    // Recessed front sightglass inspection window (oil + live gas pocket)
+    ctx.save();
+    ctx.beginPath();
+    ctx.roundRect(-6.5, -3.7, 13.0, 7.4, 1.5);
+    ctx.fillStyle = "#E8B755";
+    ctx.fill();
+    ctx.clip();
+
+    const gFracMacro = Math.min(1, Math.max(0, state.vGasCm3 / CFG.vGasPos3Cm3));
+    if (gFracMacro > 0.02) {
+      const wob = state.status === "TRIP" ? Math.sin(state.t * 14) * 0.45 : 0;
+      const gasH = 0.8 + gFracMacro * 4.9 + wob;
+      ctx.fillStyle = state.status === "ALARM" ? "#CFE2FA" : "#DDEBF9";
+      ctx.fillRect(-6.5, -3.7, 13.0, gasH);
+      ctx.strokeStyle = BLUE;
+      ctx.lineWidth = 0.8;
+      ctx.beginPath();
+      ctx.moveTo(-6.5, -3.7 + gasH);
+      ctx.lineTo(6.5, -3.7 + gasH);
+      ctx.stroke();
+    }
+    if (state.status === "TRIP") {
+      ctx.fillStyle = "rgba(200, 50, 40, 0.32)";
+      ctx.fillRect(-6.5, 1.2, 13.0, 2.5);
+    }
+    // Glass diagonal sheen
+    ctx.fillStyle = "rgba(255, 255, 255, 0.35)";
+    ctx.beginPath();
+    ctx.moveTo(-5.8, -3.7);
+    ctx.lineTo(-2.4, -3.7);
+    ctx.lineTo(-4.8, 3.7);
+    ctx.lineTo(-6.5, 3.7);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+
+    ctx.strokeStyle = state.status === "NORMAL" ? "#262D35" : state.statusColor;
+    ctx.lineWidth = state.status === "NORMAL" ? 0.95 : 1.15;
+    ctx.beginPath();
+    ctx.roundRect(-6.5, -3.7, 13.0, 7.4, 1.5);
+    ctx.stroke();
+
+    // Top-center test/purge valve with red cap wheel
+    ctx.fillStyle = "#9BA5B2";
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 0.8;
+    ctx.fillRect(-1.8, -10.2, 3.6, 2.8);
+    ctx.strokeRect(-1.8, -10.2, 3.6, 2.8);
+    ctx.fillStyle = "#C83228";
+    ctx.fillRect(-3.4, -11.6, 6.8, 1.6);
+    ctx.strokeRect(-3.4, -11.6, 6.8, 1.6);
+
+    // Top-right signal terminal box with active status LED
+    ctx.fillStyle = "#CFD6DF";
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 0.8;
+    ctx.fillRect(4.4, -10.8, 5.4, 3.4);
+    ctx.strokeRect(4.4, -10.8, 5.4, 3.4);
+    ctx.fillStyle = state.status === "NORMAL" ? "#4F5965" : state.statusColor;
+    ctx.beginPath();
+    ctx.arc(7.1, -9.1, 0.95, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.restore(); // end miniature Buchholz local transform
+    ctx.restore(); // end Z-pipe group
+
+    // Optical Loupe Reticle (retR = 28 clears conservator oil gauge at (388, 279) & H0/X0)
+    const retX = 363;
+    const retY = 307;
+    const retR = 28;
+    const tangents = getExternalTangents(retX, retY, retR, lensCx, lensCy, lensR);
+
+    if (state.focusEmphasis > 0.01) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.moveTo(tangents[0].a.x, tangents[0].a.y);
+      ctx.lineTo(tangents[0].b.x, tangents[0].b.y);
+      ctx.lineTo(tangents[1].b.x, tangents[1].b.y);
+      ctx.lineTo(tangents[1].a.x, tangents[1].a.y);
+      ctx.closePath();
+      ctx.fillStyle = state.status === "TRIP"
+        ? `rgba(200, 50, 40, ${(0.055 * state.focusEmphasis).toFixed(3)})`
+        : `rgba(36, 107, 206, ${(0.05 * state.focusEmphasis).toFixed(3)})`;
+      ctx.fill();
+      ctx.restore();
+    }
+
+    ctx.save();
+    ctx.setLineDash([4, 4]);
+    ctx.lineWidth = 1.35;
+    ctx.strokeStyle = state.focusEmphasis > 0.05 ? state.statusColor : "rgba(22, 24, 26, 0.34)";
+    ctx.globalAlpha = state.focusEmphasis > 0.05 ? (0.42 + 0.44 * state.focusEmphasis) : 1.0;
+    tangents.forEach(seg => {
+      ctx.beginPath();
+      ctx.moveTo(seg.a.x, seg.a.y);
+      ctx.lineTo(seg.b.x, seg.b.y);
+      ctx.stroke();
+    });
+    ctx.restore();
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(retX, retY, retR, 0, Math.PI * 2);
+    ctx.fillStyle = "rgba(255, 255, 255, 0.04)";
+    ctx.fill();
+    ctx.lineWidth = 1.8;
+    ctx.strokeStyle = state.status === "NORMAL" ? "rgba(22, 24, 26, 0.58)" : state.statusColor;
+    ctx.stroke();
+
+    if (state.focusEmphasis > 0.01) {
+      ctx.beginPath();
+      ctx.arc(retX, retY, retR + 10 * state.focusEmphasis, 0, Math.PI * 2);
+      ctx.lineWidth = 1.7;
+      ctx.strokeStyle = state.statusColor;
+      ctx.globalAlpha = 0.65 * (1 - state.focusEmphasis * 0.45);
+      ctx.stroke();
+    }
+    ctx.restore();
+
+
+    // Right-Side Live Telemetry (x = 708, hard right bound <= 945, maxWidth = 237 px)
+    const tx = 708;
+    const maxTelW = CFG.safeRight - tx; // 237 px
+
+    ctx.textAlign = "left";
+    const statusSize = measureFittedFontSize(state.status, 38, 28, "700", SERIF, maxTelW);
+    ctx.fillStyle = state.statusColor;
+    ctx.font = `700 ${statusSize}px ${SERIF}`;
+    ctx.fillText(state.status, tx, 294);
+
+    const phSize = measureFittedFontSize(state.phaseLabel, 21, 15, "700", SERIF, maxTelW);
+    ctx.fillStyle = INK;
+    ctx.font = `700 ${phSize}px ${SERIF}`;
+    ctx.fillText(state.phaseLabel, tx, 326);
+
+    const lineOil = `Oil: ${Math.round(state.tTopC)} / ${Math.round(state.tBotC)} °C`;
+    const lOilSize = measureFittedFontSize(lineOil, 19, 14, "400", SERIF, maxTelW);
+    ctx.fillStyle = MUTED;
+    ctx.font = `400 ${lOilSize}px ${SERIF}`;
+    ctx.fillText(lineOil, tx, 356);
+
+    const lineGas = `Gas: ${Math.round(state.vGasCm3)} cm³ | v = ${state.vOilMs.toFixed(2)} m/s`;
+    const lGasSize = measureFittedFontSize(lineGas, 18, 13, "400", SERIF, maxTelW);
+    ctx.fillStyle = MUTED;
+    ctx.font = `400 ${lGasSize}px ${SERIF}`;
+    ctx.fillText(lineGas, tx, 384);
+
+    const lineSurge = `Surge: ${state.vSurgeMs.toFixed(2)} m/s`;
+    const lSurgeSize = measureFittedFontSize(lineSurge, 18, 13, "400", SERIF, maxTelW);
+    ctx.fillStyle = state.vSurgeMs >= CFG.vSurgeTripMs ? RED : MUTED;
+    ctx.font = `${state.vSurgeMs >= CFG.vSurgeTripMs ? "700" : "400"} ${lSurgeSize}px ${SERIF}`;
+    ctx.fillText(lineSurge, tx, 412);
+  }
+
+  // =========================================================================
+  // BAND 3: CENTRAL LENS (R = 338) — DUAL-FLOAT BUCHHOLZ + THERMOSIPHON LOOP
+  // =========================================================================
+  // === PATCH: reemplazar funcion renderDetailCutaway() ===
+  function renderDetailCutaway(state, lensCx, lensCy, lensR) {
+    // Soft outer lens drop shadow
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(lensCx, lensCy + 6, lensR, 0, Math.PI * 2);
+    ctx.fillStyle = "rgba(0, 0, 0, 0.04)";
+    ctx.fill();
+    ctx.restore();
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(lensCx, lensCy, lensR, 0, Math.PI * 2);
+    ctx.fillStyle = "#FAFAF8";
+    ctx.fill();
+    ctx.clip();
+
+    // Subtle KINETIA blueprint watermark inside the technical lens
+    ctx.save();
+    ctx.globalAlpha = 0.030;
+    drawKinetiaIsotype(lensCx, lensCy - 52, 118, KINETIA_DARK);
+    ctx.restore();
+
+    // -----------------------------------------------------------------------
+    // A. DUAL-FLOAT BUCHHOLZ RELAY CUTAWAY (DN 80, true CFG.pipeSlopeDeg = 3.0°)
+    // -----------------------------------------------------------------------
+    const rCx = lensCx;
+    const rCy = 772;
+    const slopeRad = -CFG.pipeSlopeDeg * (Math.PI / 180);
+    const tanSlope = Math.tan(slopeRad);
+
+    // Oil surface level strictly HORIZONTAL in world/gravity coords:
+    // ly(lx) = oilY0 - lx * tan(slopeRad) -> gas traps at high right corner first!
+    const oilY0 = -88.5 + Math.min(1, Math.max(0, state.vGasCm3 / CFG.vGasPos3Cm3)) * 58.5;
+    const meniscusY = (lx) => oilY0 - lx * tanSlope;
+
+    ctx.save();
+    ctx.translate(rCx, rCy);
+    ctx.rotate(slopeRad);
+
+    // 1. Left & right DN 80 connecting pipe stubs + bolted flanges
+    const pipeGrad = ctx.createLinearGradient(0, -32, 0, 32);
+    pipeGrad.addColorStop(0, "#75808E");
+    pipeGrad.addColorStop(0.5, "#C7CFD9");
+    pipeGrad.addColorStop(1, "#596370");
+
+    ctx.fillStyle = pipeGrad;
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.8;
+    ctx.fillRect(-234, -30, 74, 60);
+    ctx.strokeRect(-234, -30, 74, 60);
+    ctx.fillRect(160, -30, 74, 60);
+    ctx.strokeRect(160, -30, 74, 60);
+
+    // Inner oil channel continuation across pipe stubs
+    const oilHue = state.status === "TRIP" ? "rgba(218, 152, 74, 0.55)" : "rgba(232, 188, 92, 0.45)";
+    ctx.fillStyle = oilHue;
+    ctx.fillRect(-234, -22, 78, 44);
+    ctx.fillRect(156, -22, 78, 44);
+
+    // Bolted pipe flanges
+    [
+      { x: -172, w: 12 },
+      { x: 160, w: 12 }
+    ].forEach(fl => {
+      ctx.fillStyle = "#8C95A2";
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 1.6;
+      ctx.fillRect(fl.x, -46, fl.w, 92);
+      ctx.strokeRect(fl.x, -46, fl.w, 92);
+      ctx.fillStyle = "#2E343C";
+      [-37, 37].forEach(by => {
+        ctx.fillRect(fl.x - 4, by - 3, fl.w + 8, 6);
+        ctx.strokeRect(fl.x - 4, by - 3, fl.w + 8, 6);
+      });
+    });
+
+    // 2. Outer Cast-Aluminum Relay Casing
+    const wallGrad = ctx.createLinearGradient(-160, -98, 160, 98);
+    wallGrad.addColorStop(0, "#85909E");
+    wallGrad.addColorStop(0.5, "#67727F");
+    wallGrad.addColorStop(1, "#48515C");
+    ctx.fillStyle = wallGrad;
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.roundRect(-160, -94, 320, 188, 14);
+    ctx.fill();
+    ctx.stroke();
+
+    // 3. Test / Purge Valve (top center) & Signal Terminal Box (upper right)
+    ctx.fillStyle = "#9BA5B2";
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.7;
+    ctx.fillRect(-16, -124, 32, 32);
+    ctx.strokeRect(-16, -124, 32, 32);
+    ctx.fillStyle = "#C83228";
+    ctx.beginPath();
+    ctx.roundRect(-22, -134, 44, 11, 3);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = state.vGasCm3 > 10 ? "#E3EEFA" : "#D6DCE4";
+    ctx.fillRect(-5, -124, 10, 42);
+
+    ctx.fillStyle = "#CFD6DF";
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.roundRect(78, -120, 62, 26, 3);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = state.status === "ALARM" ? BLUE : "#555A60";
+    ctx.beginPath();
+    ctx.arc(96, -107, 4.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = state.status === "TRIP" ? RED : "#555A60";
+    ctx.beginPath();
+    ctx.arc(122, -107, 4.2, 0, Math.PI * 2);
+    ctx.fill();
+
+    // 4. Cutaway Internal Chamber
+    ctx.save();
+    ctx.beginPath();
+    ctx.roundRect(-146, -80, 292, 160, 8);
+    ctx.fillStyle = "#FFFFFF";
+    ctx.fill();
+    ctx.clip();
+
+    const waveAt = (lx) => {
+      if (state.vGasCm3 < 2) return 0;
+      const amp = state.status === "TRIP" ? 2.2 : 0.85;
+      return Math.sin(lx * 0.06 + state.t * 4.5) * amp;
+    };
+
+    // Gas headspace polygon above true-horizontal oil meniscus
+    if (meniscusY(146) > -80) {
+      const gasGrad = ctx.createLinearGradient(0, -80, 0, Math.max(-78, meniscusY(146)));
+      gasGrad.addColorStop(0, "rgba(36, 107, 206, 0.24)");
+      gasGrad.addColorStop(1, "rgba(218, 234, 252, 0.42)");
+      ctx.fillStyle = gasGrad;
+      ctx.beginPath();
+      ctx.moveTo(-146, -80);
+      ctx.lineTo(146, -80);
+      for (let x = 146; x >= -146; x -= 8) {
+        ctx.lineTo(x, Math.max(-80, meniscusY(x) + waveAt(x)));
+      }
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    // Mineral insulating oil polygon below true-horizontal meniscus
+    const chamberOilGrad = ctx.createLinearGradient(0, Math.max(-80, oilY0), 0, 80);
+    chamberOilGrad.addColorStop(0, "rgba(245, 206, 108, 0.52)");
+    chamberOilGrad.addColorStop(0.5, "rgba(225, 178, 72, 0.46)");
+    chamberOilGrad.addColorStop(1, "rgba(186, 138, 44, 0.52)");
+    ctx.fillStyle = chamberOilGrad;
+    ctx.beginPath();
+    ctx.moveTo(-146, 80);
+    for (let x = -146; x <= 146; x += 8) {
+      ctx.lineTo(x, Math.max(-80, meniscusY(x) + waveAt(x)));
+    }
+    ctx.lineTo(146, 80);
+    ctx.closePath();
+    ctx.fill();
+
+    // True-horizontal meniscus highlight line (drawn only where inside chamber)
+    if (meniscusY(146) > -79.5) {
+      ctx.beginPath();
+      let started = false;
+      for (let x = -146; x <= 146; x += 6) {
+        const y = meniscusY(x) + waveAt(x);
+        if (y >= -79.5) {
+          if (!started) { ctx.moveTo(x, y); started = true; }
+          else ctx.lineTo(x, y);
+        } else {
+          started = false;
+        }
+      }
+      ctx.strokeStyle = BLUE;
+      ctx.lineWidth = 1.65;
+      ctx.stroke();
+    }
+
+    // Recessed ceiling-to-floor instrument carrier frame (anchors both pivots — zero floating parts)
+    ctx.fillStyle = "#D8DDE5";
+    ctx.strokeStyle = "#6B7480";
+    ctx.lineWidth = 1.25;
+    ctx.fillRect(-61, -80, 10, 160);
+    ctx.strokeRect(-61, -80, 10, 160);
+    // Bolted ceiling & floor anchor flanges
+    ctx.fillStyle = "#8C95A2";
+    ctx.strokeStyle = INK;
+    ctx.fillRect(-67, -80, 22, 6);
+    ctx.strokeRect(-67, -80, 22, 6);
+    ctx.fillRect(-67, 74, 22, 6);
+    ctx.strokeRect(-67, 74, 22, 6);
+
+    // Sightglass graduation scale on HIGH RIGHT inner wall (where gas collects first)
+    ctx.font = `400 10px ${BRAND_FONT}`;
+    ctx.textAlign = "right";
+    [
+      { v: 100 },
+      { v: 220 },
+      { v: 300 }
+    ].forEach(sc => {
+      const sy = -88.5 + (sc.v / CFG.vGasPos3Cm3) * 58.5 - 138 * tanSlope;
+      const isAlarm = sc.v === CFG.vGasAlarmCm3;
+      ctx.lineWidth = isAlarm ? 1.8 : 1.1;
+      ctx.strokeStyle = isAlarm ? BLUE : "#555A60";
+      ctx.beginPath();
+      ctx.moveTo(138, sy);
+      ctx.lineTo(isAlarm ? 124 : 129, sy);
+      ctx.stroke();
+      ctx.fillStyle = isAlarm ? BLUE : "#555A60";
+      ctx.fillText(String(sc.v), isAlarm ? 121 : 126, sy + 3.5);
+    });
+    ctx.fillStyle = MUTED;
+    ctx.font = `400 9.5px ${BRAND_FONT}`;
+    ctx.fillText("cm³", 136, -69);
+
+    // Deterministic rising gas bubbles (clamped strictly below true-horizontal meniscus)
+    if (state.gasRate > 0.02) {
+      const nBubbles = state.status === "TRIP" ? 16 : 9;
+      for (let i = 0; i < nBubbles; i++) {
+        const speed = 0.36 + (i % 4) * 0.09;
+        const p = (state.t * speed + i * 0.137) % 1.0;
+        const bx = -132 + (i % 6) * 26 + Math.sin(state.t * 3.1 + i * 1.9) * 7 + p * 74;
+        const topLimit = Math.max(-76, meniscusY(bx) + 4);
+        const by = 52 - p * Math.max(8, 52 - topLimit);
+        const br = 2.2 + (i % 3) * 1.15 + (state.status === "TRIP" ? 0.9 : 0);
+        if (by > topLimit && by < 68 && bx < 126) {
+          ctx.beginPath();
+          ctx.arc(bx, by, br, 0, Math.PI * 2);
+          ctx.fillStyle = "rgba(255, 255, 255, 0.85)";
+          ctx.fill();
+          ctx.strokeStyle = BLUE;
+          ctx.lineWidth = 1.15;
+          ctx.stroke();
+        }
+      }
+    }
+
+    // Animated incoming oil flow / surge arrows kept strictly inside pipe-bore band (y = -12 .. +24)
+    if (state.vSurgeMs >= 0.40) {
+      const surgeShift = (state.t * 145) % 44;
+      for (let k = 0; k < 3; k++) {
+        const ax = -138 + k * 78 + surgeShift;
+        const ay = 6 + (k - 1) * 14;
+        drawArrow(ax, ay, ax + 42, ay, RED, 2.9, 8.8);
+      }
+    } else {
+      const driftShift = (state.t * 26) % 36;
+      drawArrow(-138 + driftShift, 12, -108 + driftShift, 12, "rgba(180, 120, 30, 0.58)", 1.9, 6.0);
+    }
+
+    // Routed insulated signal leads tucked cleanly along ceiling, floor & right wall
+    ctx.strokeStyle = state.status === "ALARM" ? BLUE : "#6C7580";
+    ctx.lineWidth = state.status === "ALARM" ? 2.1 : 1.25;
+    ctx.beginPath();
+    ctx.moveTo(-82, -77.5);
+    ctx.lineTo(96, -77.5);
+    ctx.lineTo(96, -80);
+    ctx.stroke();
+
+    ctx.strokeStyle = state.status === "TRIP" ? RED : "#6C7580";
+    ctx.lineWidth = state.status === "TRIP" ? 2.1 : 1.25;
+    ctx.beginPath();
+    ctx.moveTo(25, 72);
+    ctx.lineTo(141, 72);
+    ctx.lineTo(141, -77.5);
+    ctx.lineTo(122, -77.5);
+    ctx.lineTo(122, -80);
+    ctx.stroke();
+
+    // -----------------------------------------------------------------
+    // Upper Float Assembly (Seesaw magnet tail -> ZERO overlap with reed tube)
+    // -----------------------------------------------------------------
+    const ufPivot = { x: -56, y: -62 };
+    const ufRad = state.upperFloatDeg * (Math.PI / 180);
+
+    // Rigid upper reed-switch stem bolted to chamber ceiling (y = -80)
+    ctx.fillStyle = "#5A6370";
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.2;
+    ctx.fillRect(-86, -80, 8, 2.5);
+    ctx.strokeRect(-86, -80, 8, 2.5);
+
+    // Fixed horizontal upper reed switch glass capsule (x: -98..-66, y: -78..-69)
+    ctx.fillStyle = state.status === "ALARM" ? "#C5DEFA" : "#EDF0F4";
+    ctx.strokeStyle = state.status === "ALARM" ? BLUE : INK;
+    ctx.lineWidth = 1.35;
+    ctx.beginPath();
+    ctx.roundRect(-98, -78, 32, 9, 4);
+    ctx.fill();
+    ctx.stroke();
+    ctx.strokeStyle = state.status === "ALARM" ? BLUE : "#4A525D";
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(-94, -73.5);
+    ctx.lineTo(state.status === "ALARM" ? -80 : -85, -73.5);
+    ctx.moveTo(-70, -73.5);
+    ctx.lineTo(state.status === "ALARM" ? -84 : -79, -73.5);
+    ctx.stroke();
+
+    // Left-side magnet tail arm swings UP toward fixed reed switch as float drops
+    const tailLen = 25;
+    const phiRad = (26 - state.upperFloatDeg) * (Math.PI / 180);
+    const magX = ufPivot.x - tailLen * Math.cos(phiRad);
+    const magY = ufPivot.y + tailLen * Math.sin(phiRad);
+
+    ctx.strokeStyle = "#2E343C";
+    ctx.lineWidth = 3.2;
+    ctx.beginPath();
+    ctx.moveTo(ufPivot.x, ufPivot.y);
+    ctx.lineTo(magX, magY);
+    ctx.stroke();
+
+    ctx.fillStyle = state.status === "ALARM" ? BLUE : "#4A525D";
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.arc(magX, magY, 3.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Right-side float arm & hollow metallic float ball (tracks meniscus cleanly)
+    ctx.save();
+    ctx.translate(ufPivot.x, ufPivot.y);
+    ctx.rotate(ufRad);
+    ctx.strokeStyle = "#2E343C";
+    ctx.lineWidth = 3.8;
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(54, 0);
+    ctx.stroke();
+
+    const fGrad = ctx.createRadialGradient(54, -3, 3, 58, 0, 17);
+    fGrad.addColorStop(0, "#FFFFFF");
+    fGrad.addColorStop(0.45, state.status === "ALARM" ? "#5B96E8" : "#C8CDD6");
+    fGrad.addColorStop(1, state.status === "ALARM" ? "#1E4F9A" : "#6B727D");
+    ctx.fillStyle = fGrad;
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.ellipse(58, 0, 19, 10.5, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Hinge pin
+    ctx.fillStyle = BLUE;
+    ctx.beginPath();
+    ctx.arc(0, 0, 4.0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+    ctx.restore();
+
+    // -----------------------------------------------------------------
+    // Lower Surge Flap Assembly (bolted to carrier frame + floor-mounted reed pedestal)
+    // -----------------------------------------------------------------
+    const lfPivot = { x: -44, y: -2 };
+    const lfRad = -state.lowerFlapDeg * (Math.PI / 180);
+
+    // Rigid horizontal ear welded onto vertical carrier frame holding hinge pin
+    ctx.fillStyle = "#5A6370";
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.3;
+    ctx.fillRect(-52, -8, 12, 12);
+    ctx.strokeRect(-52, -8, 12, 12);
+
+    // Floor-bolted vertical reed-switch pedestal (ZERO floating parts, ZERO clash at 50° TRIP)
+    ctx.fillStyle = "#8C95A2";
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.25;
+    ctx.fillRect(10, 74, 20, 6);
+    ctx.strokeRect(10, 74, 20, 6);
+    ctx.fillStyle = "#5A6370";
+    ctx.fillRect(15, 52, 10, 22);
+    ctx.strokeRect(15, 52, 10, 22);
+
+    // Vertical lower reed-switch glass capsule on pedestal (x: 14..26, y: 28..52)
+    ctx.fillStyle = state.status === "TRIP" ? "#F7C5C0" : "#EDF0F4";
+    ctx.strokeStyle = state.status === "TRIP" ? RED : INK;
+    ctx.lineWidth = 1.35;
+    ctx.beginPath();
+    ctx.roundRect(14, 28, 12, 24, 4);
+    ctx.fill();
+    ctx.stroke();
+    ctx.strokeStyle = state.status === "TRIP" ? RED : "#4A525D";
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(20, 31);
+    ctx.lineTo(20, state.status === "TRIP" ? 42 : 38);
+    ctx.moveTo(20, 49);
+    ctx.lineTo(20, state.status === "TRIP" ? 39 : 43);
+    ctx.stroke();
+
+    // Swinging surge vane / baffle plate
+    ctx.save();
+    ctx.translate(lfPivot.x, lfPivot.y);
+    ctx.rotate(lfRad);
+    ctx.fillStyle = state.status === "TRIP" ? RED : "#9DA5B0";
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.55;
+    ctx.beginPath();
+    ctx.roundRect(-4, 0, 8, 60, 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Surge baffle disk face + embedded permanent magnet on right edge
+    ctx.fillStyle = state.status === "TRIP" ? "#E05A50" : "#7D8591";
+    ctx.beginPath();
+    ctx.roundRect(-8, 36, 16, 26, 3);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = state.status === "TRIP" ? "#8F1810" : "#3A4048";
+    ctx.fillRect(5, 42, 3, 14);
+
+    // Lower hinge pin
+    ctx.fillStyle = RED;
+    ctx.beginPath();
+    ctx.arc(0, 0, 4.0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+    ctx.restore();
+
+    // Live gas-pocket readout centered in empty upper-right dome (never overlaps float/ticks)
+    if (state.vGasCm3 >= 120) {
+      const gasMidY = (-80 + meniscusY(62)) * 0.5 + 4;
+      ctx.fillStyle = BLUE;
+      ctx.font = `italic 11.5px ${SERIF}`;
+      ctx.textAlign = "center";
+      ctx.fillText(`gas: ${Math.round(state.vGasCm3)} cm³`, 62, gasMidY);
+    }
+
+    // Internal non-overlapping labels in calm lower corners
+    ctx.textAlign = "left";
+    ctx.font = `700 12.5px ${SERIF}`;
+    ctx.fillStyle = state.status === "TRIP" ? RED : INK;
+    ctx.fillText("Lower Flap", -138, 56);
+    ctx.font = `400 10.5px ${SERIF}`;
+    ctx.fillStyle = state.status === "TRIP" ? RED : MUTED;
+    ctx.fillText("(Surge → TRIP)", -138, 70);
+
+    ctx.fillStyle = state.status === "TRIP" ? RED : MUTED;
+    ctx.font = `italic 10.5px ${SERIF}`;
+    ctx.fillText("reed switch", 31, 44);
+
+    ctx.restore(); // end chamber clip
+
+    // Crisp chamber inner frame outline
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.roundRect(-146, -80, 292, 160, 8);
+    ctx.stroke();
+
+    ctx.restore(); // end Buchholz relay rotation
+
+    // Exterior clean CAD callouts (zero collisions with valve/terminal box, all r <= 308 px)
+    // Top-left: Upper Float callout + leader to float
+    ctx.textAlign = "right";
+    ctx.fillStyle = state.status === "ALARM" ? BLUE : INK;
+    ctx.font = `700 13.5px ${SERIF}`;
+    ctx.fillText("Upper Float", 468, 632);
+    ctx.fillStyle = state.status === "ALARM" ? BLUE : MUTED;
+    ctx.font = `400 11.5px ${SERIF}`;
+    ctx.fillText("(Gas → ALARM)", 468, 647);
+
+    ctx.strokeStyle = state.status === "ALARM" ? BLUE : "rgba(22, 24, 26, 0.38)";
+    ctx.lineWidth = 1.1;
+    ctx.beginPath();
+    ctx.moveTo(474, 641);
+    ctx.lineTo(526, 698);
+    ctx.stroke();
+
+    // Top-center: Test / Purge valve (stacked directly over valve cap at x = 533)
+    ctx.textAlign = "center";
+    ctx.fillStyle = INK;
+    ctx.font = `400 13.5px ${SERIF}`;
+    ctx.fillText("Test / Purge", 533, 608);
+    ctx.fillStyle = MUTED;
+    ctx.font = `400 12.5px ${SERIF}`;
+    ctx.fillText("valve", 533, 623);
+
+    // Top-right: ALARM / TRIP terminals (centered cleanly above terminal box, 14 px clear)
+    ctx.fillStyle = INK;
+    ctx.font = `400 13px ${SERIF}`;
+    ctx.fillText("ALARM / TRIP", 644, 616);
+    ctx.fillStyle = MUTED;
+    ctx.font = `400 12px ${SERIF}`;
+    ctx.fillText("terminals", 644, 631);
+
+    // Pipe stub direction labels
+    ctx.textAlign = "center";
+    ctx.fillStyle = MUTED;
+    ctx.font = `400 14px ${SERIF}`;
+    ctx.fillText("From Tank", 312, 834);
+    ctx.fillText("To Conservator", 764, 812);
+
+    ctx.fillStyle = INK;
+    ctx.font = `italic 14.5px ${SERIF}`;
+    ctx.fillText(`DN 80 housing — ${CFG.pipeSlopeDeg.toFixed(1)}° ascending slope`, 540, 896);
+
+    // Hairline separator between Buchholz Relay and Thermosiphon loop
+    ctx.strokeStyle = FAINT;
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(316, 914);
+    ctx.lineTo(764, 914);
+    ctx.stroke();
+
+    // === PATCH 2: reemplazar seccion B dentro de renderDetailCutaway() ===
+    // -----------------------------------------------------------------------
+    // B. ONAN THERMOSIPHON — CORE-COIL TANK & RIGHT 5-FIN RADIATOR (REF: OVERVIEW)
+    // -----------------------------------------------------------------------
+    ctx.save();
+    const heatNorm = Math.max(0, Math.min(1, (state.tTopC - 55) / 24));
+    const tankDx = 26;                  // Centers the tighter tank+radiator assembly around x = 540
+    const tBoxX = 342, tBoxY = 960, tBoxW = 136, tBoxH = 110; // Local tank frame
+    const tRightX = tBoxX + tBoxW + tankDx; // 504 (world right wall of main tank)
+    const radX = 600, radW = 60;        // 5-fin right radiator bank: x = 600..660
+    const radY = 966, radH = 96;        // y = 966..1062 (framed inside tank height, matching overview)
+    const pTopCy = 980, pBotCy = 1048;  // Symmetric manifolds -> 7.5 px fin overhang top & bottom
+    const pipeOD = 13.0, pipeHalf = pipeOD * 0.5;
+    const pipeX0 = tRightX;             // 504
+    const pipeW = radX - pipeX0;        // 96 px (tighter tank-to-radiator link)
+
+    // Pure deterministic phase integral of vOilMs(tau) — seamless arrows, zero jumps
+    let flowPhase = 0;
+    const stepT = 0.08;
+    const nSteps = Math.max(0, Math.floor(state.t / stepT));
+    for (let s = 0; s < nSteps; s++) {
+      const vMid = getStateAtTime((s + 0.5) * stepT).vOilMs;
+      flowPhase += (22 + 52 * (vMid / CFG.vOilTripMs)) * stepT;
+    }
+    const remT = state.t - nSteps * stepT;
+    if (remT > 0) {
+      const vMid = getStateAtTime(state.t - remT * 0.5).vOilMs;
+      flowPhase += (22 + 52 * (vMid / CFG.vOilTripMs)) * remT;
+    }
+    const flowPx = flowPhase % 42;
+    const ductShift = (flowPhase * 0.65) % 28;
+    const airShift = (state.t * 26) % 22;
+    const bankArrowShift = ((flowPhase * 0.35) % 10) - 5;
+
+    // 1. Connecting Cylindrical Header Pipes (semi-cutaway oil bores)
+    [
+      { cy: pTopCy, isHot: true },
+      { cy: pBotCy, isHot: false }
+    ].forEach(p => {
+      const shellGrad = ctx.createLinearGradient(0, p.cy - pipeHalf, 0, p.cy + pipeHalf);
+      shellGrad.addColorStop(0, "#6D7885");
+      shellGrad.addColorStop(0.5, "#C7D0DA");
+      shellGrad.addColorStop(1, "#4C5561");
+      ctx.fillStyle = shellGrad;
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 1.4;
+      ctx.fillRect(pipeX0, p.cy - pipeHalf, pipeW, pipeOD);
+      ctx.strokeRect(pipeX0, p.cy - pipeHalf, pipeW, pipeOD);
+
+      // Cutaway oil flow channel inside pipe wall
+      ctx.fillStyle = p.isHot
+        ? `rgba(200, 50, 40, ${(0.32 + 0.22 * heatNorm).toFixed(3)})`
+        : "rgba(36, 107, 206, 0.32)";
+      ctx.fillRect(pipeX0 + 1, p.cy - 4.0, pipeW - 2, 8.0);
+    });
+
+    // Animated directional oil arrows clipped cleanly inside pipe bores
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(pipeX0 + 18, pTopCy - 4.0, pipeW - 36, 8.0);
+    ctx.rect(pipeX0 + 18, pBotCy - 4.0, pipeW - 36, 8.0);
+    ctx.clip();
+    for (let i = 0; i < 3; i++) {
+      const tx = (pipeX0 + 4) + ((i * 42 + flowPx) % 126);
+      drawArrow(tx, pTopCy, tx + 14, pTopCy, RED, 1.75, 4.8);
+      const bx = (radX - 4) - ((i * 42 + flowPx) % 126);
+      drawArrow(bx, pBotCy, bx - 14, pBotCy, BLUE, 1.75, 4.8);
+    }
+    ctx.restore();
+
+    // Bolted flanges & wafer butterfly isolation valves at tank/radiator joints
+    [
+      { cy: pTopCy, handleDir: -1 },
+      { cy: pBotCy, handleDir: 1 }
+    ].forEach(({ cy, handleDir }) => {
+      // Bolted pipe flanges (x = 504 and x = 595)
+      [pipeX0, radX - 5].forEach(fx => {
+        ctx.fillStyle = "#8A95A3";
+        ctx.strokeStyle = INK;
+        ctx.lineWidth = 1.2;
+        ctx.fillRect(fx, cy - 10.5, 5, 21);
+        ctx.strokeRect(fx, cy - 10.5, 5, 21);
+        ctx.fillStyle = "#242A30";
+        [-7.8, 7.8].forEach(by => {
+          ctx.fillRect(fx - 2.0, cy + by - 1.4, 9.0, 2.8);
+        });
+      });
+
+      // Wafer butterfly isolation valves + compact T-handles (x = 518 and x = 586)
+      [pipeX0 + 14, radX - 14].forEach(vx => {
+        ctx.fillStyle = "#626D7A";
+        ctx.strokeStyle = INK;
+        ctx.lineWidth = 1.05;
+        ctx.fillRect(vx - 2.5, cy - 8.5, 5, 17);
+        ctx.strokeRect(vx - 2.5, cy - 8.5, 5, 17);
+        ctx.strokeStyle = "#242A30";
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.moveTo(vx, cy + handleDir * 8.5);
+        ctx.lineTo(vx, cy + handleDir * 11.2);
+        ctx.moveTo(vx - 3.6, cy + handleDir * 11.2);
+        ctx.lineTo(vx + 3.6, cy + handleDir * 11.2);
+        ctx.stroke();
+      });
+    });
+
+    // 2. Left Assembly: Cutaway Main Tank & 3-Limb Core-Coil Active Part
+    ctx.save();
+    ctx.translate(tankDx, 0);
+
+    // Steel skid mounting feet under tank floor
+    ctx.fillStyle = "#2A3038";
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.2;
+    ctx.fillRect(tBoxX + 6, tBoxY + tBoxH, 24, 4);
+    ctx.strokeRect(tBoxX + 6, tBoxY + tBoxH, 24, 4);
+    ctx.fillRect(tBoxX + tBoxW - 30, tBoxY + tBoxH, 24, 4);
+    ctx.strokeRect(tBoxX + tBoxW - 30, tBoxY + tBoxH, 24, 4);
+
+    // Outer steel tank wall shell
+    const tankWallGrad = ctx.createLinearGradient(tBoxX, tBoxY, tBoxX + tBoxW, tBoxY + tBoxH);
+    tankWallGrad.addColorStop(0, "#75808E");
+    tankWallGrad.addColorStop(0.5, "#515B67");
+    tankWallGrad.addColorStop(1, "#363D46");
+    ctx.fillStyle = tankWallGrad;
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.7;
+    ctx.beginPath();
+    ctx.roundRect(tBoxX, tBoxY, tBoxW, tBoxH, 3);
+    ctx.fill();
+    ctx.stroke();
+
+    // Left outer tank stiffener rib
+    ctx.fillStyle = "#48515C";
+    ctx.fillRect(tBoxX - 2.5, tBoxY + 14, 2.5, tBoxH - 28);
+    ctx.strokeRect(tBoxX - 2.5, tBoxY + 14, 2.5, tBoxH - 28);
+
+    // Bolted overhanging top cover flange
+    ctx.fillStyle = "#8B96A4";
+    ctx.fillRect(tBoxX - 3, tBoxY - 5, tBoxW + 6, 5.5);
+    ctx.strokeRect(tBoxX - 3, tBoxY - 5, tBoxW + 6, 5.5);
+    ctx.fillStyle = "#262C33";
+    [343, 369, 396, 424, 451, 476].forEach(bx => {
+      ctx.fillRect(bx - 1.4, tBoxY - 7.1, 2.8, 2.2);
+    });
+
+    // Cutaway oil-filled interior cavity
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(tBoxX + 4, tBoxY + 3, tBoxW - 8, tBoxH - 7);
+    ctx.fillStyle = "#FFFFFF";
+    ctx.fill();
+    ctx.clip();
+
+    const cavOilGrad = ctx.createLinearGradient(0, tBoxY + 3, 0, tBoxY + tBoxH - 4);
+    cavOilGrad.addColorStop(0, `rgba(208, 66, 48, ${(0.34 + 0.24 * heatNorm).toFixed(3)})`);
+    cavOilGrad.addColorStop(0.45, "rgba(238, 198, 108, 0.44)");
+    cavOilGrad.addColorStop(1, "rgba(44, 108, 188, 0.36)");
+    ctx.fillStyle = cavOilGrad;
+    ctx.fillRect(tBoxX + 4, tBoxY + 3, tBoxW - 8, tBoxH - 7);
+
+    // Rising warm oil streamlines inside axial cooling ducts
+    [353, 391.5, 428.5, 467].forEach((dx, idx) => {
+      const yStart = (tBoxY + tBoxH - 8) - ((ductShift + idx * 7) % 28);
+      drawArrow(dx, yStart, dx, yStart - 19, "rgba(200, 50, 40, 0.78)", 1.5, 4.4);
+      const yTop = yStart - 38;
+      if (yTop > tBoxY + 12) {
+        drawArrow(dx, yTop, dx, yTop - 19, "rgba(200, 50, 40, 0.85)", 1.5, 4.4);
+      }
+    });
+
+    // 3-Limb laminated silicon-steel E-core & clamping channels
+    const coreGrad = ctx.createLinearGradient(356, 0, 464, 0);
+    coreGrad.addColorStop(0, "#4B5562");
+    coreGrad.addColorStop(0.5, "#687382");
+    coreGrad.addColorStop(1, "#3A424D");
+
+    [975, 1044].forEach(yy => {
+      ctx.fillStyle = coreGrad;
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 1.05;
+      ctx.fillRect(356, yy, 108, 12);
+      ctx.strokeRect(356, yy, 108, 12);
+      ctx.strokeStyle = "rgba(22, 24, 26, 0.28)";
+      ctx.lineWidth = 0.7;
+      for (let ly = yy + 3; ly < yy + 12; ly += 3) {
+        ctx.beginPath();
+        ctx.moveTo(356.5, ly);
+        ctx.lineTo(463.5, ly);
+        ctx.stroke();
+      }
+    });
+    ctx.fillStyle = "#2E353E";
+    ctx.fillRect(354, 972.5, 112, 2.5);
+    ctx.fillRect(354, 1056, 112, 2.5);
+
+    [365, 402, 439].forEach(lx => {
+      ctx.fillStyle = coreGrad;
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 1.0;
+      ctx.fillRect(lx, 987, 16, 57);
+      ctx.strokeRect(lx, 987, 16, 57);
+      ctx.strokeStyle = "rgba(22, 24, 26, 0.30)";
+      ctx.lineWidth = 0.7;
+      for (let sx = lx + 4; sx < lx + 16; sx += 4) {
+        ctx.beginPath();
+        ctx.moveTo(sx, 987);
+        ctx.lineTo(sx, 1044);
+        ctx.stroke();
+      }
+    });
+
+    // Concentric HV/LV wound copper coils + pressboard insulation spacers
+    [373, 410, 447].forEach(cx => {
+      ctx.fillStyle = "#ECE9E1";
+      ctx.strokeStyle = "#7D786E";
+      ctx.lineWidth = 0.8;
+      ctx.fillRect(cx - 12.5, 987, 25, 4);
+      ctx.strokeRect(cx - 12.5, 987, 25, 4);
+      ctx.fillRect(cx - 12.5, 1040, 25, 4);
+      ctx.strokeRect(cx - 12.5, 1040, 25, 4);
+
+      const cuGrad = ctx.createLinearGradient(cx - 13, 0, cx + 13, 0);
+      cuGrad.addColorStop(0, "#7C3F1B");
+      cuGrad.addColorStop(0.28, "#D9945E");
+      cuGrad.addColorStop(0.55, "#EDB17C");
+      cuGrad.addColorStop(0.82, "#A85C2C");
+      cuGrad.addColorStop(1, "#6A3213");
+      ctx.fillStyle = cuGrad;
+      ctx.strokeStyle = "#4A230D";
+      ctx.lineWidth = 1.05;
+      ctx.fillRect(cx - 13, 991, 26, 49);
+      ctx.strokeRect(cx - 13, 991, 26, 49);
+
+      ctx.strokeStyle = "rgba(74, 35, 13, 0.44)";
+      ctx.lineWidth = 0.85;
+      for (let ty = 995; ty < 1040; ty += 4) {
+        ctx.beginPath();
+        ctx.moveTo(cx - 13, ty);
+        ctx.lineTo(cx + 13, ty);
+        ctx.stroke();
+      }
+      ctx.fillStyle = "rgba(255, 255, 255, 0.14)";
+      ctx.fillRect(cx - 7.5, 992, 2.2, 47);
+    });
+
+    ctx.restore(); // end tank cavity clip
+
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.25;
+    ctx.strokeRect(tBoxX + 4, tBoxY + 3, tBoxW - 8, tBoxH - 7);
+    ctx.restore(); // end tankDx translation
+
+    // 3. Right Assembly: Detailed 5-Fin Vertical ONAN Radiator Bank (1:1 overview ref)
+    const nPanels = 5;
+    const fPitch = radW / nPanels;      // 12.0 px
+    const fW = 7.6;                     // 4.4 px open air gap (36.7% vs overview 37.5%)
+    const fMargin = (fPitch - fW) * 0.5;// 2.2 px outer margin left & right
+
+    // Ambient air streamlines rising smoothly through the 4 open gaps (behind manifolds)
+    for (let g = 0; g < nPanels - 1; g++) {
+      const gx = radX + fMargin + fW + g * fPitch + (fPitch - fW) * 0.5;
+      const ag = ctx.createLinearGradient(0, radY + radH, 0, radY);
+      ag.addColorStop(0, "rgba(72, 118, 178, 0.38)");
+      ag.addColorStop(1, "rgba(186, 98, 72, 0.30)");
+      ctx.strokeStyle = ag;
+      ctx.lineWidth = 1.1;
+      ctx.beginPath();
+      for (let y = radY + radH; y >= radY; y -= 4) {
+        const xOff = Math.sin((y + airShift * 1.9) * 0.12 + g * 1.3) * 1.1;
+        if (y === radY + radH) ctx.moveTo(gx + xOff, y);
+        else ctx.lineTo(gx + xOff, y);
+      }
+      ctx.stroke();
+
+      const cyAir = (radY + radH - 18) - ((airShift * 2.0 + g * 13) % 52);
+      ctx.fillStyle = cyAir < (radY + radH * 0.5) ? "rgba(186, 98, 72, 0.62)" : "rgba(72, 118, 178, 0.62)";
+      ctx.beginPath();
+      ctx.moveTo(gx, cyAir - 3.6);
+      ctx.lineTo(gx - 1.9, cyAir + 0.6);
+      ctx.lineTo(gx + 1.9, cyAir + 0.6);
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    // Horizontal collector manifolds drawn FIRST (behind the 5 fins, matching overview layer order)
+    [
+      { cy: pTopCy, isHot: true },
+      { cy: pBotCy, isHot: false }
+    ].forEach(m => {
+      const mg = ctx.createLinearGradient(0, m.cy - pipeHalf, 0, m.cy + pipeHalf);
+      if (m.isHot) {
+        mg.addColorStop(0, "#8E342E");
+        mg.addColorStop(0.35, heatNorm > 0.5 ? "#D9665E" : "#C45750");
+        mg.addColorStop(1, "#702622");
+      } else {
+        mg.addColorStop(0, "#2C4F82");
+        mg.addColorStop(0.35, "#598BD1");
+        mg.addColorStop(1, "#223D66");
+      }
+      ctx.fillStyle = mg;
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 1.25;
+      ctx.fillRect(radX, m.cy - pipeHalf, radW, pipeOD);
+      ctx.strokeRect(radX, m.cy - pipeHalf, radW, pipeOD);
+
+      // Domed right end cap + air-bleed / drain hex plug protruding horizontally
+      ctx.beginPath();
+      ctx.ellipse(radX + radW, m.cy, 3.2, pipeHalf, 0, -Math.PI * 0.5, Math.PI * 0.5);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = m.isHot ? "#9BA5B2" : "#6C7785";
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 0.9;
+      ctx.fillRect(radX + radW + 3.0, m.cy - 2.3, 3.0, 4.6);
+      ctx.strokeRect(radX + radW + 3.0, m.cy - 2.3, 3.0, 4.6);
+    });
+
+    // 5 Individual tall rectangular radiator fins (exact overview profile + embossed internal oil duct)
+    for (let i = 0; i < nPanels; i++) {
+      const fx = radX + fMargin + i * fPitch;
+      const finGrad = ctx.createLinearGradient(fx, radY, fx, radY + radH);
+      finGrad.addColorStop(0, heatNorm > 0.5 ? "#C84A42" : "#9E5C5A");
+      finGrad.addColorStop(0.48, "#5A6572");
+      finGrad.addColorStop(1, "#3568B0");
+
+      ctx.fillStyle = finGrad;
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 1.15;
+      ctx.beginPath();
+      ctx.roundRect(fx, radY, fW, radH, 0.8);
+      ctx.fill();
+      ctx.stroke();
+
+      // Internal embossed vertical oil channel cutaway strip (thermal gradient)
+      const ductGrad = ctx.createLinearGradient(0, radY + 5, 0, radY + radH - 5);
+      ductGrad.addColorStop(0, heatNorm > 0.5 ? "#E65246" : "#D4695E");
+      ductGrad.addColorStop(0.42, "#E8AD6E");
+      ductGrad.addColorStop(0.68, "#5F98E0");
+      ductGrad.addColorStop(1, "#2665C4");
+      ctx.fillStyle = ductGrad;
+      ctx.fillRect(fx + 2.3, radY + 5, 3.0, radH - 10);
+
+      // Crisp left specular metallic highlight
+      ctx.fillStyle = "rgba(255, 255, 255, 0.24)";
+      ctx.fillRect(fx + 0.9, radY + 2, 0.9, radH - 4);
+
+      // Parallel downward oil flow micro-chevrons on alternate fins (i = 0, 2, 4)
+      if (i % 2 === 0) {
+        const yArrow = (radY + 18) + ((ductShift + i * 9) % 50);
+        ctx.fillStyle = yArrow < (radY + radH * 0.52) ? "#FFFFFF" : "#EAF3FF";
+        ctx.strokeStyle = INK;
+        ctx.lineWidth = 0.5;
+        ctx.beginPath();
+        ctx.moveTo(fx + fW * 0.5, yArrow + 4.4);
+        ctx.lineTo(fx + fW * 0.5 - 2.3, yArrow + 0.4);
+        ctx.lineTo(fx + fW * 0.5 + 2.3, yArrow + 0.4);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+      }
+    }
+
+    // Overview-matched top (hot -> right) and bottom (cool -> left) direction arrows
+    const bankMidX = radX + radW * 0.5;
+    drawArrow(bankMidX - (14 - bankArrowShift * 0.3), radY - 8, bankMidX + (14 + bankArrowShift * 0.3), radY - 8, RED, 1.75, 5.0);
+    drawArrow(bankMidX + (14 + bankArrowShift * 0.3), radY + radH + 8, bankMidX - (14 - bankArrowShift * 0.3), radY + radH + 8, BLUE, 1.75, 5.0);
+
+    // External rising ambient cooling air indicator arrow
+    drawArrow(682, 1048 - airShift * 0.45, 682, 988 - airShift * 0.45, MUTED, 1.5, 5.0);
+    ctx.fillStyle = MUTED;
+    ctx.font = `italic 12px ${SERIF}`;
+    ctx.textAlign = "left";
+    ctx.fillText("air", 689, 1018);
+
+    // 4. Clean Non-Overlapping Labels (all strictly inside lensSafeRadius = 308)
+    const tankCenterX = tBoxX + tBoxW * 0.5 + tankDx; // 436
+    const pipeMidX = (pipeX0 + radX) * 0.5;           // 552
+
+    ctx.textAlign = "center";
+    ctx.fillStyle = INK;
+    ctx.font = `700 12px ${SERIF}`;
+    ctx.fillText("Main Tank & Core-Coils", tankCenterX, 942);
+    ctx.fillText("ONAN Radiator Bank", bankMidX, 942);
+
+    ctx.fillStyle = MUTED;
+    ctx.font = `italic 10.5px ${SERIF}`;
+    ctx.fillText("core · HV/LV coils", tankCenterX, 1089);
+    ctx.fillText("5 fins · open air", bankMidX, 1089);
+
+    drawRichMathText(
+      [
+        { text: "T", style: "italic", color: RED },
+        { text: "top", sub: true, color: RED },
+        { text: ` = ${state.tTopC.toFixed(0)} °C`, weight: "700", color: RED }
+      ],
+      pipeMidX,
+      958,
+      13,
+      { align: "center" }
+    );
+
+    drawRichMathText(
+      [
+        { text: "T", style: "italic", color: BLUE },
+        { text: "bot", sub: true, color: BLUE },
+        { text: ` = ${state.tBotC.toFixed(0)} °C`, weight: "700", color: BLUE }
+      ],
+      pipeMidX,
+      1077,
+      13,
+      { align: "center" }
+    );
+
+    drawRichMathText(
+      [
+        { text: "Δρ = " },
+        { text: `${state.deltaRho.toFixed(1)} kg/m³`, weight: "700" }
+      ],
+      pipeMidX,
+      1009,
+      12.5,
+      { align: "center", color: INK }
+    );
+
+    drawRichMathText(
+      [
+        { text: "v", style: "italic" },
+        { text: "oil", sub: true },
+        { text: ` = ${state.vOilMs.toFixed(2)} m/s`, weight: "700" }
+      ],
+      pipeMidX,
+      1028,
+      12.5,
+      { align: "center", color: MUTED }
+    );
+
+    ctx.textAlign = "center";
+    ctx.fillStyle = MUTED;
+    ctx.font = `400 13px ${SERIF}`;
+    ctx.fillText("ONAN natural convection — thermosiphon loop", 540, 1112);
+    ctx.restore();
+
+
+    ctx.restore(); // end circular lens clip
+
+    // Outer crisp rim of circular lens
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(lensCx, lensCy, lensR, 0, Math.PI * 2);
+    ctx.lineWidth = 2.3;
+    ctx.strokeStyle = INK;
+    ctx.stroke();
+
+    if (state.focusEmphasis > 0.01) {
+      ctx.beginPath();
+      ctx.arc(lensCx, lensCy, lensR + 4.5, 0, Math.PI * 2);
+      ctx.lineWidth = 2.2;
+      ctx.strokeStyle = state.statusColor;
+      ctx.globalAlpha = 0.55 * state.focusEmphasis;
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+
+  // =========================================================================
+  // BAND 4: LIVE TWO-LINE EQUATIONS (y = 1232, 1286; Regla E <= 810 px, no "_")
+  // =========================================================================
+  function renderLiveEquations(state) {
+    const line1Runs = [
+      { text: "ΔT", style: "normal" },
+      { text: "oil", sub: true },
+      { text: " = T" },
+      { text: "top", sub: true },
+      { text: " − T" },
+      { text: "bot", sub: true },
+      { text: " = " },
+      { text: `${state.deltaT.toFixed(0)} °C`, weight: "700", color: RED },
+      { text: "  |  v", style: "italic" },
+      { text: "oil", sub: true },
+      { text: " = " },
+      { text: `${state.vOilMs.toFixed(2)} m/s`, weight: "700", color: BLUE }
+    ];
+    const sz1 = measureFittedRichFontSize(line1Runs, 34, 22, SERIF, CFG.safeW - 14);
+    drawRichMathText(line1Runs, 540, 1232, sz1, { align: "center" });
+
+    const line2Runs = [
+      { text: "V", style: "italic" },
+      { text: "gas", sub: true },
+      { text: " = " },
+      { text: `${Math.round(state.vGasCm3)} cm³`, weight: "700", color: BLUE },
+      { text: "  |  v", style: "italic" },
+      { text: "s", sub: true },
+      { text: " = " },
+      { text: `${state.vSurgeMs.toFixed(2)} m/s`, weight: "700", color: state.vSurgeMs >= CFG.vSurgeTripMs ? RED : INK },
+      { text: "  |  " },
+      { text: state.status, weight: "700", color: state.statusColor }
+    ];
+    const sz2 = measureFittedRichFontSize(line2Runs, 34, 22, SERIF, CFG.safeW - 14);
+    drawRichMathText(line2Runs, 540, 1286, sz2, { align: "center" });
+  }
+
+  // =========================================================================
+  // BAND 5 & 6: SYNCHRONIZED MULTI-TRACE CHART, SUMMARY & FOOTER (x = 135 .. 945)
+  // =========================================================================
+  function renderBottomChart(state) {
+    const gx = CFG.gx;
+    const gy = CFG.gy;
+    const gw = CFG.gw;
+    const gh = CFG.gh;
+
+    // Centered legend above chart (strictly <= 810 px, real subscripts)
+    const legendRuns = [
+      { text: "T", style: "italic", color: RED },
+      { text: "top", sub: true, color: RED },
+      { text: " (°C)", color: RED },
+      { text: "   |   ", color: MUTED },
+      { text: "V", style: "italic", color: BLUE },
+      { text: "gas", sub: true, color: BLUE },
+      { text: " (cm³)", color: BLUE },
+      { text: "   |   ", color: MUTED },
+      { text: "surge v", style: "italic", color: GREEN },
+      { text: "s", sub: true, color: GREEN },
+      { text: " (m/s)", color: GREEN }
+    ];
+    const legSize = measureFittedRichFontSize(legendRuns, 22, 16, SERIF, CFG.safeW - 14);
+    drawRichMathText(legendRuns, 540, gy - 22, legSize, { align: "center" });
+
+    // Horizontal gridlines & Left axis (Top-Oil Temp °C, RED)
+    [50, 60, 70, 80].forEach(val => {
+      const yy = gy + gh * (1 - (val - CFG.yTempMin) / (CFG.yTempMax - CFG.yTempMin));
+      ctx.strokeStyle = FAINT;
+      ctx.lineWidth = 1.3;
+      ctx.beginPath();
+      ctx.moveTo(gx, yy);
+      ctx.lineTo(gx + gw, yy);
+      ctx.stroke();
+
+      ctx.fillStyle = RED;
+      ctx.font = `400 20px ${SERIF}`;
+      ctx.textAlign = "right";
+      ctx.fillText(`${val}°`, gx - 12, yy + 7);
+    });
+
+    // Right axis ticks (Gas Volume cm³, BLUE)
+    [0, 100, 220, 350].forEach(cm3 => {
+      const yy = gy + gh * (1 - cm3 / CFG.yGasMax);
+      ctx.fillStyle = BLUE;
+      ctx.font = cm3 === CFG.vGasAlarmCm3 ? `700 19px ${SERIF}` : `400 20px ${SERIF}`;
+      ctx.textAlign = "left";
+      ctx.fillText(`${cm3}`, gx + gw + 12, yy + 7);
+    });
+
+    // Dashed alarm threshold line at V_gas = 220 cm³ (BLUE)
+    const yAlarm = gy + gh * (1 - CFG.vGasAlarmCm3 / CFG.yGasMax);
+    ctx.save();
+    ctx.setLineDash([4, 5]);
+    ctx.strokeStyle = "rgba(36, 107, 206, 0.36)";
+    ctx.lineWidth = 1.3;
+    ctx.beginPath();
+    ctx.moveTo(gx, yAlarm);
+    ctx.lineTo(gx + gw, yAlarm);
+    ctx.stroke();
+    ctx.restore();
+    ctx.fillStyle = "rgba(36, 107, 206, 0.85)";
+    ctx.font = `italic 15px ${SERIF}`;
+    ctx.textAlign = "left";
+    ctx.fillText("alarm 220 cm³", gx + 8, yAlarm - 6);
+
+    // Dashed trip threshold segment for surge velocity (1.00 m/s, GREEN) across Pos 3 window
+    const yTrip = gy + gh * (1 - CFG.vSurgeTripMs / CFG.ySurgeMax);
+    const xTrip0 = gx + (8.6 / CFG.duration) * gw;
+    const xTrip1 = gx + gw;
+    ctx.save();
+    ctx.setLineDash([3, 4]);
+    ctx.strokeStyle = "rgba(35, 122, 91, 0.55)";
+    ctx.lineWidth = 1.3;
+    ctx.beginPath();
+    ctx.moveTo(xTrip0, yTrip);
+    ctx.lineTo(xTrip1, yTrip);
+    ctx.stroke();
+    ctx.restore();
+    ctx.fillStyle = GREEN;
+    ctx.font = `italic 14.5px ${SERIF}`;
+    ctx.textAlign = "right";
+    ctx.fillText("trip 1.00 m/s", gx + gw - 8, yTrip + 15);
+
+    // Main Axes
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.moveTo(gx, gy);
+    ctx.lineTo(gx, gy + gh);
+    ctx.lineTo(gx + gw, gy + gh);
+    ctx.stroke();
+
+    // Key Pos vertical guides & labels
+    [
+      { tMark: CFG.pos1Time, label: "Pos 1 (OK)" },
+      { tMark: CFG.pos2Time, label: "Pos 2 (ALARM)" },
+      { tMark: CFG.pos3Time, label: "Pos 3 (TRIP)" }
+    ].forEach(m => {
+      const mx = gx + (m.tMark / CFG.duration) * gw;
+      ctx.save();
+      ctx.setLineDash([5, 5]);
+      ctx.strokeStyle = "#9BA0A6";
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(mx, gy + 6);
+      ctx.lineTo(mx, gy + gh);
+      ctx.stroke();
+      ctx.restore();
+
+      ctx.textAlign = "center";
+      ctx.fillStyle = MUTED;
+      ctx.font = `400 18.5px ${SERIF}`;
+      ctx.fillText(m.label, mx, gy + gh + 30);
+    });
+
+    ctx.textAlign = "right";
+    ctx.fillStyle = INK;
+    ctx.font = `400 20px ${SERIF}`;
+    ctx.fillText("cycle (14 s)", gx + gw, gy + gh + 60);
+
+    // Curve 1: Top-Oil Temperature T_top (RED)
+    ctx.beginPath();
+    for (let i = 0; i <= 220; i++) {
+      const ts = (i / 220) * CFG.duration;
+      const st = getStateAtTime(ts);
+      const px = gx + (ts / CFG.duration) * gw;
+      const py = gy + gh * (1 - (st.tTopC - CFG.yTempMin) / (CFG.yTempMax - CFG.yTempMin));
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.strokeStyle = RED;
+    ctx.lineWidth = 3.0;
+    ctx.stroke();
+
+    // Curve 2: Accumulated Gas V_gas (BLUE)
+    ctx.beginPath();
+    for (let i = 0; i <= 220; i++) {
+      const ts = (i / 220) * CFG.duration;
+      const st = getStateAtTime(ts);
+      const px = gx + (ts / CFG.duration) * gw;
+      const py = gy + gh * (1 - st.vGasCm3 / CFG.yGasMax);
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.strokeStyle = BLUE;
+    ctx.lineWidth = 3.0;
+    ctx.stroke();
+
+    // Curve 3: Oil Surge Velocity v_s (GREEN)
+    ctx.beginPath();
+    for (let i = 0; i <= 220; i++) {
+      const ts = (i / 220) * CFG.duration;
+      const st = getStateAtTime(ts);
+      const px = gx + (ts / CFG.duration) * gw;
+      const py = gy + gh * (1 - st.vSurgeMs / CFG.ySurgeMax);
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.strokeStyle = GREEN;
+    ctx.lineWidth = 2.6;
+    ctx.stroke();
+
+    // Peak surge inline annotation near t = 10.6 s
+    const pxPeak = gx + (CFG.pos3Time / CFG.duration) * gw;
+    const pyPeak = gy + gh * (1 - CFG.vSurgePeakMs / CFG.ySurgeMax);
+    ctx.textAlign = "right";
+    ctx.fillStyle = GREEN;
+    ctx.font = `italic 15px ${SERIF}`;
+    ctx.fillText("1.25 m/s peak", pxPeak - 10, pyPeak - 8);
+
+    // Live vertical playhead & tracking dots
+    const curX = gx + (state.t / CFG.duration) * gw;
+    const curYRed = gy + gh * (1 - (state.tTopC - CFG.yTempMin) / (CFG.yTempMax - CFG.yTempMin));
+    const curYBlue = gy + gh * (1 - state.vGasCm3 / CFG.yGasMax);
+    const curYGreen = gy + gh * (1 - state.vSurgeMs / CFG.ySurgeMax);
+
+    ctx.save();
+    ctx.setLineDash([4, 4]);
+    ctx.strokeStyle = "#7D8288";
+    ctx.lineWidth = 1.7;
+    ctx.beginPath();
+    ctx.moveTo(curX, gy);
+    ctx.lineTo(curX, gy + gh);
+    ctx.stroke();
+    ctx.restore();
+
+    ctx.beginPath();
+    ctx.arc(curX, curYRed, 6.8, 0, Math.PI * 2);
+    ctx.fillStyle = RED;
+    ctx.fill();
+
+    ctx.beginPath();
+    ctx.arc(curX, curYBlue, 6.8, 0, Math.PI * 2);
+    ctx.fillStyle = BLUE;
+    ctx.fill();
+
+    ctx.beginPath();
+    ctx.arc(curX, curYGreen, 6.2, 0, Math.PI * 2);
+    ctx.fillStyle = GREEN;
+    ctx.fill();
+
+    // Band 6: One-line summary (y = 1854, <= 810 px) & Footer (x = 135 .. 945, y = 1898)
+    drawFittedCenteredText(
+      "red = top oil; blue = gas (ALARM); green = surge (TRIP) — 3° DN 80 relay.",
+      540,
+      1854,
+      21,
+      16,
+      "400",
+      MUTED,
+      CFG.safeW - 14
+    );
+
+    renderFooterEpisodeCode(CFG.safeLeft, 1898, CFG.episodeCode);
+    renderFooterBrandStamp(CFG.safeRight, 1898);
+  }
+
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>
