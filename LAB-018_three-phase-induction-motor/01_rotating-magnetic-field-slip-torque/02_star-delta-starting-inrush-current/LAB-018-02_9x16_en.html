@@ -1,1 +1,2771 @@
+<!DOCTYPE html>
+<!-- Repo path: LAB-018_three-phase-induction-motor/02_star-delta-starting-inrush-current/LAB-018-02_9x16_en.html -->
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>LAB-018-02_9x16_en — KINE lab | by KINETIA — Star-Delta (Y-Δ) Starter (1080×1920)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=STIX+Two+Text:ital,wght@0,400;0,600;0,700;1,400&family=Space+Grotesk:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    width: 100%;
+    height: 100%;
+    background: #111315;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+  }
+  canvas {
+    width: auto;
+    height: auto;
+    max-width: 100vw;
+    max-height: min(100dvh, 1920px);
+    aspect-ratio: 9 / 16;
+    display: block;
+    background: #FFFFFF;
+    box-shadow: 0 24px 64px rgba(0, 0, 0, 0.7);
+  }
+</style>
+</head>
+<body>
+<canvas id="scene" width="1080" height="1920"></canvas>
+
+<script>
+(() => {
+  // ==================== [ZONE 1: LOCKED CORE — NO TOCAR EN ITERACIONES] ====================
+  const canvas = document.getElementById("scene");
+  const ctx = canvas.getContext("2d");
+
+  const SERIF = "'STIX Two Text', 'Latin Modern Roman', 'CMU Serif', 'Times New Roman', Georgia, serif";
+  const BRAND_FONT = "'Space Grotesk', system-ui, -apple-system, sans-serif";
+
+  // KINETIA & Editorial Technical Palette (Rule E: safe X band 135 .. 945 on 1080x1920)
+  const SAFE_LEFT = 135;
+  const SAFE_RIGHT = 945;
+  const SAFE_WIDTH = SAFE_RIGHT - SAFE_LEFT; // 810 px
+
+  const BG = "#FFFFFF";
+  const INK = "#16181A";
+  const MUTED = "#555A60";
+  const FAINT = "#D8DADF";
+  const BLUE = "#246BCE";
+  const RED = "#C83228";
+  const PHASE_C_GREEN = "#237A5B";
+  const AMBER = "#D49414";
+  const HATCH_BG = "#F1EFE9";
+
+  const KINETIA_DARK = "#1F3A34";
+  const KINETIA_MID = "#4D7C71";
+  const KINETIA_LIGHT = "#6BA395";
+
+  // =========================================================================
+  // 0. PROCEDURAL ELECTROMAGNETIC HUM, CONTACTOR CLACK & FAN/PUMP FOLEY ENGINE
+  // =========================================================================
+  const soundEngine = {
+    ctx: null,
+    masterGain: null,
+    mediaDest: null,
+    enabled: false,
+    humOsc1: null,
+    humOsc2: null,
+    humGain: null,
+    rotorFilter: null,
+    rotorGain: null,
+    prevSimTime: 0,
+    lastDetentId: ""
+  };
+
+  function initAudioEngine(forcedCtx) {
+    if (!soundEngine.ctx) {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      const ac = forcedCtx || new AudioCtx();
+      soundEngine.ctx = ac;
+
+      const master = ac.createGain();
+      master.gain.value = 0.78;
+      master.connect(ac.destination);
+
+      let mediaDest = null;
+      if (typeof ac.createMediaStreamDestination === "function") {
+        mediaDest = ac.createMediaStreamDestination();
+        master.connect(mediaDest);
+      }
+
+      soundEngine.masterGain = master;
+      soundEngine.mediaDest = mediaDest;
+
+      // 1. 100 Hz / 200 Hz Magnetostriction Core Hum (modulated by stator I_line; silent at 0 A)
+      const humOsc1 = ac.createOscillator();
+      humOsc1.type = "sine";
+      humOsc1.frequency.value = 100;
+
+      const humOsc2 = ac.createOscillator();
+      humOsc2.type = "triangle";
+      humOsc2.frequency.value = 200;
+
+      const humFilter = ac.createBiquadFilter();
+      humFilter.type = "lowpass";
+      humFilter.frequency.value = 340;
+
+      const humGain = ac.createGain();
+      humGain.gain.value = 0.0;
+
+      humOsc1.connect(humFilter);
+      humOsc2.connect(humFilter);
+      humFilter.connect(humGain);
+      humGain.connect(master);
+
+      humOsc1.start();
+      humOsc2.start();
+
+      soundEngine.humOsc1 = humOsc1;
+      soundEngine.humOsc2 = humOsc2;
+      soundEngine.humGain = humGain;
+
+      // 2. Cooling Fan & Centrifugal Pump Whir (proportional to n_r)
+      const bufSize = ac.sampleRate * 2;
+      const noiseBuf = ac.createBuffer(1, bufSize, ac.sampleRate);
+      const data = noiseBuf.getChannelData(0);
+      let b0 = 0, b1 = 0;
+      for (let i = 0; i < bufSize; i++) {
+        const white = Math.random() * 2 - 1;
+        b0 = 0.992 * b0 + white * 0.04;
+        b1 = 0.960 * b1 + white * 0.05;
+        data[i] = (b0 + b1) * 0.8;
+      }
+
+      const noiseSrc = ac.createBufferSource();
+      noiseSrc.buffer = noiseBuf;
+      noiseSrc.loop = true;
+
+      const rotorFilter = ac.createBiquadFilter();
+      rotorFilter.type = "bandpass";
+      rotorFilter.frequency.value = 320;
+      rotorFilter.Q.value = 1.4;
+
+      const rotorGain = ac.createGain();
+      rotorGain.gain.value = 0.0;
+
+      noiseSrc.connect(rotorFilter);
+      rotorFilter.connect(rotorGain);
+      rotorGain.connect(master);
+      noiseSrc.start();
+
+      soundEngine.rotorFilter = rotorFilter;
+      soundEngine.rotorGain = rotorGain;
+    }
+
+    if (!forcedCtx && soundEngine.ctx.state === "suspended") {
+      soundEngine.ctx.resume();
+    }
+    soundEngine.enabled = true;
+  }
+
+  function playContactorClack(freq = 920, bodyFreq = 185, gainLevel = 0.18) {
+    if (!soundEngine.enabled || !soundEngine.ctx) return;
+    const ac = soundEngine.ctx;
+    const now = ac.currentTime;
+
+    // Crisp metallic armature snap
+    const osc = ac.createOscillator();
+    const g = ac.createGain();
+    osc.type = "triangle";
+    osc.frequency.setValueAtTime(freq, now);
+    osc.frequency.exponentialRampToValueAtTime(freq * 0.24, now + 0.026);
+    g.gain.setValueAtTime(gainLevel, now);
+    g.gain.exponentialRampToValueAtTime(0.0008, now + 0.032);
+    osc.connect(g);
+    g.connect(soundEngine.masterGain);
+    osc.start(now);
+    osc.stop(now + 0.036);
+
+    // Enclosure chassis thump
+    const body = ac.createOscillator();
+    const bg = ac.createGain();
+    body.type = "sine";
+    body.frequency.setValueAtTime(bodyFreq, now + 0.004);
+    body.frequency.exponentialRampToValueAtTime(68, now + 0.055);
+    bg.gain.setValueAtTime(gainLevel * 0.9, now + 0.004);
+    bg.gain.exponentialRampToValueAtTime(0.0008, now + 0.060);
+    body.connect(bg);
+    bg.connect(soundEngine.masterGain);
+    body.start(now + 0.004);
+    body.stop(now + 0.064);
+  }
+
+  function updateSoundEffects(state) {
+    if (!soundEngine.enabled || !soundEngine.ctx) return;
+    if (soundEngine.ctx.state === "suspended") return;
+
+    const ac = soundEngine.ctx;
+    const now = ac.currentTime;
+
+    // Strictly silent hum during 0 A intervals (standby, 50 ms dead time, coast-down)
+    const iNorm = Math.min(1.0, state.iLine / CFG.iSpikeTrans);
+    const targetHum = state.iLine > 1 ? (0.032 + iNorm * 0.115) : 0.0;
+    const speedNorm = Math.max(0, state.nrRpm / CFG.nsRpm);
+    const targetRotor = speedNorm > 0.01 ? (0.006 + speedNorm * 0.044) : 0.0;
+
+    soundEngine.humGain.gain.setTargetAtTime(targetHum, now, 0.015);
+    soundEngine.humOsc1.frequency.setTargetAtTime(100 + iNorm * 5, now, 0.03);
+    soundEngine.humOsc2.frequency.setTargetAtTime(200 + iNorm * 10, now, 0.03);
+
+    soundEngine.rotorGain.gain.setTargetAtTime(targetRotor, now, 0.05);
+    soundEngine.rotorFilter.frequency.setTargetAtTime(280 + speedNorm * 220, now, 0.05);
+
+    const t = state.t;
+    const prevT = soundEngine.prevSimTime;
+    if (!paused && manualHold === null) {
+      if (prevT > t) soundEngine.lastDetentId = "";
+      const events = [
+        { id: "km1_km2_close", mark: CFG.tStarStart, fn: () => playContactorClack(940, 175, 0.21) },
+        { id: "km2_open",      mark: CFG.tDeadStart, fn: () => playContactorClack(760, 130, 0.17) },
+        { id: "km3_close",     mark: CFG.tDeltaStart, fn: () => playContactorClack(1040, 195, 0.24) },
+        { id: "km1_km3_open",  mark: CFG.tStopStart, fn: () => playContactorClack(700, 120, 0.18) }
+      ];
+      for (const ev of events) {
+        if (prevT < ev.mark && t >= ev.mark && soundEngine.lastDetentId !== ev.id) {
+          soundEngine.lastDetentId = ev.id;
+          ev.fn();
+        }
+      }
+    }
+    soundEngine.prevSimTime = t;
+  }
+
+  // =========================================================================
+  // OFFICIAL BRAND LOCKUP: "KINE lab | by [Isotype] KINETIA" (SPACE GROTESK)
+  // =========================================================================
+  function traceExactKinetiaTriangle(cx, cy, apothem, cornerR, rotDeg, ccw = false) {
+    const rotRad = (rotDeg * Math.PI) / 180;
+    const dc = 2 * apothem - 2 * cornerR;
+    const indices = ccw ? [0, 2, 1] : [0, 1, 2];
+
+    for (let idx = 0; idx < 3; idx++) {
+      const k = indices[idx];
+      const theta = rotRad + (k * Math.PI * 2) / 3;
+      const fcx = cx + dc * Math.cos(theta);
+      const fcy = cy + dc * Math.sin(theta);
+
+      if (!ccw) {
+        const aStart = theta - Math.PI / 3;
+        const aEnd = theta + Math.PI / 3;
+        if (idx === 0) {
+          ctx.moveTo(fcx + cornerR * Math.cos(aStart), fcy + cornerR * Math.sin(aStart));
+        }
+        ctx.arc(fcx, fcy, cornerR, aStart, aEnd, false);
+      } else {
+        const aStart = theta + Math.PI / 3;
+        const aEnd = theta - Math.PI / 3;
+        if (idx === 0) {
+          ctx.moveTo(fcx + cornerR * Math.cos(aStart), fcy + cornerR * Math.sin(aStart));
+        }
+        ctx.arc(fcx, fcy, cornerR, aStart, aEnd, true);
+      }
+    }
+    ctx.closePath();
+  }
+
+  function drawKinetiaIsotype(cx, cy, aOut, color = KINETIA_DARK) {
+    const rcOut = 0.5692 * aOut;
+    const aIn = 0.4833 * aOut;
+    const rcIn = 0.2343 * aOut;
+
+    ctx.save();
+    ctx.beginPath();
+    traceExactKinetiaTriangle(cx, cy, aOut, rcOut, -90.0, false);
+    traceExactKinetiaTriangle(cx, cy, aIn, rcIn, -49.84, true);
+    ctx.fillStyle = color;
+    ctx.fill("evenodd");
+    ctx.restore();
+  }
+
+  function renderHeaderBrandLockup(x, y) {
+    ctx.save();
+    ctx.textAlign = "left";
+
+    ctx.fillStyle = KINETIA_DARK;
+    ctx.font = `700 24px ${BRAND_FONT}`;
+    ctx.fillText("KINE", x, y);
+    const wKine = ctx.measureText("KINE").width;
+
+    ctx.fillStyle = KINETIA_MID;
+    ctx.font = `400 24px ${BRAND_FONT}`;
+    ctx.fillText(" lab", x + wKine, y);
+    const wLab = ctx.measureText(" lab").width;
+
+    const sepX = x + wKine + wLab + 13;
+    ctx.strokeStyle = KINETIA_LIGHT;
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.moveTo(sepX, y - 19);
+    ctx.lineTo(sepX, y + 4);
+    ctx.stroke();
+
+    const byX = sepX + 13;
+    ctx.fillStyle = KINETIA_MID;
+    ctx.font = `400 18.5px ${BRAND_FONT}`;
+    ctx.fillText("by", byX, y - 1.5);
+    const wBy = ctx.measureText("by").width;
+
+    const aOut = 11.6;
+    const isoCx = byX + wBy + 11 + aOut * 1.25;
+    const isoCy = y - 8;
+    drawKinetiaIsotype(isoCx, isoCy, aOut, KINETIA_DARK);
+
+    const kinetiaX = isoCx + aOut * 1.25 + 8;
+    ctx.fillStyle = KINETIA_DARK;
+    ctx.font = `700 24px ${BRAND_FONT}`;
+    ctx.fillText("KINETIA", kinetiaX, y);
+
+    ctx.restore();
+  }
+
+  function renderFooterBrandStamp(rightX, baselineY) {
+    ctx.save();
+
+    ctx.font = `700 13.5px ${BRAND_FONT}`;
+    const wKinetia = ctx.measureText("KINETIA").width;
+
+    const aOut = 6.4;
+    const isoHalfW = aOut * 1.25;
+
+    ctx.font = `400 11.5px ${BRAND_FONT}`;
+    const wBy = ctx.measureText("by").width;
+
+    ctx.font = `700 13.5px ${BRAND_FONT}`;
+    const wKine = ctx.measureText("KINE").width;
+    ctx.font = `400 13.5px ${BRAND_FONT}`;
+    const wLab = ctx.measureText(" lab").width;
+
+    const kinetiaX = rightX - wKinetia;
+    const isoCx = kinetiaX - 5 - isoHalfW;
+    const byX = isoCx - isoHalfW - 6 - wBy;
+    const sepX = byX - 8;
+    const labX = sepX - 8 - wLab;
+    const kineX = labX - wKine;
+
+    ctx.textAlign = "left";
+    ctx.fillStyle = KINETIA_DARK;
+    ctx.font = `700 13.5px ${BRAND_FONT}`;
+    ctx.fillText("KINE", kineX, baselineY);
+
+    ctx.fillStyle = KINETIA_MID;
+    ctx.font = `400 13.5px ${BRAND_FONT}`;
+    ctx.fillText(" lab", labX, baselineY);
+
+    ctx.strokeStyle = KINETIA_LIGHT;
+    ctx.lineWidth = 1.3;
+    ctx.beginPath();
+    ctx.moveTo(sepX, baselineY - 11);
+    ctx.lineTo(sepX, baselineY + 2);
+    ctx.stroke();
+
+    ctx.fillStyle = KINETIA_MID;
+    ctx.font = `400 11.5px ${BRAND_FONT}`;
+    ctx.fillText("by", byX, baselineY - 0.5);
+
+    drawKinetiaIsotype(isoCx, baselineY - 4.5, aOut, KINETIA_DARK);
+
+    ctx.fillStyle = KINETIA_DARK;
+    ctx.font = `700 13.5px ${BRAND_FONT}`;
+    ctx.fillText("KINETIA", kinetiaX, baselineY);
+
+    ctx.restore();
+  }
+
+  function renderFooterEpisodeCode(leftX, baselineY) {
+    ctx.save();
+    ctx.textAlign = "left";
+    ctx.fillStyle = KINETIA_MID;
+    ctx.font = `700 13.5px ${BRAND_FONT}`;
+    ctx.fillText(CFG.episodeCode, leftX, baselineY);
+    ctx.restore();
+  }
+
+  // =========================================================================
+  // CAD & TYPOGRAPHIC MATH HELPERS (REAL SUBSCRIPTS, ZERO "_")
+  // =========================================================================
+  function drawArrow(x1, y1, x2, y2, color, lw = 2.8, head = 9.5) {
+    const ang = Math.atan2(y2 - y1, x2 - x1);
+    const len = Math.hypot(x2 - x1, y2 - y1);
+    if (len < 2) return;
+    ctx.save();
+    ctx.strokeStyle = color;
+    ctx.fillStyle = color;
+    ctx.lineWidth = lw;
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.moveTo(x1, y1);
+    ctx.lineTo(x2, y2);
+    ctx.stroke();
+
+    const h = Math.min(head, len * 0.55);
+    ctx.beginPath();
+    ctx.moveTo(x2, y2);
+    ctx.lineTo(x2 - h * Math.cos(ang - 0.38), y2 - h * Math.sin(ang - 0.38));
+    ctx.lineTo(x2 - h * Math.cos(ang + 0.38), y2 - h * Math.sin(ang + 0.38));
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function getExternalTangents(x1, y1, r1, x2, y2, r2) {
+    const dx = x2 - x1;
+    const dy = y2 - y1;
+    const D = Math.hypot(dx, dy);
+    const theta = Math.atan2(dy, dx);
+    const cosAlpha = Math.max(-1, Math.min(1, (r1 - r2) / D));
+    const alpha = Math.acos(cosAlpha);
+
+    const phi1 = theta + alpha;
+    const phi2 = theta - alpha;
+
+    return [
+      {
+        a: { x: x1 + r1 * Math.cos(phi1), y: y1 + r1 * Math.sin(phi1) },
+        b: { x: x2 + r2 * Math.cos(phi1), y: y2 + r2 * Math.sin(phi1) }
+      },
+      {
+        a: { x: x1 + r1 * Math.cos(phi2), y: y1 + r1 * Math.sin(phi2) },
+        b: { x: x2 + r2 * Math.cos(phi2), y: y2 + r2 * Math.sin(phi2) }
+      }
+    ];
+  }
+
+  function drawFittedCenteredText(text, cx, y, maxWidth, fontSpec, color) {
+    ctx.save();
+    ctx.font = fontSpec;
+    const measured = ctx.measureText(text).width;
+    if (measured > maxWidth) {
+      const scale = maxWidth / measured;
+      ctx.translate(cx, y);
+      ctx.scale(scale, 1);
+      ctx.textAlign = "center";
+      ctx.fillStyle = color;
+      ctx.fillText(text, 0, 0);
+    } else {
+      ctx.textAlign = "center";
+      ctx.fillStyle = color;
+      ctx.fillText(text, cx, y);
+    }
+    ctx.restore();
+  }
+
+  function parseMathSubscripts(text) {
+    const tokens = [];
+    const re = /_\{([^}]+)\}|_([A-Za-z0-9\u0370-\u03FF,Δ]+)/g;
+    let lastIdx = 0;
+    let m;
+    while ((m = re.exec(text)) !== null) {
+      if (m.index > lastIdx) {
+        tokens.push({ text: text.slice(lastIdx, m.index), isSub: false });
+      }
+      const subStr = m[1] !== undefined ? m[1] : m[2];
+      tokens.push({ text: subStr, isSub: true });
+      lastIdx = re.lastIndex;
+    }
+    if (lastIdx < text.length) {
+      tokens.push({ text: text.slice(lastIdx), isSub: false });
+    }
+    return tokens;
+  }
+
+  function measureRichMathText(text, fontPx, weight = "400", italic = false, fontFamily = SERIF) {
+    const tokens = parseMathSubscripts(text);
+    const subPx = Math.round(fontPx * 0.70 * 10) / 10;
+    let totalW = 0;
+    ctx.save();
+    for (const tk of tokens) {
+      if (!tk.isSub) {
+        ctx.font = `${italic ? "italic " : ""}${weight} ${fontPx}px ${fontFamily}`;
+      } else {
+        const subItalic = tk.text.length === 1 && /^[A-Za-z]$/.test(tk.text);
+        ctx.font = `${subItalic ? "italic " : ""}${weight} ${subPx}px ${fontFamily}`;
+      }
+      totalW += ctx.measureText(tk.text).width;
+    }
+    ctx.restore();
+    return totalW;
+  }
+
+  function drawRichMathText(text, x, y, opts = {}) {
+    const {
+      fontPx = 22,
+      color = INK,
+      align = "left",
+      baseline = "alphabetic",
+      weight = "400",
+      italic = false,
+      fontFamily = SERIF,
+      halo = false,
+      haloWidth = 3.4,
+      haloColor = "rgba(255, 255, 255, 0.92)",
+      maxWidth = 0
+    } = opts;
+
+    const tokens = parseMathSubscripts(text);
+    const subPx = Math.round(fontPx * 0.70 * 10) / 10;
+    const subDrop = fontPx * 0.22;
+    const totalW = measureRichMathText(text, fontPx, weight, italic, fontFamily);
+    const scaleX = maxWidth > 0 && totalW > maxWidth ? maxWidth / totalW : 1.0;
+
+    ctx.save();
+    ctx.textAlign = "left";
+    ctx.textBaseline = baseline;
+    ctx.lineJoin = "round";
+
+    let originX = x;
+    if (scaleX < 1.0) {
+      ctx.translate(x, y);
+      ctx.scale(scaleX, 1);
+      originX = 0;
+      y = 0;
+    }
+
+    let startX = originX;
+    if (align === "center") startX = originX - totalW * 0.5;
+    else if (align === "right") startX = originX - totalW;
+
+    const drawPass = (isStrokePass) => {
+      let curX = startX;
+      for (const tk of tokens) {
+        if (!tk.isSub) {
+          ctx.font = `${italic ? "italic " : ""}${weight} ${fontPx}px ${fontFamily}`;
+          if (isStrokePass) {
+            ctx.lineWidth = haloWidth;
+            ctx.strokeStyle = haloColor;
+            ctx.strokeText(tk.text, curX, y);
+          } else {
+            ctx.fillStyle = color;
+            ctx.fillText(tk.text, curX, y);
+          }
+        } else {
+          const subItalic = tk.text.length === 1 && /^[A-Za-z]$/.test(tk.text);
+          ctx.font = `${subItalic ? "italic " : ""}${weight} ${subPx}px ${fontFamily}`;
+          if (isStrokePass) {
+            ctx.lineWidth = haloWidth;
+            ctx.strokeStyle = haloColor;
+            ctx.strokeText(tk.text, curX, y + subDrop);
+          } else {
+            ctx.fillStyle = color;
+            ctx.fillText(tk.text, curX, y + subDrop);
+          }
+        }
+        curX += ctx.measureText(tk.text).width;
+      }
+    };
+
+    if (halo) drawPass(true);
+    drawPass(false);
+    ctx.restore();
+    return Math.min(totalW, maxWidth > 0 ? maxWidth : totalW);
+  }
+
+  function drawRichSegmentsCentered(segments, cx, y, fontPx, maxWidth = SAFE_WIDTH) {
+    let totalW = 0;
+    for (const seg of segments) {
+      totalW += measureRichMathText(seg.text, fontPx, seg.weight || "400", !!seg.italic, SERIF);
+    }
+    const scaleX = totalW > maxWidth ? maxWidth / totalW : 1.0;
+
+    ctx.save();
+    ctx.translate(cx, y);
+    if (scaleX < 1.0) ctx.scale(scaleX, 1);
+
+    let curX = -totalW * 0.5;
+    for (const seg of segments) {
+      const w = drawRichMathText(seg.text, curX, 0, {
+        fontPx,
+        color: seg.color || INK,
+        align: "left",
+        weight: seg.weight || "400",
+        italic: !!seg.italic
+      });
+      curX += w;
+    }
+    ctx.restore();
+  }
+
+  // Deterministic frame state & animation loop control
+  let simTime = 0;
+  let paused = false;
+  let manualHold = null;
+  let lastTs = null;
+  let exporting = false;
+  let isRecording = false;
+
+  function drawFrame(state) {
+    ctx.fillStyle = BG;
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    renderHeader();
+    renderMacroAndLoupeCallout(state, CFG.lensCx, CFG.lensCy, CFG.lensR);
+    renderCircularDetailLens(state, CFG.lensCx, CFG.lensCy, CFG.lensR);
+    renderLiveEquations(state);
+    renderBottomChart(state);
+  }
+
+  function loop(ts) {
+    if (exporting) { requestAnimationFrame(loop); return; }
+    if (!lastTs) lastTs = ts;
+    const dt = (ts - lastTs) / 1000;
+    lastTs = ts;
+
+    if (!paused && manualHold === null) {
+      simTime = (simTime + dt) % CFG.duration;
+    } else if (manualHold !== null) {
+      simTime = manualHold;
+    }
+
+    const state = getStateAtTime(simTime);
+    updateSoundEffects(state);
+    drawFrame(state);
+
+    requestAnimationFrame(loop);
+  }
+
+  // Fallback real-time MediaRecorder (only used if WebCodecs offline MP4 export is unavailable)
+  function startRealtimeRecording() {
+    if (isRecording) return;
+    initAudioEngine();
+
+    manualHold = null;
+    paused = false;
+    simTime = 0;
+    soundEngine.prevSimTime = 0;
+    soundEngine.lastDetentId = "";
+
+    const videoStream = canvas.captureStream(60);
+    const tracks = [...videoStream.getVideoTracks()];
+    if (soundEngine.mediaDest && soundEngine.mediaDest.stream) {
+      tracks.push(...soundEngine.mediaDest.stream.getAudioTracks());
+    }
+    const combinedStream = new MediaStream(tracks);
+
+    const mimeTypes = [
+      "video/mp4;codecs=avc1.42E02A,mp4a.40.2",
+      "video/mp4",
+      "video/webm;codecs=vp9,opus",
+      "video/webm;codecs=vp8,opus",
+      "video/webm"
+    ];
+    const mimeType = mimeTypes.find(m => typeof MediaRecorder !== "undefined" && MediaRecorder.isTypeSupported(m)) || "";
+    const recorder = mimeType
+      ? new MediaRecorder(combinedStream, { mimeType, videoBitsPerSecond: 14000000 })
+      : new MediaRecorder(combinedStream);
+
+    const chunks = [];
+    recorder.ondataavailable = (e) => {
+      if (e.data && e.data.size > 0) chunks.push(e.data);
+    };
+    recorder.onstop = () => {
+      const ext = (recorder.mimeType || mimeType).includes("mp4") ? ".mp4" : ".webm";
+      const blob = new Blob(chunks, { type: recorder.mimeType || "video/webm" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = exportFileName(document.title).replace(/\.mp4$/, ext);
+      a.click();
+      URL.revokeObjectURL(url);
+      isRecording = false;
+    };
+
+    isRecording = true;
+    recorder.start();
+    setTimeout(() => {
+      if (recorder.state !== "inactive") recorder.stop();
+    }, exportDuration() * 1000 + 80);
+  }
+
+  // =========================================================================
+  // EXPORT MP4 FOTOGRAMA A FOTOGRAMA (WebCodecs, NO en tiempo real)
+  //   - Cada frame se dibuja en su instante exacto (i/60 s) y se codifica.
+  //   - El audio se renderiza aparte (OfflineAudioContext) con el mismo motor.
+  //   - Se escribe un MP4 normal (moov al inicio): con duración y barra de avance.
+  //   Si el navegador no soporta H.264 por WebCodecs, cae al grabador en tiempo real.
+  // =========================================================================
+  class MiniMp4Muxer {
+    constructor(o) {
+      this.w = o.width; this.h = o.height; this.fps = o.fps;
+      this.audio = o.audio || null;        // { codec: "aac"|"opus", sampleRate, channels }
+      this.v = []; this.vKey = []; this.avcC = null;
+      this.a = []; this.aDur = []; this.aDesc = null;
+    }
+    static _copyDesc(d) {
+      if (!d) return null;
+      const u = (d instanceof ArrayBuffer) ? new Uint8Array(d)
+        : new Uint8Array(d.buffer, d.byteOffset || 0, d.byteLength);
+      return new Uint8Array(u);            // copia
+    }
+    addVideo(chunk, meta) {
+      const d = new Uint8Array(chunk.byteLength); chunk.copyTo(d);
+      this.v.push(d); this.vKey.push(chunk.type === "key");
+      if (!this.avcC && meta && meta.decoderConfig && meta.decoderConfig.description) {
+        this.avcC = MiniMp4Muxer._copyDesc(meta.decoderConfig.description);
+      }
+    }
+    addAudio(chunk, meta) {
+      const d = new Uint8Array(chunk.byteLength); chunk.copyTo(d);
+      this.a.push(d);
+      const sr = this.audio.sampleRate;
+      this.aDur.push(Math.max(1, Math.round((chunk.duration || 0) * sr / 1e6)) || (this.audio.codec === "aac" ? 1024 : 960));
+      if (!this.aDesc && meta && meta.decoderConfig && meta.decoderConfig.description) {
+        this.aDesc = MiniMp4Muxer._copyDesc(meta.decoderConfig.description);
+      }
+    }
+    finalize() {
+      const cat = (arrs) => {
+        let n = 0; for (const a of arrs) n += a.length;
+        const out = new Uint8Array(n); let p = 0;
+        for (const a of arrs) { out.set(a, p); p += a.length; }
+        return out;
+      };
+      const U = (x) => (x instanceof Uint8Array ? x : Uint8Array.from(x));
+      const be32 = (n) => [(n >>> 24) & 255, (n >>> 16) & 255, (n >>> 8) & 255, n & 255];
+      const be16 = (n) => [(n >>> 8) & 255, n & 255];
+      const fcc = (s) => [...s].map(c => c.charCodeAt(0));
+      const box = (type, ...parts) => {
+        const body = cat(parts.map(U));
+        const out = new Uint8Array(8 + body.length);
+        out.set(be32(out.length), 0); out.set(fcc(type), 4); out.set(body, 8);
+        return out;
+      };
+      const full = (type, ver, flags, ...parts) =>
+        box(type, [ver, (flags >> 16) & 255, (flags >> 8) & 255, flags & 255], ...parts);
+      const MATRIX = [].concat(be32(0x00010000), be32(0), be32(0), be32(0), be32(0x00010000), be32(0), be32(0), be32(0), be32(0x40000000));
+
+      const fps = this.fps, nV = this.v.length, nA = this.a.length;
+      const hasA = !!(this.audio && nA > 0);
+      const sr = hasA ? this.audio.sampleRate : 48000;
+      const vTimescale = fps * 1000, vDelta = 1000;
+      const vDurTs = nV * vDelta;
+      const vDurMs = Math.round(nV * 1000 / fps);
+      let aTotal = 0; for (const d of this.aDur) aTotal += d;
+      const aDurMs = hasA ? Math.round(aTotal * 1000 / sr) : 0;
+      const movDurMs = Math.max(vDurMs, aDurMs);
+
+      // ---- reparto en chunks de 1 s e intercalado audio/video ----
+      const vCh = []; for (let i = 0; i < nV; i++) { const c = Math.floor(i / fps); (vCh[c] = vCh[c] || []).push(i); }
+      const aCh = []; let cum = 0;
+      for (let i = 0; i < nA; i++) { const c = Math.floor(cum / sr); (aCh[c] = aCh[c] || []).push(i); cum += this.aDur[i]; }
+      const nC = Math.max(vCh.length, hasA ? aCh.length : 0);
+      const order = []; let local = 0;
+      const vOff = [], aOff = [], vCnt = [], aCnt = [];
+      const samples = [];
+      for (let c = 0; c < nC; c++) {
+        if (vCh[c]) { vOff.push(local); vCnt.push(vCh[c].length); for (const i of vCh[c]) { samples.push(this.v[i]); local += this.v[i].length; } }
+        if (hasA && aCh[c]) { aOff.push(local); aCnt.push(aCh[c].length); for (const i of aCh[c]) { samples.push(this.a[i]); local += this.a[i].length; } }
+      }
+      const mdatSize = local;
+
+      const rle = (arr) => { const out = []; for (const x of arr) { const l = out[out.length - 1]; if (l && l[1] === x) l[0]++; else out.push([1, x]); } return out; };
+      const stscBox = (counts) => {
+        const ent = []; let prev = -1;
+        counts.forEach((n, i) => { if (n !== prev) { ent.push(be32(i + 1), be32(n), be32(1)); prev = n; } });
+        return full("stsc", 0, 0, be32(ent.length / 3), ...ent);
+      };
+      const sttsBox = (pairs) => full("stts", 0, 0, be32(pairs.length), ...pairs.map(p => [].concat(be32(p[0]), be32(p[1]))));
+      const stszBox = (arrs) => full("stsz", 0, 0, be32(0), be32(arrs.length), ...arrs.map(a => be32(a.length)));
+      const stcoBox = (offs, base) => full("stco", 0, 0, be32(offs.length), ...offs.map(o => be32(base + o)));
+
+      const dinf = box("dinf", full("dref", 0, 0, be32(1), full("url ", 0, 1)));
+
+      const buildVideoTrak = (base) => {
+        const avc1 = box("avc1", new Uint8Array(6), be16(1), be16(0), be16(0), new Uint8Array(12),
+          be16(this.w), be16(this.h), be32(0x00480000), be32(0x00480000), be32(0), be16(1),
+          new Uint8Array(32), be16(0x18), be16(0xFFFF), box("avcC", this.avcC));
+        const keys = []; this.vKey.forEach((k, i) => { if (k) keys.push(i + 1); });
+        const stbl = box("stbl",
+          full("stsd", 0, 0, be32(1), avc1),
+          sttsBox([[nV, vDelta]]),
+          full("stss", 0, 0, be32(keys.length), ...keys.map(be32)),
+          stscBox(vCnt),
+          stszBox(this.v),
+          stcoBox(vOff, base));
+        return box("trak",
+          full("tkhd", 0, 7, be32(0), be32(0), be32(1), be32(0), be32(movDurMs), be32(0), be32(0), be16(0), be16(0), be16(0), be16(0), MATRIX, be32((this.w * 65536) >>> 0), be32((this.h * 65536) >>> 0)),
+          box("mdia",
+            full("mdhd", 0, 0, be32(0), be32(0), be32(vTimescale), be32(vDurTs), be16(0x55C4), be16(0)),
+            full("hdlr", 0, 0, be32(0), fcc("vide"), be32(0), be32(0), be32(0), [...fcc("VideoHandler"), 0]),
+            box("minf", full("vmhd", 0, 1, be16(0), be16(0), be16(0), be16(0)), dinf, stbl)));
+      };
+
+      const audioEntry = () => {
+        const ch = this.audio.channels;
+        let fourcc, ext;
+        if (this.audio.codec === "aac") {
+          fourcc = "mp4a";
+          let asc = this.aDesc;
+          if (!asc) {
+            const rates = [96000, 88200, 64000, 48000, 44100, 32000, 24000, 22050, 16000, 12000, 11025, 8000, 7350];
+            const idx = Math.max(0, rates.indexOf(sr));
+            asc = Uint8Array.from([(2 << 3) | (idx >> 1), ((idx & 1) << 7) | (ch << 3)]);
+          }
+          const dsi = [0x05, asc.length, ...asc];
+          const dcd = [0x04, 13 + dsi.length, 0x40, 0x15, 0, 0, 0, ...be32(192000), ...be32(128000), ...dsi];
+          const sl = [0x06, 1, 0x02];
+          const es = [0x03, 3 + dcd.length + sl.length, 0, 0, 0, ...dcd, ...sl];
+          ext = full("esds", 0, 0, es);
+        } else {
+          fourcc = "Opus";
+          let pre = 312, chn = ch;
+          const d = this.aDesc;
+          if (d && d.length >= 19 && fcc("OpusHead").every((c, i) => d[i] === c)) { chn = d[9]; pre = d[10] | (d[11] << 8); }
+          ext = box("dOps", [0, chn], be16(pre), be32(sr), be16(0), [0]);
+        }
+        return box(fourcc, new Uint8Array(6), be16(1), be32(0), be32(0), be16(ch), be16(16), be16(0), be16(0), be32((sr * 65536) >>> 0), ext);
+      };
+
+      const buildAudioTrak = (base) => {
+        const stbl = box("stbl",
+          full("stsd", 0, 0, be32(1), audioEntry()),
+          sttsBox(rle(this.aDur)),
+          stscBox(aCnt),
+          stszBox(this.a),
+          stcoBox(aOff, base));
+        return box("trak",
+          full("tkhd", 0, 7, be32(0), be32(0), be32(2), be32(0), be32(movDurMs), be32(0), be32(0), be16(0), be16(0), be16(0x0100), be16(0), MATRIX, be32(0), be32(0)),
+          box("mdia",
+            full("mdhd", 0, 0, be32(0), be32(0), be32(sr), be32(aTotal), be16(0x55C4), be16(0)),
+            full("hdlr", 0, 0, be32(0), fcc("soun"), be32(0), be32(0), be32(0), [...fcc("SoundHandler"), 0]),
+            box("minf", full("smhd", 0, 0, be16(0), be16(0)), dinf, stbl)));
+      };
+
+      const buildMoov = (base) => box("moov",
+        full("mvhd", 0, 0, be32(0), be32(0), be32(1000), be32(movDurMs), be32(0x00010000), be16(0x0100), be16(0), be32(0), be32(0), MATRIX, new Uint8Array(24), be32(hasA ? 3 : 2)),
+        buildVideoTrak(base),
+        ...(hasA ? [buildAudioTrak(base)] : []));
+
+      const ftyp = box("ftyp", fcc("isom"), be32(512), fcc("isom"), fcc("iso2"), fcc("avc1"), fcc("mp41"));
+      const moovLen = buildMoov(0).length;
+      const base = ftyp.length + moovLen + 8;
+      const moov = buildMoov(base);
+      const mdatHdr = Uint8Array.from([...be32(mdatSize + 8), ...fcc("mdat")]);
+      return new Blob([ftyp, moov, mdatHdr, ...samples], { type: "video/mp4" });
+    }
+  }
+
+  // Duracion del ciclo: usa DURATION si existe; si no, CFG.duration (Regla B)
+  function exportDuration() {
+    if (typeof DURATION !== "undefined") return DURATION;
+    return CFG.duration;
+  }
+
+  // Audio completo (14 s) con el MISMO motor de sonido, sin tiempo real.
+  async function renderOfflineAudio(sr) {
+    const oc = new OfflineAudioContext(2, Math.ceil(exportDuration() * sr), sr);
+    let fakeNow = 0;
+    Object.defineProperty(oc, "currentTime", { get: () => fakeNow, configurable: true });
+    Object.defineProperty(oc, "state", { get: () => "running", configurable: true });
+
+    const saved = Object.assign({}, soundEngine);
+    const savedFlags = { paused, manualHold, simTime };
+    try {
+      for (const k of Object.keys(soundEngine)) soundEngine[k] = null;
+      soundEngine.enabled = false; soundEngine.prevSimTime = 0; soundEngine.lastDetentId = "";
+      initAudioEngine(oc);
+      paused = false; manualHold = null;
+      const STEP = 1 / 60;
+      for (let k = 0; k * STEP < exportDuration(); k++) {
+        fakeNow = k * STEP;
+        updateSoundEffects(getStateAtTime(fakeNow));
+      }
+    } finally {
+      Object.assign(soundEngine, saved);
+      paused = savedFlags.paused; manualHold = savedFlags.manualHold; simTime = savedFlags.simTime;
+    }
+    return await oc.startRendering();
+  }
+
+  // Nombre del MP4: 1) codigo LAB-XXX-YY_<formato>_<idioma> del <title>;
+  // 2) CFG.exportFilename / downloadFilename / outputFilename (sin extension);
+  // 3) CFG.episodeCode + "_9x16_en"; 4) primer segmento del <title>.
+  function exportFileName(title) {
+    const t = String(title || "");
+    const m = t.match(/LAB-\d+-\d+_[A-Za-z0-9]+_[A-Za-z0-9]+/);
+    if (m) return m[0] + ".mp4";
+    if (typeof CFG !== "undefined" && CFG) {
+      const f = CFG.exportFilename || CFG.downloadFilename || CFG.outputFilename;
+      if (f) return String(f).replace(/\.[A-Za-z0-9]+$/, "") + ".mp4";
+      if (CFG.episodeCode) return CFG.episodeCode + "_9x16_en.mp4";
+    }
+    const code = t.split(/\s+[—–-]\s+/)[0].trim().replace(/[^\w.\-]+/g, "_");
+    return (code || "kine-lab") + ".mp4";
+  }
+
+  async function exportMp4Offline() {
+    const FPS = 60, W = canvas.width, H = canvas.height, N = Math.round(exportDuration() * FPS), SR = 48000;
+
+    // --- soporte ---
+    let vCfg = null;
+    // 1080×1920 a 60 fps exige nivel H.264 ≥ 4.2 (0x2A); 5.0/5.1 como alternativas
+    for (const codec of ["avc1.64002A", "avc1.640032", "avc1.640033", "avc1.4D002A", "avc1.42E02A"]) {
+      const cfg = { codec, width: W, height: H, bitrate: 12_000_000, framerate: FPS, latencyMode: "quality", avc: { format: "avc" } };
+      try { if ((await VideoEncoder.isConfigSupported(cfg)).supported) { vCfg = cfg; break; } } catch (_) {}
+    }
+    if (!vCfg) return false;
+    let aKind = null, aCfg = null;
+    for (const [kind, codec] of [["aac", "mp4a.40.2"], ["opus", "opus"]]) {
+      const cfg = { codec, sampleRate: SR, numberOfChannels: 2, bitrate: 128000 };
+      try { if ((await AudioEncoder.isConfigSupported(cfg)).supported) { aKind = kind; aCfg = cfg; break; } } catch (_) {}
+    }
+    if (!aKind) return false;
+
+    exporting = true;
+    const baseTitle = document.title;
+    try {
+      // --- audio ---
+      document.title = "⏳ Renderizando audio…";
+      const abuf = await renderOfflineAudio(SR);
+
+      const muxer = new MiniMp4Muxer({ width: W, height: H, fps: FPS, audio: { codec: aKind, sampleRate: SR, channels: 2 } });
+      let encError = null;
+      const venc = new VideoEncoder({ output: (c, m) => muxer.addVideo(c, m), error: (e) => { encError = e; } });
+      venc.configure(vCfg);
+      const aenc = new AudioEncoder({ output: (c, m) => muxer.addAudio(c, m), error: (e) => { encError = e; } });
+      aenc.configure(aCfg);
+
+      // --- audio al encoder ---
+      const L = abuf.getChannelData(0), R = abuf.getChannelData(abuf.numberOfChannels > 1 ? 1 : 0);
+      const CH = 4800;
+      for (let off = 0; off < abuf.length; off += CH) {
+        const n = Math.min(CH, abuf.length - off);
+        const data = new Float32Array(n * 2);
+        data.set(L.subarray(off, off + n), 0); data.set(R.subarray(off, off + n), n);
+        const ad = new AudioData({ format: "f32-planar", sampleRate: SR, numberOfFrames: n, numberOfChannels: 2, timestamp: Math.round(off * 1e6 / SR), data });
+        aenc.encode(ad); ad.close();
+      }
+
+      // --- video, frame a frame ---
+      for (let i = 0; i < N; i++) {
+        if (encError) throw encError;
+        drawFrame(getStateAtTime(i / FPS));
+        const frame = new VideoFrame(canvas, { timestamp: Math.round(i * 1e6 / FPS), duration: Math.round(1e6 / FPS) });
+        venc.encode(frame, { keyFrame: i % FPS === 0 });
+        frame.close();
+        while (venc.encodeQueueSize > 6) await new Promise(r => setTimeout(r, 2));
+        if (i % 12 === 0) {
+          document.title = `⏳ Exportando MP4… ${Math.round(100 * i / N)}%`;
+          await new Promise(r => setTimeout(r, 0));   // deja respirar a la página
+        }
+      }
+      await venc.flush(); await aenc.flush();
+      venc.close(); aenc.close();
+      if (encError) throw encError;
+
+      const blob = muxer.finalize();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.style.display = "none"; a.href = url; a.download = exportFileName(baseTitle);
+      document.body.appendChild(a); a.click();
+      setTimeout(() => { document.body.removeChild(a); URL.revokeObjectURL(url); }, 1000);
+      return true;
+    } finally {
+      exporting = false; lastTs = null; simTime = 0;
+      document.title = baseTitle;
+    }
+  }
+
+  let exportBusy = false;   // bandera propia: NO toca isRecording (la usa el grabador de respaldo y, en algunos HTML, el loop)
+  async function start14sRecording() {
+    if (isRecording || exportBusy) return;
+    exportBusy = true;
+    let done = false;
+    try {
+      if (window.VideoEncoder && window.AudioEncoder && window.VideoFrame && window.AudioData && window.OfflineAudioContext) {
+        done = await exportMp4Offline();
+      }
+    } catch (err) {
+      console.warn("Export offline falló, uso grabación en tiempo real:", err);
+    }
+    exportBusy = false;
+    if (!done) startRealtimeRecording();     // respaldo: grabador en tiempo real original
+  }
+
+  // Headless keyboard shortcuts: [R] Export 14s MP4 | [M] Mute | [Space] Pause | [1/2/3/0] States
+  window.addEventListener("keydown", (e) => {
+    const key = e.key.toLowerCase();
+    if (key === "r") {
+      start14sRecording();
+    } else if (key === "m") {
+      if (!soundEngine.ctx) {
+        initAudioEngine();
+      } else if (soundEngine.enabled) {
+        soundEngine.enabled = false;
+        const now = soundEngine.ctx.currentTime;
+        soundEngine.humGain.gain.setTargetAtTime(0, now, 0.03);
+        soundEngine.rotorGain.gain.setTargetAtTime(0, now, 0.03);
+      } else {
+        initAudioEngine();
+      }
+    } else if (e.code === "Space") {
+      e.preventDefault();
+      initAudioEngine();
+      manualHold = null;
+      paused = !paused;
+    } else if (key === "1") {
+      initAudioEngine();
+      manualHold = CFG.tHold1;
+      playContactorClack(920, 175, 0.16);
+    } else if (key === "2") {
+      initAudioEngine();
+      manualHold = CFG.tHold2;
+      playContactorClack(1020, 190, 0.18);
+    } else if (key === "3") {
+      initAudioEngine();
+      manualHold = CFG.tHold3;
+      playContactorClack(860, 165, 0.15);
+    } else if (key === "0") {
+      initAudioEngine();
+      manualHold = null;
+      paused = false;
+    }
+  });
+
+  // ==================== [ZONE 2: EPISODE MODULE — EDITABLE] ====================
+  // Single Source of Truth (Calibrated Real-World Design — matched 1:1 with LAB-018-01)
+  const CFG = {
+    episodeCode: "LAB-018-02",
+    exportFilename: "LAB-018-02_9x16_en",
+    duration: 14.0,
+
+    // Motor ratings (identical to LAB-018-01)
+    ratedPowerKw: 45.0,
+    voltageLL: 400.0,
+    voltageStarPhase: 400.0 / Math.sqrt(3), // 230.94 V (57.7%)
+    freqHz: 50,
+    poles: 2,
+    salientPoles: 6,
+    nsRpm: 3000,
+    slipRated: 0.024,
+    nrRated: 2928,          // 3000 * (1 - 0.024) = 2928 rpm
+    iRated: 81,             // A (line current in Delta)
+    iPhaseDelta: 46.8,      // 81 / sqrt(3) = 46.77 A -> 46.8 A
+    tauRated: 147,          // N·m (45000 / (2*pi*2928/60) = 146.76 -> 147 N·m)
+
+    // DOL illustrative reference (6.0x I_N / 1.8x tau_N)
+    iStartDOL: 486,         // 6.0 * 81 A
+    tauStartDOL: 265,       // 1.8 * 147 N·m = 264.6 -> 265 N·m
+
+    // Star (Y) starting values (1/3 of DOL)
+    iStartY: 162,           // 2.0 * 81 A (1/3 of 486 A)
+    iEndY: 64,              // A just prior to Y -> Delta changeover
+    tauStartY: 88,          // 0.60 * 147 N·m = 88.2 -> 88 N·m (1/3 of 265 N·m)
+    nrSwitch: 2490,         // ~85% of 2928 rpm (2488.8 -> 2490 rpm)
+    deadTimeMs: 50,         // real open-transition dead time (visually expanded 12x to 0.60 s)
+    iSpikeTrans: 275,       // illustrative changeover transient peak on KM3 close (3.4x I_N)
+
+    // AC-3 Contactor & Overload Relay ratings (generic IEC topology)
+    km1MinA: 47,            // Main contactor (phase current path >= 46.8 A)
+    km2MinA: 27,            // Star contactor (>= 81 / 3 = 27.0 A)
+    km3MinA: 47,            // Delta contactor (phase current path >= 46.8 A)
+    olrSettingA: 81,        // Main feeder thermal overload relay (sees I_line)
+
+    // Timeline events (s)
+    tStarStart: 1.50,
+    tDeadStart: 6.50,
+    tDeltaStart: 7.10,      // KM3 closes at t = 7.10 s (600 ms visual dead gap = 12x 50 ms)
+    tDeltaSettle: 8.00,
+    tStopStart: 12.80,
+
+    // Manual hold timestamps for keys [1], [2], [3]
+    tHold1: 3.20,
+    tHold2: 7.10,
+    tHold3: 10.50,
+
+    // Geometry constants (Rule E safe X band: 135 .. 945)
+    lensCx: 540,
+    lensCy: 842,
+    lensR: 338,
+    retRect: { x: 149, y: 281.5, w: 134, h: 137, r: 7 },
+    floorY: 442,
+
+    // Chart bounds (135 .. 945 safe with Y-axis tick labels included)
+    gx: 184,
+    gy: 1380,
+    gw: 700,
+    gh: 335,
+    yMaxA: 520,
+    yTicksA: [0, 100, 200, 300, 400, 500]
+  };
+
+  function smoothstep(t0, t1, t) {
+    const u = Math.max(0, Math.min(1, (t - t0) / (t1 - t0)));
+    return u * u * (3 - 2 * u);
+  }
+
+  function transitionPulse(t, tCenter, halfSpan = 0.55) {
+    const d = Math.abs(t - tCenter);
+    if (d > halfSpan) return 0;
+    return Math.cos((d / halfSpan) * Math.PI * 0.5);
+  }
+
+  function dolCurrentAtTime(t) {
+    if (t < CFG.tStarStart || t >= CFG.tStopStart) return 0;
+    const dt = t - CFG.tStarStart;
+    if (dt < 0.06) return CFG.iStartDOL * (dt / 0.06);
+    const u = Math.min(1.0, (dt - 0.06) / 2.65);
+    const drop = Math.pow(u, 2.35);
+    const s = drop >= 1 ? 1 : (3 * drop * drop - 2 * drop * drop * drop);
+    return CFG.iStartDOL - (CFG.iStartDOL - CFG.iRated) * s;
+  }
+
+  function getStateAtTime(t) {
+    let phaseKey = "STANDBY";
+    let phaseLabel = "STANDBY · QF ON";
+    let mode = "neutral"; // neutral | blue | red | green
+    let qfClosed = true;
+    let km1Closed = false;
+    let km2Closed = false;
+    let km3Closed = false;
+    let interlockPos = 0; // -1 = locked left (Y active), 0 = center (dead/off), +1 = locked right (Delta active)
+    let deadGapActive = false;
+    let transSpike = false;
+
+    let nrRpm = 0;
+    let iLine = 0;
+    let iPhase = 0;
+    let tauNm = 0;
+    let vPhi = 0;
+    let starProgress = 0;
+
+    if (t < CFG.tStarStart) {
+      phaseKey = "STANDBY";
+      phaseLabel = "STANDBY · QF ON";
+      mode = "neutral";
+      nrRpm = 0; iLine = 0; iPhase = 0; tauNm = 0; vPhi = 0;
+      interlockPos = 0;
+    } else if (t < CFG.tDeadStart) {
+      phaseKey = "STAR";
+      phaseLabel = "STAR (Y) · KM1+KM2";
+      mode = "blue";
+      km1Closed = true;
+      km2Closed = true;
+      km3Closed = false;
+      interlockPos = -1;
+      vPhi = CFG.voltageStarPhase;
+
+      const dt = t - CFG.tStarStart;
+      const span = CFG.tDeadStart - CFG.tStarStart; // 5.0 s
+      const u = dt / span;
+      starProgress = u;
+
+      nrRpm = CFG.nrSwitch * (1 - Math.pow(1 - u, 1.55));
+      const ramp = dt < 0.04 ? (dt / 0.04) : 1.0;
+      iLine = ramp * (CFG.iStartY - (CFG.iStartY - CFG.iEndY) * Math.pow(u, 1.85));
+      iPhase = iLine; // In Star: I_phase = I_line
+      tauNm = ramp * (CFG.tauStartY + 36.0 * Math.sin(u * Math.PI * 0.72) - 8.0 * Math.pow(u, 3));
+      if (dt < 0.025) tauNm = CFG.tauStartY * ramp;
+    } else if (t < CFG.tDeltaStart) {
+      phaseKey = "DEAD";
+      phaseLabel = "DEAD 50 ms · OPEN";
+      mode = "red";
+      km1Closed = true; // main remains latched; Y & Delta both strictly open
+      km2Closed = false;
+      km3Closed = false;
+      interlockPos = 0;
+      deadGapActive = true;
+      vPhi = 0; iLine = 0; iPhase = 0; tauNm = 0;
+      const u = (t - CFG.tDeadStart) / (CFG.tDeltaStart - CFG.tDeadStart);
+      nrRpm = CFG.nrSwitch - 14 * u; // slight coast-down across 50 ms gap
+    } else if (t < CFG.tDeltaSettle) {
+      phaseKey = "DELTA";
+      phaseLabel = "DELTA (Δ) · KM1+KM3";
+      km1Closed = true;
+      km2Closed = false;
+      km3Closed = true;
+      interlockPos = 1;
+      vPhi = CFG.voltageLL;
+
+      const dt = t - CFG.tDeltaStart; // 0 .. 0.90 s
+      const u = dt / (CFG.tDeltaSettle - CFG.tDeltaStart);
+      nrRpm = (CFG.nrSwitch - 14) + (CFG.nrRated - (CFG.nrSwitch - 14)) * smoothstep(0, 0.90, dt);
+
+      // Brief illustrative changeover transient peaking right at t = 7.10 s (KM3 closing)
+      const spikeDecay = Math.exp(-dt / 0.16);
+      const blendEnd = 1 - Math.pow(u, 3);
+      iLine = CFG.iRated + (CFG.iSpikeTrans - CFG.iRated) * spikeDecay * blendEnd;
+      iPhase = iLine / Math.sqrt(3);
+      tauNm = CFG.tauRated + 115 * spikeDecay * (1 - u * u);
+      transSpike = iLine > 118;
+      mode = transSpike ? "red" : "green";
+    } else if (t < CFG.tStopStart) {
+      phaseKey = "DELTA";
+      phaseLabel = "DELTA (Δ) · KM1+KM3";
+      mode = "green";
+      km1Closed = true;
+      km2Closed = false;
+      km3Closed = true;
+      interlockPos = 1;
+      vPhi = CFG.voltageLL;
+      nrRpm = CFG.nrRated;
+      iLine = CFG.iRated;
+      iPhase = CFG.iPhaseDelta;
+      tauNm = CFG.tauRated;
+    } else {
+      phaseKey = "STOP";
+      phaseLabel = "STOP · KM OPEN";
+      mode = "neutral";
+      km1Closed = false;
+      km2Closed = false;
+      km3Closed = false;
+      interlockPos = 0;
+      vPhi = 0; iLine = 0; iPhase = 0; tauNm = 0;
+      const u = (t - CFG.tStopStart) / (CFG.duration - CFG.tStopStart);
+      nrRpm = CFG.nrRated * Math.pow(Math.max(0, 1 - u), 1.4);
+    }
+
+    // Smooth deterministic visual rotation angle proportional to integrated speed shape
+    // Uses closed-form analytical integral proxy (zero frame accumulators!)
+    const rotorAngle = integrateVisualSpin(t);
+    // Animated electrical phase pulse coordinate (strictly function of t, loop-safe)
+    const thetaElec = t * Math.PI * 2 * 1.15;
+    const sinA = Math.sin(thetaElec);
+    const sinB = Math.sin(thetaElec - (2 * Math.PI) / 3);
+    const sinC = Math.sin(thetaElec - (4 * Math.PI) / 3);
+
+    const focusEmphasis = Math.max(
+      transitionPulse(t, CFG.tStarStart, 0.55),
+      transitionPulse(t, CFG.tDeadStart, 0.45),
+      transitionPulse(t, CFG.tDeltaStart, 0.65)
+    );
+
+    return {
+      t,
+      phaseKey,
+      phaseLabel,
+      mode,
+      qfClosed,
+      km1Closed,
+      km2Closed,
+      km3Closed,
+      interlockPos,
+      deadGapActive,
+      transSpike,
+      nrRpm: Math.round(nrRpm),
+      iLine: Math.round(iLine),
+      iLineRaw: iLine,
+      iPhase,
+      tauNm: Math.round(tauNm),
+      vPhi,
+      starProgress,
+      rotorAngle,
+      thetaElec,
+      sinA,
+      sinB,
+      sinC,
+      focusEmphasis,
+      dolAtT: dolCurrentAtTime(t)
+    };
+  }
+
+  // Pure deterministic speed integral (16-segment midpoint rule on [0, t], scaled for crisp visual spin)
+  function integrateVisualSpin(t) {
+    if (t <= 0) return 0;
+    const wMax = 11.5; // rad/s visual spin rate at 2,928 rpm
+    const steps = 64;
+    const h = t / steps;
+    let sum = 0;
+    for (let i = 0; i < steps; i++) {
+      const tm = (i + 0.5) * h;
+      let spd = 0;
+      if (tm < CFG.tStarStart) {
+        spd = 0;
+      } else if (tm < CFG.tDeadStart) {
+        const u = (tm - CFG.tStarStart) / (CFG.tDeadStart - CFG.tStarStart);
+        spd = (CFG.nrSwitch / CFG.nrRated) * (1 - Math.pow(1 - u, 1.55));
+      } else if (tm < CFG.tDeltaStart) {
+        const u = (tm - CFG.tDeadStart) / (CFG.tDeltaStart - CFG.tDeadStart);
+        spd = (CFG.nrSwitch - 14 * u) / CFG.nrRated;
+      } else if (tm < CFG.tDeltaSettle) {
+        const dt = tm - CFG.tDeltaStart;
+        const r = (CFG.nrSwitch - 14) + (CFG.nrRated - (CFG.nrSwitch - 14)) * smoothstep(0, 0.90, dt);
+        spd = r / CFG.nrRated;
+      } else if (tm < CFG.tStopStart) {
+        spd = 1.0;
+      } else {
+        const u = (tm - CFG.tStopStart) / (CFG.duration - CFG.tStopStart);
+        spd = Math.pow(Math.max(0, 1 - u), 1.4);
+      }
+      sum += spd * h;
+    }
+    return sum * wMax;
+  }
+
+  // =========================================================================
+  // BAND 1: HEADER & KINETIA BRAND LOCKUP (Rule E: x = 135 .. 945)
+  // =========================================================================
+  function renderHeader() {
+    drawFittedCenteredText(
+      "Starting a 45 kW motor without tripping plant breakers:",
+      540, 74, SAFE_WIDTH, `400 31px ${SERIF}`, INK
+    );
+    drawFittedCenteredText(
+      "6× direct-on-line inrush, or a Star-Delta (Y-Δ) starter?",
+      540, 122, SAFE_WIDTH, `400 31px ${SERIF}`, INK
+    );
+
+    // Subtitle with real subscript V_φ / I_start + Calibrated Real-World Design declaration
+    drawRichMathText(
+      "45 kW 2-pole (400 V, 50 Hz, 3,000 rpm), 57.7% V_φ, 1/3 I_{start}; 50 ms gap · Calibrated Real-World Design.",
+      540, 162,
+      { fontPx: 17, color: MUTED, align: "center", maxWidth: SAFE_WIDTH }
+    );
+
+    renderHeaderBrandLockup(SAFE_LEFT, 214);
+
+    ctx.save();
+    ctx.textAlign = "right";
+    ctx.fillStyle = INK;
+    ctx.font = `700 25px ${SERIF}`;
+    ctx.fillText("Star-Delta (Y-Δ) Starter", SAFE_RIGHT, 214);
+    ctx.restore();
+  }
+
+  // =========================================================================
+  // BAND 2: STARTER CABINET + 45 kW TEFC MOTOR + CENTRIFUGAL PUMP (y = 255 .. 460)
+  // =========================================================================
+  function renderMacroAndLoupeCallout(state, lensCx, lensCy, lensR) {
+    const accent = state.mode === "red" ? RED : (state.mode === "green" ? PHASE_C_GREEN : (state.mode === "blue" ? BLUE : INK));
+    const floorY = CFG.floorY;
+
+    // 1. Concrete Foundation Plinth with KINE lab 45-degree Hatching (x = 138 .. 696)
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(138, floorY, 558, 18);
+    ctx.fillStyle = HATCH_BG;
+    ctx.fill();
+    ctx.clip();
+    ctx.strokeStyle = "#C7C2B6";
+    ctx.lineWidth = 1.4;
+    for (let hx = 122; hx < 720; hx += 14) {
+      ctx.beginPath();
+      ctx.moveTo(hx, floorY);
+      ctx.lineTo(hx - 18, floorY + 18);
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 2.0;
+    ctx.beginPath();
+    ctx.moveTo(SAFE_LEFT, floorY);
+    ctx.lineTo(SAFE_RIGHT, floorY);
+    ctx.stroke();
+
+    // Heavy Cast-Iron Bedplate for motor + pump (x = 326 .. 692, y = 428 .. 442)
+    const bedGrad = ctx.createLinearGradient(0, 428, 0, 442);
+    bedGrad.addColorStop(0, "#5B6472");
+    bedGrad.addColorStop(0.45, "#383F49");
+    bedGrad.addColorStop(1, "#22272E");
+    ctx.fillStyle = bedGrad;
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.roundRect(326, 428, 366, 14, 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Anchor bolts along bedplate
+    ctx.fillStyle = "#CFD6E0";
+    for (let bx = 342; bx <= 678; bx += 56) {
+      ctx.fillRect(bx - 2.5, 424.5, 5, 3.5);
+      ctx.strokeRect(bx - 2.5, 424.5, 5, 3.5);
+    }
+
+    // 2. Left: Star-Delta Starter Cabinet Cutaway (x = 144 .. 288, y = 272 .. 428)
+    const cabX = 144, cabY = 272, cabW = 144, cabH = 156;
+
+    // Cabinet plinth feet
+    ctx.fillStyle = "#22272E";
+    ctx.fillRect(cabX + 6, 428, 132, 14);
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.4;
+    ctx.strokeRect(cabX + 6, 428, 132, 14);
+
+    // Incoming L1/L2/L3 supply conduit above cabinet
+    [
+      { xOff: 32, col: BLUE, wave: state.sinA },
+      { xOff: 48, col: RED, wave: state.sinB },
+      { xOff: 64, col: PHASE_C_GREEN, wave: state.sinC }
+    ].forEach((cb, i) => {
+      const lx = cabX + cb.xOff;
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 4.2;
+      ctx.beginPath();
+      ctx.moveTo(lx, 246);
+      ctx.lineTo(lx, cabY);
+      ctx.stroke();
+      ctx.strokeStyle = cb.col;
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.moveTo(lx, 246);
+      ctx.lineTo(lx, cabY);
+      ctx.stroke();
+      // Live incoming pulse when current flows
+      if (state.iLineRaw > 2) {
+        const u = ((state.t * 1.8 + i * 0.33) % 1);
+        ctx.fillStyle = "#FFFFFF";
+        ctx.beginPath();
+        ctx.arc(lx, 246 + u * (cabY - 246), 1.9, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    });
+
+    // Cabinet steel enclosure + light CAD cutaway interior
+    const cabGrad = ctx.createLinearGradient(cabX, cabY, cabX + cabW, cabY);
+    cabGrad.addColorStop(0, "#323A45");
+    cabGrad.addColorStop(0.5, "#424B58");
+    cabGrad.addColorStop(1, "#2A303A");
+    ctx.fillStyle = cabGrad;
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.9;
+    ctx.beginPath();
+    ctx.roundRect(cabX, cabY, cabW, cabH, 4);
+    ctx.fill();
+    ctx.stroke();
+
+    // Cutaway panel backplate
+    ctx.fillStyle = "#ECEEF0";
+    ctx.strokeStyle = "#8C939D";
+    ctx.lineWidth = 1.1;
+    ctx.beginPath();
+    ctx.roundRect(cabX + 7, cabY + 7, cabW - 14, cabH - 14, 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // DIN rails
+    ctx.fillStyle = "#B8C0CA";
+    [306, 353, 396].forEach(ry => ctx.fillRect(cabX + 10, ry, cabW - 20, 4));
+
+    const drawMiniDevice = (dx, dy, dw, dh, lbl, activeCol, ledOn, fillTone = "#F8F9FA") => {
+      ctx.fillStyle = fillTone;
+      ctx.strokeStyle = ledOn ? activeCol : INK;
+      ctx.lineWidth = ledOn ? 1.6 : 1.15;
+      ctx.beginPath();
+      ctx.roundRect(dx, dy, dw, dh, 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Status LED dot
+      ctx.fillStyle = ledOn ? activeCol : "#B9BFC8";
+      ctx.beginPath();
+      ctx.arc(dx + dw - 6, dy + 6, 2.3, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = INK;
+      ctx.font = `700 8.5px ${BRAND_FONT}`;
+      ctx.textAlign = "center";
+      ctx.fillText(lbl, dx + dw * 0.5, dy + dh - 5.5);
+    };
+
+    // Row 1: QF, K1T Timer, OLR
+    drawMiniDevice(155, 287, 38, 30, "QF", PHASE_C_GREEN, state.qfClosed, "#FFFFFF");
+    drawMiniDevice(200, 287, 34, 30, "K1T", BLUE, state.phaseKey === "STAR", "#F2F6FC");
+    // Tiny timer progress bar inside K1T
+    ctx.fillStyle = "#D4DBE6";
+    ctx.fillRect(204, 294, 20, 4);
+    if (state.phaseKey === "STAR") {
+      ctx.fillStyle = BLUE;
+      ctx.fillRect(204, 294, 20 * state.starProgress, 4);
+    } else if (state.phaseKey === "DEAD") {
+      ctx.fillStyle = RED;
+      ctx.fillRect(204, 294, 20, 4);
+    }
+    drawMiniDevice(241, 287, 38, 30, "OLR", state.transSpike ? RED : AMBER, state.iLineRaw > 2, "#FFFFFF");
+
+    // Row 2: KM1 (Main), KM2 (Star), KM3 (Delta) + tiny interlock bar
+    drawMiniDevice(155, 333, 35, 34, "KM1", BLUE, state.km1Closed, state.km1Closed ? "#E9F1FC" : "#FFFFFF");
+    drawMiniDevice(198, 333, 36, 34, "KM2", BLUE, state.km2Closed, state.km2Closed ? "#DCE9FB" : "#FFFFFF");
+    drawMiniDevice(242, 333, 36, 34, "KM3", PHASE_C_GREEN, state.km3Closed, state.km3Closed ? "#E0F2EB" : "#FFFFFF");
+
+    // Mini interlock tie between KM2 & KM3
+    ctx.strokeStyle = state.deadGapActive ? RED : INK;
+    ctx.lineWidth = 2.0;
+    ctx.beginPath();
+    ctx.moveTo(234, 350);
+    ctx.lineTo(242, 350);
+    ctx.stroke();
+
+    // Row 3: 6-Terminal Strip (U1 V1 W1 / U2 V2 W2) — inside full-cabinet callout frame
+    ctx.fillStyle = "#D6DADF";
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.1;
+    ctx.fillRect(228, 383, 52, 26);
+    ctx.strokeRect(228, 383, 52, 26);
+    const termCols = [BLUE, RED, PHASE_C_GREEN, BLUE, RED, PHASE_C_GREEN];
+    for (let k = 0; k < 6; k++) {
+      const tx = 232.5 + k * 8.4;
+      ctx.fillStyle = termCols[k];
+      ctx.beginPath();
+      ctx.arc(tx, 391, 2.4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "#3A3E44";
+      ctx.fillRect(tx - 1.5, 397, 3, 7);
+    }
+    ctx.fillStyle = MUTED;
+    ctx.font = `700 7.5px ${BRAND_FONT}`;
+    ctx.textAlign = "left";
+    ctx.fillText("6-TERM", 156, 400);
+    ctx.fillStyle = INK;
+    ctx.font = `700 8px ${BRAND_FONT}`;
+    ctx.fillText("U·V·W", 156, 412);
+
+    // 3. 6-Wire Harness Duct exiting right of cabinet & sweeping cleanly over top to motor terminal box
+    const wireColors = [BLUE, RED, PHASE_C_GREEN, BLUE, RED, PHASE_C_GREEN];
+    const tboxX = 410, tboxY = 278, tboxW = 58, tboxH = 30;
+
+    // Protective dark cable tray silhouette along rear-top arc
+    ctx.save();
+    ctx.strokeStyle = "#B8C0CA";
+    ctx.lineWidth = 15;
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+    ctx.beginPath();
+    ctx.moveTo(288, 396);
+    ctx.lineTo(306, 396);
+    ctx.lineTo(306, 266);
+    ctx.lineTo(410, 266);
+    ctx.stroke();
+
+    // 6 distinct color-coded conductors (U1/V1/W1 + U2/V2/W2)
+    wireColors.forEach((col, i) => {
+      const off = (i - 2.5) * 2.1;
+      ctx.strokeStyle = col;
+      ctx.lineWidth = 1.45;
+      ctx.beginPath();
+      ctx.moveTo(282, 396 + off * 0.8);
+      ctx.lineTo(306 + off, 396 + off * 0.8);
+      ctx.lineTo(306 + off, 266 + off);
+      ctx.lineTo(tboxX + 4, 266 + off);
+      ctx.lineTo(tboxX + 10 + i * 7.2, tboxY + 1);
+      ctx.stroke();
+
+      // Animated current pulse travelling to motor when energized
+      if (state.iLineRaw > 2 && (i < 3 || state.km2Closed || state.km3Closed)) {
+        const u = ((state.t * 1.9 + i * 0.16) % 1);
+        const px = (306 + off) * (1 - u) + (tboxX + 4) * u;
+        const py = 266 + off;
+        ctx.fillStyle = "#FFFFFF";
+        ctx.beginPath();
+        ctx.arc(px, py, 1.4, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    });
+    ctx.restore();
+
+    // Subtle "6-lead" callout label above conduit
+    ctx.fillStyle = MUTED;
+    ctx.font = `600 11.5px ${SERIF}`;
+    ctx.textAlign = "center";
+    ctx.fillText("6 leads (U1–W2)", 358, 254);
+
+    // 4. 45 kW TEFC Squirrel-Cage Motor (reused silhouette from LAB-018-01, shifted right)
+    const mX = 362, mY = 308, mW = 152, mH = 108;
+    const shaftY = mY + mH / 2; // 362
+
+    // Motor terminal box + 6 brass cable glands
+    const tbGrad = ctx.createLinearGradient(tboxX, tboxY, tboxX, tboxY + tboxH);
+    tbGrad.addColorStop(0, "#386359");
+    tbGrad.addColorStop(1, "#1C3530");
+    ctx.fillStyle = tbGrad;
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.roundRect(tboxX, tboxY, tboxW, tboxH, 4);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = "#E6ECF2";
+    ctx.fillRect(tboxX + 7, tboxY + 9, tboxW - 14, 12);
+    ctx.fillStyle = INK;
+    ctx.font = `700 9.5px ${SERIF}`;
+    ctx.textAlign = "center";
+    ctx.fillText("400V Δ/Y", tboxX + tboxW / 2, tboxY + 18);
+
+    // Brass glands on terminal box top
+    for (let k = 0; k < 6; k++) {
+      ctx.fillStyle = "#D4A843";
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 0.85;
+      ctx.fillRect(tboxX + 7 + k * 7.2, tboxY - 4, 5.2, 4.5);
+      ctx.strokeRect(tboxX + 7 + k * 7.2, tboxY - 4, 5.2, 4.5);
+    }
+
+    // Cast-iron mounting feet
+    [mX + 12, mX + mW - 34].forEach(fx => {
+      ctx.fillStyle = "#1E3832";
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(fx, mY + mH - 6);
+      ctx.lineTo(fx - 6, 428);
+      ctx.lineTo(fx + 28, 428);
+      ctx.lineTo(fx + 22, mY + mH - 6);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    });
+
+    // Rear TEFC Fan Cowl (x = 330 .. 362)
+    const cowlGrad = ctx.createLinearGradient(0, mY + 4, 0, mY + mH - 4);
+    cowlGrad.addColorStop(0, "#505A68");
+    cowlGrad.addColorStop(0.45, "#323842");
+    cowlGrad.addColorStop(1, "#1D2127");
+    ctx.fillStyle = cowlGrad;
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.7;
+    ctx.beginPath();
+    ctx.roundRect(330, mY + 4, 32, mH - 8, [14, 2, 2, 14]);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.strokeStyle = "#14171B";
+    ctx.lineWidth = 1.4;
+    for (let ly = mY + 18; ly <= mY + mH - 18; ly += 11) {
+      ctx.beginPath();
+      ctx.moveTo(336, ly);
+      ctx.lineTo(354, ly);
+      ctx.stroke();
+    }
+
+    // Main Motor Stator Frame (KINETIA Industrial Enamel)
+    const frameGrad = ctx.createLinearGradient(0, mY, 0, mY + mH);
+    frameGrad.addColorStop(0.0, "#3D6E63");
+    frameGrad.addColorStop(0.28, "#284B43");
+    frameGrad.addColorStop(0.75, "#1B342E");
+    frameGrad.addColorStop(1.0, "#10211D");
+    ctx.fillStyle = frameGrad;
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.9;
+    ctx.beginPath();
+    ctx.roundRect(mX, mY, mW, mH, 5);
+    ctx.fill();
+    ctx.stroke();
+
+    // DE Endbell
+    const endGrad = ctx.createLinearGradient(0, mY + 6, 0, mY + mH - 6);
+    endGrad.addColorStop(0, "#7D8794");
+    endGrad.addColorStop(0.5, "#4E5663");
+    endGrad.addColorStop(1, "#2B3038");
+    ctx.fillStyle = endGrad;
+    ctx.beginPath();
+    ctx.roundRect(mX + mW - 2, mY + 6, 18, mH - 12, [2, 9, 9, 2]);
+    ctx.fill();
+    ctx.stroke();
+
+    // Horizontal TEFC Cooling Fins
+    ctx.strokeStyle = "rgba(182, 218, 208, 0.45)";
+    ctx.lineWidth = 1.3;
+    for (let fy = mY + 10; fy <= mY + mH - 10; fy += 9) {
+      ctx.beginPath();
+      ctx.moveTo(mX + 5, fy);
+      ctx.lineTo(mX + mW - 5, fy);
+      ctx.stroke();
+    }
+
+    // Motor Cutaway Window Showing Spinning Rotor Bars & End-Windings
+    const cwX = 398, cwY = mY + 13, cwW = 78, cwH = mH - 26;
+    ctx.save();
+    ctx.beginPath();
+    ctx.roundRect(cwX, cwY, cwW, cwH, 7);
+    ctx.fillStyle = "#FAFAF8";
+    ctx.fill();
+    ctx.clip();
+
+    const yokeH = 12;
+    ctx.fillStyle = "#7D8694";
+    ctx.fillRect(cwX, cwY, cwW, yokeH);
+    ctx.fillRect(cwX, cwY + cwH - yokeH, cwW, yokeH);
+
+    // End-windings glow modulated by I_line (dim when 0 A)
+    const windGlow = state.iLineRaw > 2 ? Math.min(1, 0.35 + state.iLineRaw / 190) : 0.22;
+    const endCols = [BLUE, RED, PHASE_C_GREEN];
+    [cwX + 8, cwX + cwW - 8].forEach((wx, side) => {
+      endCols.forEach((col, ci) => {
+        ctx.fillStyle = col;
+        ctx.globalAlpha = windGlow * (0.75 + 0.25 * Math.abs(ci === 0 ? state.sinA : (ci === 1 ? state.sinB : state.sinC)));
+        ctx.beginPath();
+        ctx.ellipse(wx + (side === 0 ? 3 : -3), cwY + yokeH + 2, 5.5 - ci * 1.1, 6.5 - ci, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.beginPath();
+        ctx.ellipse(wx + (side === 0 ? 3 : -3), cwY + cwH - yokeH - 2, 5.5 - ci * 1.1, 6.5 - ci, 0, 0, Math.PI * 2);
+        ctx.fill();
+      });
+    });
+    ctx.globalAlpha = 1.0;
+
+    // Rotor core + copper end rings + skewed bars
+    const rTop = cwY + yokeH + 9;
+    const rBot = cwY + cwH - yokeH - 9;
+    const rH = rBot - rTop;
+    const rGrad = ctx.createLinearGradient(0, rTop, 0, rBot);
+    rGrad.addColorStop(0, "#5B6472");
+    rGrad.addColorStop(0.5, "#B8C2CE");
+    rGrad.addColorStop(1, "#48505C");
+    ctx.fillStyle = rGrad;
+    ctx.fillRect(cwX + 11, rTop, cwW - 22, rH);
+
+    ctx.fillStyle = "#D4743B";
+    ctx.fillRect(cwX + 9, rTop - 1, 4, rH + 2);
+    ctx.fillRect(cwX + cwW - 13, rTop - 1, 4, rH + 2);
+
+    ctx.strokeStyle = "#E8EEF5";
+    ctx.lineWidth = 1.8;
+    const barPhase = ((state.rotorAngle / (Math.PI * 2)) % 1 + 1) % 1;
+    for (let k = -1; k <= 5; k++) {
+      const by = rTop + ((k + barPhase) / 5) * rH;
+      if (by >= rTop && by <= rBot) {
+        ctx.beginPath();
+        ctx.moveTo(cwX + 13, by);
+        ctx.lineTo(cwX + cwW - 13, by + 5);
+        ctx.stroke();
+      }
+    }
+    ctx.restore();
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.roundRect(cwX, cwY, cwW, cwH, 7);
+    ctx.stroke();
+
+    // Drive Shaft & Safety Coupling Guard (x = 530 .. 608)
+    const shaftGrad = ctx.createLinearGradient(0, shaftY - 7, 0, shaftY + 7);
+    shaftGrad.addColorStop(0, "#FFFFFF");
+    shaftGrad.addColorStop(0.45, "#BCC4D0");
+    shaftGrad.addColorStop(1, "#5C6472");
+    ctx.fillStyle = shaftGrad;
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.4;
+    ctx.fillRect(530, shaftY - 7, 80, 14);
+    ctx.strokeRect(530, shaftY - 7, 80, 14);
+
+    // Shaft rotation keyway stripe
+    const keyOff = Math.sin(state.rotorAngle * 2) * 4.5;
+    ctx.fillStyle = accent === INK ? BLUE : accent;
+    ctx.fillRect(576, shaftY + keyOff - 1.6, 22, 3.2);
+
+    // Amber coupling guard
+    const guardGrad = ctx.createLinearGradient(0, shaftY - 19, 0, shaftY + 19);
+    guardGrad.addColorStop(0, "#FFE066");
+    guardGrad.addColorStop(0.5, "#E59A18");
+    guardGrad.addColorStop(1, "#B06D06");
+    ctx.fillStyle = guardGrad;
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.roundRect(540, shaftY - 19, 30, 38, 4);
+    ctx.fill();
+    ctx.stroke();
+    ctx.strokeStyle = "#3A2806";
+    ctx.lineWidth = 1.1;
+    [-8, 0, 8].forEach(gy => {
+      ctx.beginPath();
+      ctx.moveTo(545, shaftY + gy);
+      ctx.lineTo(565, shaftY + gy);
+      ctx.stroke();
+    });
+
+    // 5. Right of Motor: Industrial Centrifugal Pump (low starting torque load, x = 602 .. 686)
+    const pCx = 642, pCy = shaftY;
+
+    // Pump base pedestal bolted to bedplate
+    ctx.fillStyle = "#2E3540";
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(616, pCy + 28);
+    ctx.lineTo(608, 428);
+    ctx.lineTo(676, 428);
+    ctx.lineTo(668, pCy + 28);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Vertical discharge nozzle & top bolted pipe flange
+    const pGrad = ctx.createLinearGradient(612, 0, 678, 0);
+    pGrad.addColorStop(0, "#2B4C7E");
+    pGrad.addColorStop(0.45, "#4E79B3");
+    pGrad.addColorStop(1, "#1D3559");
+    ctx.fillStyle = pGrad;
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.6;
+    ctx.fillRect(654, 294, 22, 66);
+    ctx.strokeRect(654, 294, 22, 66);
+    // Flange collar
+    ctx.fillStyle = "#7D8794";
+    ctx.fillRect(646, 286, 38, 9);
+    ctx.strokeRect(646, 286, 38, 9);
+
+    // Animated discharge flow arrows proportional to n_r
+    const flowNorm = state.nrRpm / CFG.nrRated;
+    if (flowNorm > 0.05) {
+      const fShift = ((state.t * 42 * flowNorm) % 20);
+      ctx.save();
+      ctx.globalAlpha = Math.min(1, 0.35 + 0.65 * flowNorm);
+      drawArrow(665, 282 - fShift * 0.45, 665, 258 - fShift * 0.45, BLUE, 2.2, 6.5);
+      ctx.restore();
+    }
+
+    // Pump volute scroll casing
+    const volGrad = ctx.createRadialGradient(pCx - 8, pCy - 8, 6, pCx, pCy, 38);
+    volGrad.addColorStop(0, "#6E92C4");
+    volGrad.addColorStop(0.65, "#335B91");
+    volGrad.addColorStop(1, "#1B3354");
+    ctx.beginPath();
+    ctx.arc(pCx, pCy, 35, 0, Math.PI * 2);
+    ctx.fillStyle = volGrad;
+    ctx.fill();
+    ctx.lineWidth = 1.8;
+    ctx.strokeStyle = INK;
+    ctx.stroke();
+
+    // Inspection eye showing spinning 6-blade curved impeller
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(pCx, pCy, 21, 0, Math.PI * 2);
+    ctx.fillStyle = "#DCE7F5";
+    ctx.fill();
+    ctx.clip();
+    ctx.translate(pCx, pCy);
+    ctx.rotate(state.rotorAngle);
+    ctx.strokeStyle = "#1B3354";
+    ctx.lineWidth = 2.6;
+    for (let b = 0; b < 6; b++) {
+      const ang = (b * Math.PI * 2) / 6;
+      ctx.save();
+      ctx.rotate(ang);
+      ctx.beginPath();
+      ctx.moveTo(5, 0);
+      ctx.quadraticCurveTo(13, -7, 20, -11);
+      ctx.stroke();
+      ctx.restore();
+    }
+    ctx.restore();
+
+    ctx.beginPath();
+    ctx.arc(pCx, pCy, 21, 0, Math.PI * 2);
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.4;
+    ctx.stroke();
+    // Impeller hub nut
+    ctx.beginPath();
+    ctx.arc(pCx, pCy, 5, 0, Math.PI * 2);
+    ctx.fillStyle = "#CFD6E0";
+    ctx.fill();
+    ctx.stroke();
+
+    // Pump base label
+    ctx.fillStyle = "#FFFFFF";
+    ctx.font = `700 9.5px ${BRAND_FONT}`;
+    ctx.textAlign = "center";
+    ctx.fillText("PUMP", pCx, 421);
+
+    // 6. Dashed Callout Frame over full cabinet power block (QF, K1T, OLR, KM1, KM2, KM3 & 6-TERM) + external tangents to lens
+    const { x: rx, y: ry, w: rw, h: rh, r: rr } = CFG.retRect;
+    // Outer hull tangents from top-right (TR) & bottom-left (BL) rounded corners to the circular lens
+    const trCx = rx + rw - rr, trCy = ry + rr;
+    const blCx = rx + rr,      blCy = ry + rh - rr;
+    const brCx = rx + rw - rr, brCy = ry + rh - rr;
+    const tRight = getExternalTangents(trCx, trCy, rr, lensCx, lensCy, lensR)[1]; // upper-right ray (TR corner -> lens upper-right rim)
+    const tLeft  = getExternalTangents(blCx, blCy, rr, lensCx, lensCy, lensR)[0]; // lower-left ray  (BL corner -> lens lower-left rim)
+    const rayCol = state.mode === "red" ? RED : (state.mode === "green" ? PHASE_C_GREEN : (state.mode === "blue" ? BLUE : INK));
+
+    if (state.focusEmphasis > 0.01) {
+      const trAng = Math.atan2(tRight.a.y - trCy, tRight.a.x - trCx);
+      const blAng = Math.atan2(tLeft.a.y - blCy, tLeft.a.x - blCx);
+      ctx.save();
+      ctx.beginPath();
+      ctx.moveTo(tLeft.a.x, tLeft.a.y);
+      ctx.lineTo(tLeft.b.x, tLeft.b.y);
+      ctx.lineTo(tRight.b.x, tRight.b.y);
+      ctx.lineTo(tRight.a.x, tRight.a.y);
+      ctx.arc(trCx, trCy, rr, trAng, 0, false);
+      ctx.arc(brCx, brCy, rr, 0, Math.PI * 0.5, false);
+      ctx.arc(blCx, blCy, rr, Math.PI * 0.5, blAng, false);
+      ctx.closePath();
+      ctx.fillStyle = state.mode === "red"
+        ? `rgba(200, 50, 40, ${(0.05 * state.focusEmphasis).toFixed(3)})`
+        : state.mode === "green"
+          ? `rgba(35, 122, 91, ${(0.045 * state.focusEmphasis).toFixed(3)})`
+          : `rgba(36, 107, 206, ${(0.05 * state.focusEmphasis).toFixed(3)})`;
+      ctx.fill();
+      ctx.restore();
+    }
+
+    ctx.save();
+    ctx.setLineDash([4, 4]);
+    ctx.lineWidth = 1.45;
+    ctx.strokeStyle = state.focusEmphasis > 0.05 ? rayCol : "rgba(22, 24, 26, 0.34)";
+    [tLeft, tRight].forEach(seg => {
+      ctx.beginPath();
+      ctx.moveTo(seg.a.x, seg.a.y);
+      ctx.lineTo(seg.b.x, seg.b.y);
+      ctx.stroke();
+    });
+    ctx.restore();
+
+    ctx.save();
+    // Subtle light backing stroke so the dashed frame stays crisp over both dark steel (#2A303A-#323A45) and light backplate (#ECEEF0)
+    ctx.setLineDash([]);
+    ctx.beginPath();
+    ctx.roundRect(rx, ry, rw, rh, rr);
+    ctx.lineWidth = 4.0;
+    ctx.strokeStyle = "rgba(255, 255, 255, 0.90)";
+    ctx.stroke();
+
+    ctx.setLineDash([6, 4]);
+    ctx.lineWidth = 2.2;
+    ctx.strokeStyle = state.mode === "neutral" ? INK : rayCol;
+    ctx.stroke();
+
+    if (state.focusEmphasis > 0.01) {
+      const pulsePad = 7 * state.focusEmphasis;
+      ctx.setLineDash([]);
+      ctx.beginPath();
+      ctx.roundRect(rx - pulsePad, ry - pulsePad, rw + pulsePad * 2, rh + pulsePad * 2, rr + pulsePad * 0.6);
+      ctx.lineWidth = 1.8;
+      ctx.strokeStyle = rayCol;
+      ctx.globalAlpha = 0.62 * (1 - state.focusEmphasis * 0.45);
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    // 7. Right-Side Live Telemetry Readout (x = 708 .. 945, width = 237 px)
+    const telX = 708;
+    const telMaxW = SAFE_RIGHT - telX;
+    ctx.textAlign = "left";
+    ctx.fillStyle = INK;
+    ctx.font = `700 37px ${SERIF}`;
+    ctx.fillText(`${state.nrRpm.toLocaleString("en-US")} rpm`, telX, 294);
+
+    ctx.fillStyle = state.mode === "neutral" ? MUTED : accent;
+    ctx.font = `700 19.5px ${SERIF}`;
+    const stateWidth = ctx.measureText(state.phaseLabel).width;
+    if (stateWidth > telMaxW) {
+      ctx.save();
+      ctx.translate(telX, 329);
+      ctx.scale(telMaxW / stateWidth, 1);
+      ctx.fillText(state.phaseLabel, 0, 0);
+      ctx.restore();
+    } else {
+      ctx.fillText(state.phaseLabel, telX, 329);
+    }
+
+    drawRichMathText(`I_{line} = ${state.iLine} A`, telX, 362, { fontPx: 20, color: INK, weight: "600" });
+    drawRichMathText(`τ_e = ${state.tauNm} N·m`, telX, 392, { fontPx: 19, color: MUTED });
+    drawRichMathText(`V_φ = ${state.vPhi.toFixed(1)} V`, telX, 421, { fontPx: 19, color: MUTED });
+  }
+
+  // =========================================================================
+  // BAND 3: ELECTROMECHANICAL STAR-DELTA SCHEMATIC LENS (R = 338 px)
+  //   - Zero white boxes behind labels; margin >= 30 px inside rim
+  //   - L1/L2/L3 -> QF -> OLR (81 A) -> KM1 (Main >= 47 A) + side bus to KM3
+  //   - Center: U1-U2 (#246BCE), V1-V2 (#C83228), W1-W2 (#237A5B)
+  //   - Bottom: KM2 (Star >= 27 A) + KM3 (Delta >= 47 A) + Mechanical Interlock
+  // =========================================================================
+  function drawAnimatedPulsesAlongPath(pts, t, speed, count, color, r = 3.2) {
+    if (speed <= 0.01) return;
+    const segs = [];
+    let total = 0;
+    for (let i = 0; i < pts.length - 1; i++) {
+      const len = Math.hypot(pts[i + 1][0] - pts[i][0], pts[i + 1][1] - pts[i][1]);
+      segs.push({ a: pts[i], b: pts[i + 1], len, start: total });
+      total += len;
+    }
+    if (total < 1) return;
+    ctx.save();
+    ctx.fillStyle = color;
+    for (let k = 0; k < count; k++) {
+      const d = ((t * speed + (k / count) * total) % total + total) % total;
+      for (const s of segs) {
+        if (d >= s.start && d <= s.start + s.len) {
+          const u = s.len > 0 ? (d - s.start) / s.len : 0;
+          const x = s.a[0] + (s.b[0] - s.a[0]) * u;
+          const y = s.a[1] + (s.b[1] - s.a[1]) * u;
+          ctx.beginPath();
+          ctx.arc(x, y, r, 0, Math.PI * 2);
+          ctx.fill();
+          break;
+        }
+      }
+    }
+    ctx.restore();
+  }
+
+  function drawSwitchPole(x, yTop, yBot, closed, color, swingLeft = true) {
+    ctx.save();
+    // Terminal dots
+    [yTop, yBot].forEach(yy => {
+      ctx.beginPath();
+      ctx.arc(x, yy, 3.6, 0, Math.PI * 2);
+      ctx.fillStyle = closed ? color : "#FFFFFF";
+      ctx.fill();
+      ctx.lineWidth = 1.6;
+      ctx.strokeStyle = closed ? color : INK;
+      ctx.stroke();
+    });
+    // Contact blade
+    ctx.strokeStyle = closed ? color : INK;
+    ctx.lineWidth = closed ? 2.8 : 2.3;
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.moveTo(x, yBot);
+    if (closed) {
+      ctx.lineTo(x, yTop);
+    } else {
+      const dir = swingLeft ? -1 : 1;
+      ctx.lineTo(x + dir * 13, yTop + 4);
+    }
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  function drawVerticalCoil(x, yTop, yBot, color, energizedAlpha = 1.0, active = false) {
+    const loops = 5;
+    const h = yBot - yTop;
+    const r = h / (loops * 2);
+    ctx.save();
+    if (active) {
+      ctx.strokeStyle = color;
+      ctx.globalAlpha = 0.22 * energizedAlpha;
+      ctx.lineWidth = 10;
+      ctx.beginPath();
+      ctx.moveTo(x, yTop);
+      ctx.lineTo(x, yBot);
+      ctx.stroke();
+      ctx.globalAlpha = 1.0;
+    }
+    ctx.strokeStyle = color;
+    ctx.lineWidth = active ? 3.2 : 2.2;
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+    ctx.beginPath();
+    for (let i = 0; i < loops; i++) {
+      const cy = yTop + r + i * 2 * r;
+      ctx.arc(x, cy, r, -Math.PI / 2, Math.PI / 2, false);
+    }
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  function drawThermalElement(x, yTop, yBot, color, hot = false) {
+    const mid = (yTop + yBot) * 0.5;
+    ctx.save();
+    ctx.strokeStyle = color;
+    ctx.lineWidth = hot ? 2.8 : 2.1;
+    ctx.lineJoin = "round";
+    ctx.beginPath();
+    ctx.moveTo(x, yTop);
+    ctx.lineTo(x, yTop + 6);
+    ctx.lineTo(x + 7, yTop + 6);
+    ctx.lineTo(x + 7, mid + 2);
+    ctx.lineTo(x - 7, mid + 2);
+    ctx.lineTo(x - 7, yBot - 6);
+    ctx.lineTo(x, yBot - 6);
+    ctx.lineTo(x, yBot);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  function renderCircularDetailLens(state, lensCx, lensCy, lensR) {
+    const rayCol = state.mode === "red" ? RED : (state.mode === "green" ? PHASE_C_GREEN : (state.mode === "blue" ? BLUE : INK));
+
+    // Soft editorial drop shadow
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(lensCx, lensCy + 6, lensR, 0, Math.PI * 2);
+    ctx.fillStyle = "rgba(0, 0, 0, 0.04)";
+    ctx.fill();
+    ctx.restore();
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(lensCx, lensCy, lensR, 0, Math.PI * 2);
+    ctx.fillStyle = "#FAFAF8";
+    ctx.fill();
+    ctx.clip();
+
+    // Subtle KINETIA blueprint watermark
+    ctx.save();
+    ctx.globalAlpha = 0.028;
+    drawKinetiaIsotype(lensCx, lensCy - 18, 122, KINETIA_DARK);
+    ctx.restore();
+
+    // All coordinates relative to lens center (0, 0) => kept strictly inside R <= 306 px (>= 32 px margin!)
+    const X = (dx) => lensCx + dx;
+    const Y = (dy) => lensCy + dy;
+
+    const mainCols = [-48, 0, 48];     // L1 (Blue), L2 (Red), L3 (Green)
+    const phaseCols = [BLUE, RED, PHASE_C_GREEN];
+    const phaseNames = ["L1", "L2", "L3"];
+
+    const coilX = [-128, 0, 128];      // U1-U2, V1-V2, W1-W2
+    const sideBusX = [192, 204, 216];  // Right-side Delta supply bus (margin >= 40 px inside lens rim)
+
+    const energize = state.iLineRaw > 2;
+    const pulseSpeed = energize ? (28 + (state.iLineRaw / 162) * 58) : 0;
+    const pulseR = energize ? Math.min(4.1, 2.2 + state.iLineRaw / 180) : 0;
+
+    // -----------------------------------------------------------------------
+    // A. TOP BUSBAR L1 / L2 / L3 -> QF -> OLR (81 A, MAIN LINE)
+    // -----------------------------------------------------------------------
+    mainCols.forEach((dx, i) => {
+      const col = phaseCols[i];
+      // Supply stub into QF
+      ctx.strokeStyle = col;
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.moveTo(X(dx), Y(-250));
+      ctx.lineTo(X(dx), Y(-226));
+      ctx.stroke();
+
+      // Terminal circle + label (no white box)
+      ctx.beginPath();
+      ctx.arc(X(dx), Y(-250), 4.0, 0, Math.PI * 2);
+      ctx.fillStyle = col;
+      ctx.fill();
+
+      ctx.fillStyle = col;
+      ctx.font = `700 17px ${SERIF}`;
+      ctx.textAlign = "center";
+      ctx.fillText(phaseNames[i], X(dx), Y(-262));
+
+      // QF 3-pole switch (-226 .. -192)
+      drawSwitchPole(X(dx), Y(-226), Y(-192), state.qfClosed, col, true);
+
+      // QF -> OLR
+      ctx.strokeStyle = col;
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.moveTo(X(dx), Y(-192));
+      ctx.lineTo(X(dx), Y(-174));
+      ctx.stroke();
+
+      // OLR (81 A) thermal heater element (-174 .. -140)
+      drawThermalElement(X(dx), Y(-174), Y(-140), col, state.transSpike);
+
+      // OLR -> supply tap bus (-140 .. -122 + i*8? no, clean single tap per phase!)
+      const tapY = -126 + i * 8;
+      ctx.strokeStyle = col;
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.moveTo(X(dx), Y(-140));
+      ctx.lineTo(X(dx), Y(-98));
+      ctx.stroke();
+
+      // Tap dot branching RIGHT to Delta feeder bus
+      ctx.beginPath();
+      ctx.arc(X(dx), Y(tapY), 3.3, 0, Math.PI * 2);
+      ctx.fillStyle = col;
+      ctx.fill();
+
+      // Right-side Delta supply bus (L1 -> W2, L2 -> U2, L3 -> V2)
+      ctx.save();
+      ctx.strokeStyle = col;
+      ctx.globalAlpha = state.km3Closed ? 1.0 : 0.42;
+      ctx.lineWidth = state.km3Closed ? 2.8 : 1.7;
+      ctx.beginPath();
+      ctx.moveTo(X(dx), Y(tapY));
+      ctx.lineTo(X(sideBusX[i]), Y(tapY));
+      ctx.lineTo(X(sideBusX[i]), Y(120 + i * 6));
+      ctx.stroke();
+      ctx.restore();
+
+      if (state.km3Closed && energize) {
+        drawAnimatedPulsesAlongPath(
+          [[X(dx), Y(tapY)], [X(sideBusX[i]), Y(tapY)], [X(sideBusX[i]), Y(120 + i * 6)]],
+          state.t + i * 0.12, pulseSpeed * 0.72, "#FFFFFF", pulseR * 0.78
+        );
+      }
+
+      // Main Contactor KM1 (-98 .. -64)
+      drawSwitchPole(X(dx), Y(-98), Y(-64), state.km1Closed, col, true);
+
+      if (energize && state.km1Closed) {
+        drawAnimatedPulsesAlongPath(
+          [[X(dx), Y(-248)], [X(dx), Y(-64)]],
+          state.t + i * 0.08, pulseSpeed * 0.65, "#FFFFFF", pulseR * 0.72
+        );
+      }
+    });
+
+    // Gang linkage dashed bars for QF, OLR, KM1
+    ctx.save();
+    ctx.setLineDash([3, 3]);
+    ctx.strokeStyle = "rgba(22, 24, 26, 0.45)";
+    ctx.lineWidth = 1.25;
+    ctx.beginPath();
+    ctx.moveTo(X(-58), Y(-209)); ctx.lineTo(X(48), Y(-209));
+    ctx.moveTo(X(-58), Y(-81));  ctx.lineTo(X(48), Y(-81));
+    ctx.stroke();
+    ctx.restore();
+
+    // Clean labels (left side for symmetry, zero boxes)
+    ctx.textAlign = "right";
+    ctx.fillStyle = INK;
+    ctx.font = `700 15.5px ${SERIF}`;
+    ctx.fillText("QF", X(-66), Y(-204));
+    ctx.fillStyle = state.transSpike ? RED : INK;
+    ctx.fillText("OLR (81 A)", X(-66), Y(-152));
+    ctx.fillStyle = state.km1Closed ? BLUE : INK;
+    ctx.fillText("KM1", X(-66), Y(-82));
+    ctx.fillStyle = MUTED;
+    ctx.font = `400 12.5px ${SERIF}`;
+    ctx.fillText("Main ≥ 47 A", X(-66), Y(-66));
+
+    // Tiny "L1·L2·L3 Δ tap" subtle label on top right
+    ctx.textAlign = "left";
+    ctx.fillStyle = MUTED;
+    ctx.font = `italic 12px ${SERIF}`;
+    ctx.fillText("Δ supply", X(116), Y(-134));
+
+    // -----------------------------------------------------------------------
+    // B. KM1 OUTPUTS -> MOTOR TOP TERMINALS U1, V1, W1 -> 3 PHYSICAL WINDINGS
+    // -----------------------------------------------------------------------
+    const u1TopY = -28;
+    const u2BotY = 58;
+    const routeY = [-48, -40, -32];
+    const startLabels = ["U1", "V1", "W1"];
+    const endLabels = ["U2", "V2", "W2"];
+
+    mainCols.forEach((dx, i) => {
+      const col = phaseCols[i];
+      const cx = coilX[i];
+      const ry = routeY[i];
+
+      ctx.strokeStyle = col;
+      ctx.lineWidth = state.km1Closed ? 2.8 : 1.8;
+      ctx.globalAlpha = state.km1Closed ? 1.0 : 0.48;
+      ctx.beginPath();
+      ctx.moveTo(X(dx), Y(-64));
+      ctx.lineTo(X(dx), Y(ry));
+      ctx.lineTo(X(cx), Y(ry));
+      ctx.lineTo(X(cx), Y(u1TopY));
+      ctx.stroke();
+      ctx.globalAlpha = 1.0;
+
+      // Top terminal U1 / V1 / W1
+      ctx.beginPath();
+      ctx.arc(X(cx), Y(u1TopY), 4.0, 0, Math.PI * 2);
+      ctx.fillStyle = state.km1Closed ? col : "#FFFFFF";
+      ctx.fill();
+      ctx.strokeStyle = col;
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+
+      drawRichMathText(startLabels[i], X(cx) + (i === 0 ? -12 : (i === 2 ? 12 : 11)), Y(u1TopY) + 3, {
+        fontPx: 14.5, color: col, weight: "700", align: i === 0 ? "right" : "left", halo: true
+      });
+
+      // Physical multi-loop winding coil
+      const coilActive = (state.km1Closed && (state.km2Closed || state.km3Closed));
+      drawVerticalCoil(X(cx), Y(u1TopY + 5), Y(u2BotY - 5), col, energize ? 1.0 : 0.25, coilActive);
+
+      // Animated current pulses down coil when active
+      if (coilActive && energize) {
+        drawAnimatedPulsesAlongPath(
+          [[X(dx), Y(-64)], [X(dx), Y(ry)], [X(cx), Y(ry)], [X(cx), Y(u2BotY)]],
+          state.t + i * 0.14, pulseSpeed, "#FFFFFF", pulseR * 0.85
+        );
+      }
+
+      // Bottom terminal U2 / V2 / W2
+      ctx.beginPath();
+      ctx.arc(X(cx), Y(u2BotY), 4.0, 0, Math.PI * 2);
+      ctx.fillStyle = (state.km2Closed || state.km3Closed) ? col : "#FFFFFF";
+      ctx.fill();
+      ctx.strokeStyle = col;
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+
+      drawRichMathText(endLabels[i], X(cx) + (i === 0 ? -12 : (i === 2 ? 12 : 11)), Y(u2BotY) + 4, {
+        fontPx: 14.5, color: col, weight: "700", align: i === 0 ? "right" : "left", halo: true
+      });
+
+      // Coil voltage readout right beside each winding (NO white box!)
+      const vTxt = state.vPhi > 1 ? `${state.vPhi.toFixed(1)} V` : "0.0 V";
+      const vCol = state.phaseKey === "STAR" ? BLUE : (state.phaseKey === "DELTA" ? (state.transSpike ? RED : PHASE_C_GREEN) : MUTED);
+      ctx.textAlign = i === 2 ? "right" : (i === 0 ? "right" : "left");
+      ctx.fillStyle = vCol;
+      ctx.font = `700 13px ${SERIF}`;
+      const vxOff = i === 0 ? -15 : (i === 2 ? -12 : 20);
+      ctx.fillText(vTxt, X(cx) + vxOff, Y(19));
+    });
+
+    // Subtle coil phase hint under coils when Delta or Star is active (zero white box)
+    if (state.phaseKey === "DELTA") {
+      drawRichMathText("Δ bridges: U1–W2 · V1–U2 · W1–V2", X(0), Y(82), {
+        fontPx: 13.5, color: state.transSpike ? RED : PHASE_C_GREEN, weight: "700", align: "center", halo: true
+      });
+    } else if (state.phaseKey === "STAR") {
+      drawRichMathText("Y star point: U2–V2–W2 shorted", X(0), Y(82), {
+        fontPx: 13.5, color: BLUE, weight: "700", align: "center", halo: true
+      });
+    } else if (state.phaseKey === "DEAD") {
+      drawRichMathText("OPEN TRANSITION — 50 ms dead time (0 A)", X(0), Y(82), {
+        fontPx: 13.5, color: RED, weight: "700", align: "center", halo: true
+      });
+    } else {
+      drawRichMathText("6-lead windings (U, V, W)", X(0), Y(82), {
+        fontPx: 13, color: MUTED, align: "center", halo: true
+      });
+    }
+
+    // -----------------------------------------------------------------------
+    // C. LOWER WIRING: U2 / V2 / W2 -> KM2 (STAR / Y) & KM3 (DELTA / Δ)
+    // -----------------------------------------------------------------------
+    const km2Cols = [-144, -110, -76];   // U2, V2, W2 into KM2 (Star)
+    const km3Cols = [76, 110, 144];      // U2, V2, W2 into KM3 (Delta)
+    const busMidY = [98, 106, 114];      // Horizontal bus lines connecting U2/V2/W2 to KM2 & KM3
+    const kmTopY = 142;
+    const kmBotY = 178;
+
+    for (let i = 0; i < 3; i++) {
+      const col = phaseCols[i];
+      const by = busMidY[i];
+
+      // Drop from winding end terminal to shared lower bus
+      ctx.strokeStyle = col;
+      ctx.lineWidth = (state.km2Closed || state.km3Closed) ? 2.4 : 1.5;
+      ctx.globalAlpha = (state.km2Closed || state.km3Closed) ? 1.0 : 0.55;
+      ctx.beginPath();
+      ctx.moveTo(X(coilX[i]), Y(u2BotY));
+      ctx.lineTo(X(coilX[i]), Y(by));
+      ctx.stroke();
+
+      // Horizontal branch LEFT to KM2 (Star)
+      ctx.globalAlpha = state.km2Closed ? 1.0 : 0.42;
+      ctx.lineWidth = state.km2Closed ? 2.6 : 1.5;
+      ctx.beginPath();
+      ctx.moveTo(X(coilX[i]), Y(by));
+      ctx.lineTo(X(km2Cols[i]), Y(by));
+      ctx.lineTo(X(km2Cols[i]), Y(kmTopY));
+      ctx.stroke();
+
+      // Horizontal branch RIGHT to KM3 (Delta)
+      ctx.globalAlpha = state.km3Closed ? 1.0 : 0.42;
+      ctx.lineWidth = state.km3Closed ? 2.6 : 1.5;
+      ctx.beginPath();
+      ctx.moveTo(X(coilX[i]), Y(by));
+      ctx.lineTo(X(km3Cols[i]), Y(by));
+      ctx.lineTo(X(km3Cols[i]), Y(kmTopY));
+      ctx.stroke();
+      ctx.globalAlpha = 1.0;
+
+      // Animated current from coils down to KM2 neutral bridge in Star
+      if (state.km2Closed && energize) {
+        drawAnimatedPulsesAlongPath(
+          [[X(coilX[i]), Y(u2BotY)], [X(coilX[i]), Y(by)], [X(km2Cols[i]), Y(by)], [X(km2Cols[i]), Y(194)]],
+          state.t + i * 0.1, pulseSpeed * 0.85, "#FFFFFF", pulseR * 0.72
+        );
+      }
+
+      // KM2 (Star / Y) Switch Pole
+      drawSwitchPole(X(km2Cols[i]), Y(kmTopY), Y(kmBotY), state.km2Closed, state.km2Closed ? BLUE : col, true);
+
+      // KM3 (Delta / Δ) Switch Pole (color matches the phase feeder connected at bottom!)
+      // EXACT DELTA ROTATION:
+      //   U2 (km3Cols[0]) <- L2 (RED)   => V1–U2 (400 V across U!)
+      //   V2 (km3Cols[1]) <- L3 (GREEN) => W1–V2 (400 V across V!)
+      //   W2 (km3Cols[2]) <- L1 (BLUE)  => U1–W2 (400 V across W!)
+      const deltaFeedIdx = (i + 1) % 3;
+      const deltaFeedCol = phaseCols[deltaFeedIdx];
+      drawSwitchPole(X(km3Cols[i]), Y(kmTopY), Y(kmBotY), state.km3Closed, state.km3Closed ? deltaFeedCol : col, false);
+
+      // KM2 bottom leads into Star Neutral Bridge (y = +194)
+      ctx.strokeStyle = state.km2Closed ? AMBER : "#8C939D";
+      ctx.lineWidth = state.km2Closed ? 3.2 : 1.7;
+      ctx.beginPath();
+      ctx.moveTo(X(km2Cols[i]), Y(kmBotY));
+      ctx.lineTo(X(km2Cols[i]), Y(194));
+      ctx.stroke();
+
+      // KM3 bottom leads connecting right-side supply bus (L1->W2, L2->U2, L3->V2) cleanly below KM3
+      // Bus rail heights: L1 = 192 (no cross!), L2 = 200, L3 = 208
+      const dMap = [
+        { busI: 1, railY: 194 }, // U2 <- L2 (sideBusX[1] = 204)
+        { busI: 2, railY: 204 }, // V2 <- L3 (sideBusX[2] = 216)
+        { busI: 0, railY: 184 }  // W2 <- L1 (sideBusX[0] = 192)
+      ];
+      const dm = dMap[i];
+      const dCol = phaseCols[dm.busI];
+      // Thin #FAFAF8 halo for crisp visual jump over crossed bus line
+      ctx.strokeStyle = "#FAFAF8";
+      ctx.lineWidth = 5.4;
+      ctx.beginPath();
+      ctx.moveTo(X(sideBusX[dm.busI]), Y(120 + dm.busI * 6));
+      ctx.lineTo(X(sideBusX[dm.busI]), Y(dm.railY));
+      ctx.lineTo(X(km3Cols[i]), Y(dm.railY));
+      ctx.lineTo(X(km3Cols[i]), Y(kmBotY));
+      ctx.stroke();
+      ctx.strokeStyle = dCol;
+      ctx.globalAlpha = state.km3Closed ? 1.0 : 0.42;
+      ctx.lineWidth = state.km3Closed ? 2.8 : 1.6;
+      ctx.beginPath();
+      ctx.moveTo(X(sideBusX[dm.busI]), Y(120 + dm.busI * 6));
+      ctx.lineTo(X(sideBusX[dm.busI]), Y(dm.railY));
+      ctx.lineTo(X(km3Cols[i]), Y(dm.railY));
+      ctx.lineTo(X(km3Cols[i]), Y(kmBotY));
+      ctx.stroke();
+      ctx.globalAlpha = 1.0;
+
+      if (state.km3Closed && energize) {
+        drawAnimatedPulsesAlongPath(
+          [[X(sideBusX[dm.busI]), Y(120 + dm.busI * 6)], [X(sideBusX[dm.busI]), Y(dm.railY)], [X(km3Cols[i]), Y(dm.railY)], [X(km3Cols[i]), Y(kmTopY)], [X(coilX[i]), Y(by)], [X(coilX[i]), Y(u2BotY)]],
+          state.t + i * 0.16, pulseSpeed * 0.85, "#FFFFFF", pulseR * 0.72
+        );
+      }
+    }
+
+    // Glowing Common Star Neutral Bridge (U2–V2–W2) at bottom of KM2
+    ctx.save();
+    if (state.km2Closed) {
+      ctx.strokeStyle = "rgba(212, 148, 20, 0.35)";
+      ctx.lineWidth = 10;
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.moveTo(X(km2Cols[0]), Y(194));
+      ctx.lineTo(X(km2Cols[2]), Y(194));
+      ctx.stroke();
+    }
+    ctx.strokeStyle = state.km2Closed ? AMBER : "#7A818A";
+    ctx.lineWidth = state.km2Closed ? 4.0 : 2.2;
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.moveTo(X(km2Cols[0]), Y(194));
+    ctx.lineTo(X(km2Cols[2]), Y(194));
+    ctx.stroke();
+    ctx.restore();
+
+    // Small Delta Bridge Labels (cleanly under KM3)
+    drawRichMathText("W2←L1  U2←L2  V2←L3", X(112), Y(222), {
+      fontPx: 11.5, color: state.km3Closed ? PHASE_C_GREEN : MUTED, weight: state.km3Closed ? "700" : "400", align: "center"
+    });
+    drawRichMathText("Neutral N (Y)", X(-110), Y(222), {
+      fontPx: 12, color: state.km2Closed ? AMBER : MUTED, weight: state.km2Closed ? "700" : "400", align: "center"
+    });
+
+    // KM2 & KM3 Gang Titles (no white boxes)
+    ctx.textAlign = "center";
+    ctx.fillStyle = state.km2Closed ? BLUE : INK;
+    ctx.font = `700 15px ${SERIF}`;
+    ctx.fillText("KM2 (Y)", X(-110), Y(244));
+    ctx.fillStyle = MUTED;
+    ctx.font = `400 12px ${SERIF}`;
+    ctx.fillText("Star ≥ 27 A", X(-110), Y(260));
+
+    ctx.fillStyle = state.km3Closed ? (state.transSpike ? RED : PHASE_C_GREEN) : INK;
+    ctx.font = `700 15px ${SERIF}`;
+    ctx.fillText("KM3 (Δ)", X(110), Y(244));
+    ctx.fillStyle = MUTED;
+    ctx.font = `400 12px ${SERIF}`;
+    ctx.fillText("Delta ≥ 47 A", X(110), Y(260));
+
+    // -----------------------------------------------------------------------
+    // D. VISIBLE MECHANICAL INTERLOCK BAR BETWEEN KM2 AND KM3 (y = +160)
+    // -----------------------------------------------------------------------
+    const ilY = 160;
+    const shiftX = state.interlockPos * 10; // -10 left (Y locks out Δ), +10 right (Δ locks out Y)
+
+    // Dashed mechanical coupling rods from each contactor's armature
+    ctx.save();
+    ctx.setLineDash([4, 3]);
+    ctx.strokeStyle = state.deadGapActive ? RED : INK;
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(X(-72), Y(ilY));
+    ctx.lineTo(X(72), Y(ilY));
+    ctx.stroke();
+    ctx.restore();
+
+    // Solid metallic interlock bar + central rocker pivot triangle
+    ctx.save();
+    ctx.strokeStyle = state.deadGapActive ? RED : KINETIA_DARK;
+    ctx.lineWidth = 3.2;
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.moveTo(X(-48 + shiftX), Y(ilY));
+    ctx.lineTo(X(48 + shiftX), Y(ilY));
+    ctx.stroke();
+
+    // End lock stops
+    [-48, 48].forEach(ex => {
+      ctx.beginPath();
+      ctx.arc(X(ex + shiftX), Y(ilY), 3.6, 0, Math.PI * 2);
+      ctx.fillStyle = state.deadGapActive ? RED : (state.interlockPos !== 0 ? KINETIA_DARK : "#9CA3AD");
+      ctx.fill();
+    });
+
+    // Central pivoting diamond / triangle interlock fulcrum
+    const tilt = state.interlockPos * 0.28;
+    ctx.translate(X(0), Y(ilY));
+    ctx.rotate(tilt);
+    ctx.beginPath();
+    ctx.moveTo(-10, -10);
+    ctx.lineTo(10, -10);
+    ctx.lineTo(0, 10);
+    ctx.closePath();
+    ctx.fillStyle = state.deadGapActive ? "#FBE3E1" : "#E6ECEA";
+    ctx.fill();
+    ctx.lineWidth = 1.7;
+    ctx.strokeStyle = state.deadGapActive ? RED : KINETIA_DARK;
+    ctx.stroke();
+    ctx.restore();
+
+    // Interlock label cleanly below
+    ctx.textAlign = "center";
+    ctx.fillStyle = state.deadGapActive ? RED : KINETIA_DARK;
+    ctx.font = `700 11.5px ${BRAND_FONT}`;
+    ctx.fillText("INTERLOCK", X(0), Y(188));
+    ctx.fillStyle = MUTED;
+    ctx.font = `400 10.5px ${SERIF}`;
+    ctx.fillText(state.interlockPos < 0 ? "KM3 blocked" : (state.interlockPos > 0 ? "KM2 blocked" : "both open"), X(0), Y(202));
+
+    ctx.restore();
+
+    // Outer circular lens rim + transition pulse ring
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(lensCx, lensCy, lensR, 0, Math.PI * 2);
+    ctx.lineWidth = 2.3;
+    ctx.strokeStyle = INK;
+    ctx.stroke();
+
+    if (state.focusEmphasis > 0.01) {
+      ctx.beginPath();
+      ctx.arc(lensCx, lensCy, lensR + 4.5, 0, Math.PI * 2);
+      ctx.lineWidth = 2.1;
+      ctx.strokeStyle = rayCol;
+      ctx.globalAlpha = 0.55 * state.focusEmphasis;
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  // =========================================================================
+  // BAND 4: LIVE TWO-LINE EQUATIONS (y = 1232 & y = 1286, drawRichMathText, zero "_")
+  // =========================================================================
+  function renderLiveEquations(state) {
+    const vCol = state.phaseKey === "STAR" ? BLUE : (state.phaseKey === "DELTA" ? (state.transSpike ? RED : PHASE_C_GREEN) : (state.deadGapActive ? RED : MUTED));
+    const iCol = state.transSpike ? RED : (state.phaseKey === "STAR" ? BLUE : (state.phaseKey === "DELTA" ? PHASE_C_GREEN : (state.deadGapActive ? RED : INK)));
+
+    let line1Prefix = "V_φ = V_L / √3 = ";
+    let line1Tail = "  |  I_Y / I_{DOL} = 1/3 (33.3%)";
+    if (state.phaseKey === "DELTA") {
+      line1Prefix = "V_φ = V_L = ";
+    } else if (state.phaseKey === "DEAD") {
+      line1Prefix = "V_φ = ";
+      line1Tail = " (50 ms open)  |  I_Y / I_{DOL} = 1/3 (33.3%)";
+    } else if (state.phaseKey === "STANDBY" || state.phaseKey === "STOP") {
+      line1Prefix = "V_φ = ";
+      line1Tail = " (isolated)  |  I_Y / I_{DOL} = 1/3 (33.3%)";
+    }
+
+    drawRichSegmentsCentered([
+      { text: line1Prefix, color: INK, weight: "400" },
+      { text: `${state.vPhi.toFixed(1)} V`, color: vCol, weight: "700" },
+      { text: line1Tail, color: INK, weight: "400" }
+    ], 540, 1232, 28, SAFE_WIDTH);
+
+    drawRichSegmentsCentered([
+      { text: "Line I_{line} = ", color: INK, weight: "400" },
+      { text: `${state.iLine} A`, color: iCol, weight: "700" },
+      { text: "  |  Torque τ_e = ", color: INK, weight: "400" },
+      { text: `${state.tauNm} N·m`, color: state.transSpike ? RED : (state.phaseKey === "STAR" ? BLUE : INK), weight: "700" },
+      { text: "  |  n_r = ", color: INK, weight: "400" },
+      { text: `${state.nrRpm.toLocaleString("en-US")} rpm`, color: INK, weight: "700" }
+    ], 540, 1286, 27, SAFE_WIDTH);
+  }
+
+  // =========================================================================
+  // BAND 5 & 6: COMPARATIVE CHART (DOL vs Y-Δ) + SYNTHESIS + FOOTER STAMP
+  // =========================================================================
+  function renderBottomChart(state) {
+    const { gx, gy, gw, gh, yMaxA, yTicksA } = CFG;
+
+    // Chart header
+    drawRichMathText("line current I_{line} / A   (DOL vs. Star-Delta)", gx - 10, gy - 22, {
+      fontPx: 22.5, color: INK, align: "left"
+    });
+
+    // Subtle shaded open-transition dead band (6.50 .. 7.10 s)
+    const xDead0 = gx + (CFG.tDeadStart / CFG.duration) * gw;
+    const xDead1 = gx + (CFG.tDeltaStart / CFG.duration) * gw;
+    ctx.fillStyle = "rgba(200, 50, 40, 0.08)";
+    ctx.fillRect(xDead0, gy, xDead1 - xDead0, gh);
+
+    // Horizontal gridlines & Y ticks
+    ctx.strokeStyle = FAINT;
+    ctx.lineWidth = 1.4;
+    yTicksA.forEach(val => {
+      const yy = gy + gh * (1 - val / yMaxA);
+      if (val > 0) {
+        ctx.beginPath();
+        ctx.moveTo(gx, yy);
+        ctx.lineTo(gx + gw, yy);
+        ctx.stroke();
+      }
+      ctx.fillStyle = MUTED;
+      ctx.font = `400 19.5px ${SERIF}`;
+      ctx.textAlign = "right";
+      ctx.fillText(`${val}`, gx - 12, yy + 6);
+    });
+
+    // Faint reference line at rated current I_N = 81 A
+    const yRated = gy + gh * (1 - CFG.iRated / yMaxA);
+    ctx.save();
+    ctx.setLineDash([3, 5]);
+    ctx.strokeStyle = "rgba(35, 122, 91, 0.55)";
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(gx, yRated);
+    ctx.lineTo(gx + gw, yRated);
+    ctx.stroke();
+    ctx.restore();
+    drawRichMathText("I_N = 81 A", gx + gw - 4, yRated - 8, {
+      fontPx: 14, color: PHASE_C_GREEN, weight: "700", align: "right", halo: true
+    });
+
+    // Axes
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.moveTo(gx, gy);
+    ctx.lineTo(gx, gy + gh);
+    ctx.lineTo(gx + gw, gy + gh);
+    ctx.stroke();
+
+    // Vertical state reference marks aligned to [1] 3.2 s, [2] 7.1 s, [3] 10.5 s
+    [
+      { tMark: CFG.tHold1, label: "Pos 1: Y" },
+      { tMark: CFG.tHold2, label: "Pos 2: Y→Δ" },
+      { tMark: CFG.tHold3, label: "Pos 3: Δ" }
+    ].forEach(m => {
+      const mx = gx + (m.tMark / CFG.duration) * gw;
+      ctx.save();
+      ctx.setLineDash([5, 5]);
+      ctx.strokeStyle = "#9BA0A6";
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(mx, gy + 8);
+      ctx.lineTo(mx, gy + gh);
+      ctx.stroke();
+      ctx.restore();
+
+      ctx.textAlign = "center";
+      ctx.fillStyle = MUTED;
+      ctx.font = `400 19px ${SERIF}`;
+      ctx.fillText(m.label, mx, gy + gh + 29);
+    });
+
+    ctx.textAlign = "right";
+    ctx.fillStyle = INK;
+    ctx.font = `400 20.5px ${SERIF}`;
+    ctx.fillText("cycle (14.0 s)", gx + gw, gy + gh + 58);
+
+    // 1. Red dashed curve: DOL reference (peak 486 A = 6.0x I_N)
+    ctx.save();
+    ctx.setLineDash([9, 6]);
+    ctx.beginPath();
+    const samples = 560;
+    for (let i = 0; i <= samples; i++) {
+      const ts = (i / samples) * CFG.duration;
+      const val = dolCurrentAtTime(ts);
+      const px = gx + (ts / CFG.duration) * gw;
+      const py = gy + gh * (1 - val / yMaxA);
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.strokeStyle = RED;
+    ctx.lineWidth = 2.8;
+    ctx.stroke();
+    ctx.restore();
+
+    // 2. Blue solid curve: Active Star-Delta starter
+    ctx.save();
+    ctx.beginPath();
+    for (let i = 0; i <= samples; i++) {
+      const ts = (i / samples) * CFG.duration;
+      const val = getStateAtTime(ts).iLineRaw;
+      const px = gx + (ts / CFG.duration) * gw;
+      const py = gy + gh * (1 - val / yMaxA);
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.strokeStyle = BLUE;
+    ctx.lineWidth = 3.2;
+    ctx.lineJoin = "round";
+    ctx.stroke();
+    ctx.restore();
+
+    // Direct curve annotations (no white boxes, subtle halo)
+    drawRichMathText("DOL: 486 A (6.0× I_N)", gx + (2.3 / CFG.duration) * gw + 12, gy + gh * (1 - 486 / yMaxA) + 4, {
+      fontPx: 16.5, color: RED, weight: "700", italic: true, align: "left", halo: true
+    });
+    drawRichMathText("Y: 162 A (2.0× I_N)", gx + (2.05 / CFG.duration) * gw, gy + gh * (1 - 162 / yMaxA) - 18, {
+      fontPx: 16, color: BLUE, weight: "700", italic: true, align: "left", halo: true
+    });
+    drawRichMathText("50 ms gap (0 A)", (xDead0 + xDead1) * 0.5, gy + gh - 22, {
+      fontPx: 12.5, color: RED, weight: "700", align: "center", halo: true
+    });
+    drawRichMathText("transient*", gx + (CFG.tDeltaStart / CFG.duration) * gw + 10, gy + gh * (1 - CFG.iSpikeTrans / yMaxA) - 6, {
+      fontPx: 14, color: RED, italic: true, align: "left", halo: true
+    });
+
+    // Synchronized vertical playhead + live dot
+    const curX = gx + (state.t / CFG.duration) * gw;
+    const curY = gy + gh * (1 - state.iLineRaw / yMaxA);
+
+    ctx.save();
+    ctx.setLineDash([4, 4]);
+    ctx.strokeStyle = "#7D8288";
+    ctx.lineWidth = 1.7;
+    ctx.beginPath();
+    ctx.moveTo(curX, gy);
+    ctx.lineTo(curX, gy + gh);
+    ctx.stroke();
+    ctx.restore();
+
+    ctx.beginPath();
+    ctx.arc(curX, curY, 7.2, 0, Math.PI * 2);
+    ctx.fillStyle = (state.deadGapActive || state.transSpike) ? RED : BLUE;
+    ctx.fill();
+    ctx.lineWidth = 2.0;
+    ctx.strokeStyle = "#FFFFFF";
+    ctx.stroke();
+
+    // Footnote for illustrative transient spike right below chart left (subtle)
+    ctx.textAlign = "left";
+    ctx.fillStyle = MUTED;
+    ctx.font = `italic 13px ${SERIF}`;
+    ctx.fillText("*illustrative changeover peak (~275 A)", gx, gy + gh + 58);
+
+    // One-line synthesis (Rule E: <= 810 px centered at x = 540, y = 1854)
+    drawFittedCenteredText(
+      "red dashed = 6× DOL inrush (486 A); blue solid = Star-Delta cuts start current & torque to 1/3 before Δ switch.",
+      540, 1854, SAFE_WIDTH, `400 17px ${SERIF}`, MUTED
+    );
+
+    // Footer episode code & brand stamp (Rule E: x = 135 .. 945, y = 1898)
+    renderFooterEpisodeCode(SAFE_LEFT, 1898);
+    renderFooterBrandStamp(SAFE_RIGHT, 1898);
+  }
+
+  // Kick off audio safely & start deterministic loop
+  try { initAudioEngine(); } catch (_) {}
+  window.addEventListener("pointerdown", () => {
+    initAudioEngine();
+  }, { once: false });
+
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>
 
