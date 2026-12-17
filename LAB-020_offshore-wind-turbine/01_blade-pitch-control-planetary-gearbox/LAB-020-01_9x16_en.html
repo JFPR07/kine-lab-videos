@@ -1,0 +1,3412 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>LAB-020-01_9x16_en — KINE lab | by KINETIA — Offshore Wind Turbine Drivetrain (1080×1920)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=STIX+Two+Text:ital,wght@0,400;0,600;0,700;1,400&family=Space+Grotesk:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    width: 100%;
+    height: 100%;
+    background: #111315;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+  }
+  canvas {
+    width: auto;
+    height: auto;
+    max-width: 100vw;
+    max-height: min(100dvh, 1920px);
+    aspect-ratio: 9 / 16;
+    display: block;
+    background: #FFFFFF;
+    box-shadow: 0 24px 64px rgba(0, 0, 0, 0.7);
+  }
+</style>
+</head>
+<body>
+<canvas id="scene" width="1080" height="1920"></canvas>
+
+<script>
+(() => {
+  const canvas = document.getElementById("scene");
+  const ctx = canvas.getContext("2d");
+
+  // ==================== [ZONE 1: LOCKED CORE — NO TOCAR EN ITERACIONES] ====================
+  const SERIF = "'STIX Two Text', 'Latin Modern Roman', 'CMU Serif', 'Times New Roman', Georgia, serif";
+  const BRAND_FONT = "'Space Grotesk', system-ui, -apple-system, sans-serif";
+
+  // KINETIA & Editorial Technical Palette
+  const BG = "#FFFFFF";
+  const INK = "#16181A";
+  const MUTED = "#555A60";
+  const FAINT = "#D8DADF";
+  const BLUE = "#246BCE";
+  const RED = "#C83228";
+  const HATCH_BG = "#F1EFE9";
+  const HATCH_LINE = "#C7C2B6";
+
+  const KINETIA_DARK = "#1F3A34";
+  const KINETIA_MID = "#4D7C71";
+  const KINETIA_LIGHT = "#6BA395";
+
+  // =========================================================================
+  // 0. PROCEDURAL FOLEY SOUND ENGINE (MOBILE-SPEAKER CALIBRATED, NO VOICE)
+  // =========================================================================
+  const soundEngine = {
+    ctx: null,
+    masterGain: null,
+    mediaDest: null,
+    enabled: false,
+    aeroGain: null,
+    aeroFilter: null,
+    gearGain: null,
+    gearOsc: null,
+    gearHarmonicOsc: null,
+    servoGain: null,
+    servoOsc: null,
+    prevSimTime: 0,
+    lastDetentId: ""
+  };
+
+  function initAudioEngine(forcedCtx) {
+    if (!soundEngine.ctx) {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      const ac = forcedCtx || new AudioCtx();
+      soundEngine.ctx = ac;
+
+      const master = ac.createGain();
+      master.gain.value = 0.78;
+      master.connect(ac.destination);
+
+      let mediaDest = null;
+      if (!forcedCtx && ac.createMediaStreamDestination) {
+        mediaDest = ac.createMediaStreamDestination();
+        master.connect(mediaDest);
+      }
+
+      soundEngine.masterGain = master;
+      soundEngine.mediaDest = mediaDest;
+
+      // 1. Low aerodynamic rotor & blade-pass wind rumble
+      const bufSize = ac.sampleRate * 2;
+      const noiseBuf = ac.createBuffer(1, bufSize, ac.sampleRate);
+      const data = noiseBuf.getChannelData(0);
+      let b0 = 0, b1 = 0, b2 = 0;
+      for (let i = 0; i < bufSize; i++) {
+        const white = Math.random() * 2 - 1;
+        b0 = 0.996 * b0 + white * 0.032;
+        b1 = 0.980 * b1 + white * 0.038;
+        b2 = 0.940 * b2 + white * 0.055;
+        data[i] = (b0 + b1 + b2 + white * 0.03) * 0.85;
+      }
+
+      const noiseSrc = ac.createBufferSource();
+      noiseSrc.buffer = noiseBuf;
+      noiseSrc.loop = true;
+
+      const aeroFilter = ac.createBiquadFilter();
+      aeroFilter.type = "bandpass";
+      aeroFilter.frequency.value = 210;
+      aeroFilter.Q.value = 1.1;
+
+      const aeroGain = ac.createGain();
+      aeroGain.gain.value = 0.0;
+
+      noiseSrc.connect(aeroFilter);
+      aeroFilter.connect(aeroGain);
+      aeroGain.connect(master);
+      noiseSrc.start();
+
+      soundEngine.aeroFilter = aeroFilter;
+      soundEngine.aeroGain = aeroGain;
+
+      // 2. Continuous 1:100 planetary gearbox mesh hum proportional to n_gen
+      const gearOsc = ac.createOscillator();
+      gearOsc.type = "triangle";
+      gearOsc.frequency.value = 125;
+
+      const gearHarmonicOsc = ac.createOscillator();
+      gearHarmonicOsc.type = "sine";
+      gearHarmonicOsc.frequency.value = 250;
+
+      const gearFilter = ac.createBiquadFilter();
+      gearFilter.type = "bandpass";
+      gearFilter.frequency.value = 280;
+      gearFilter.Q.value = 1.5;
+
+      const gearGain = ac.createGain();
+      gearGain.gain.value = 0.0;
+
+      gearOsc.connect(gearFilter);
+      gearHarmonicOsc.connect(gearFilter);
+      gearFilter.connect(gearGain);
+      gearGain.connect(master);
+
+      gearOsc.start();
+      gearHarmonicOsc.start();
+
+      soundEngine.gearOsc = gearOsc;
+      soundEngine.gearHarmonicOsc = gearHarmonicOsc;
+      soundEngine.gearGain = gearGain;
+
+      // 3. Smooth active blade pitch servo drive tone proportional to |dβ/dt|
+      const servoOsc = ac.createOscillator();
+      servoOsc.type = "sine";
+      servoOsc.frequency.value = 290;
+
+      const servoGain = ac.createGain();
+      servoGain.gain.value = 0.0;
+
+      servoOsc.connect(servoGain);
+      servoGain.connect(master);
+      servoOsc.start();
+
+      soundEngine.servoOsc = servoOsc;
+      soundEngine.servoGain = servoGain;
+    }
+
+    if (!forcedCtx && soundEngine.ctx.state === "suspended") {
+      soundEngine.ctx.resume();
+    }
+    soundEngine.enabled = true;
+  }
+
+  function playMechanicalDetent(freq = 860, bodyFreq = 195, gainLevel = 0.14) {
+    if (!soundEngine.enabled || !soundEngine.ctx) return;
+    const ac = soundEngine.ctx;
+    const now = ac.currentTime;
+
+    const osc = ac.createOscillator();
+    const g = ac.createGain();
+    osc.type = "sine";
+    osc.frequency.setValueAtTime(freq, now);
+    osc.frequency.exponentialRampToValueAtTime(freq * 0.30, now + 0.030);
+
+    g.gain.setValueAtTime(gainLevel, now);
+    g.gain.exponentialRampToValueAtTime(0.0008, now + 0.034);
+
+    osc.connect(g);
+    g.connect(soundEngine.masterGain);
+    osc.start(now);
+    osc.stop(now + 0.038);
+
+    const bodyOsc = ac.createOscillator();
+    const bodyG = ac.createGain();
+    bodyOsc.type = "triangle";
+    bodyOsc.frequency.setValueAtTime(bodyFreq, now);
+    bodyOsc.frequency.exponentialRampToValueAtTime(90, now + 0.050);
+
+    bodyG.gain.setValueAtTime(gainLevel * 0.80, now);
+    bodyG.gain.exponentialRampToValueAtTime(0.0008, now + 0.054);
+
+    bodyOsc.connect(bodyG);
+    bodyG.connect(soundEngine.masterGain);
+    bodyOsc.start(now);
+    bodyOsc.stop(now + 0.058);
+  }
+
+  function playOpticalFocusPing(isStormAlert = false) {
+    if (!soundEngine.enabled || !soundEngine.ctx) return;
+    const ac = soundEngine.ctx;
+    const now = ac.currentTime;
+
+    const baseFreq = isStormAlert ? 840 : 700;
+    const osc = ac.createOscillator();
+    const g = ac.createGain();
+    osc.type = "sine";
+    osc.frequency.setValueAtTime(baseFreq, now);
+    osc.frequency.exponentialRampToValueAtTime(baseFreq * 1.20, now + 0.16);
+
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(0.048, now + 0.020);
+    g.gain.exponentialRampToValueAtTime(0.0005, now + 0.22);
+
+    osc.connect(g);
+    g.connect(soundEngine.masterGain);
+    osc.start(now);
+    osc.stop(now + 0.24);
+  }
+
+  function updateSoundEffects(state) {
+    if (!soundEngine.enabled || !soundEngine.ctx) return;
+    if (soundEngine.ctx.state === "suspended") return;
+
+    const ac = soundEngine.ctx;
+    const now = ac.currentTime;
+
+    // 1. Aerodynamic wind & blade-pass rumble modulated by v_wind and blade sweep
+    const windNorm = Math.max(0, Math.min(1.4, (state.vWind - 6.0) / 22.0));
+    const bladePassPulse = 1.0 + 0.16 * Math.sin(state.rotorAngleRad * 3.0);
+    const targetAeroGain = Math.min(0.17, (0.030 + windNorm * 0.085) * bladePassPulse);
+    const targetAeroFreq = state.mode === "red"
+      ? 260 + windNorm * 230
+      : 185 + windNorm * 195;
+
+    soundEngine.aeroGain.gain.setTargetAtTime(targetAeroGain, now, 0.06);
+    soundEngine.aeroFilter.frequency.setTargetAtTime(targetAeroFreq, now, 0.06);
+    soundEngine.aeroFilter.Q.setTargetAtTime(state.mode === "red" ? 1.45 : 0.95, now, 0.08);
+
+    // 2. Planetary gearbox continuous mesh proportional to generator speed n_gen
+    const genRatio = state.nGenRpm / CFG.ratedGenRpm;
+    const targetGearGain = 0.014 + genRatio * 0.052;
+    const baseGearHz = 62 + genRatio * 68;
+    soundEngine.gearGain.gain.setTargetAtTime(targetGearGain, now, 0.05);
+    soundEngine.gearOsc.frequency.setTargetAtTime(baseGearHz, now, 0.05);
+    soundEngine.gearHarmonicOsc.frequency.setTargetAtTime(baseGearHz * 2.0, now, 0.05);
+
+    // 3. Pitch servo actuator tone when |dβ/dt| > 0
+    const isPlaying = !paused && manualHold === null;
+    const pitchSpeed = Math.abs(state.betaRateDegPerSec);
+    const targetServoGain = (isPlaying && pitchSpeed > 0.35)
+      ? Math.min(0.068, 0.015 + (pitchSpeed / 45.0) * 0.048)
+      : 0.0;
+    const servoHz = state.betaRateDegPerSec >= 0 ? (285 + pitchSpeed * 1.4) : (235 + pitchSpeed * 1.1);
+    soundEngine.servoGain.gain.setTargetAtTime(targetServoGain, now, 0.04);
+    soundEngine.servoOsc.frequency.setTargetAtTime(servoHz, now, 0.04);
+
+    // Deterministic transition detents
+    const t = state.t;
+    const prevT = soundEngine.prevSimTime;
+    if (isPlaying) {
+      if (prevT > t) {
+        soundEngine.lastDetentId = "";
+      }
+      const events = [
+        { id: "pos1_focus", mark: 1.85, fn: () => playOpticalFocusPing(false) },
+        { id: "pitch_reg",  mark: 3.30, fn: () => playMechanicalDetent(840, 195, 0.13) },
+        { id: "pos2_hold",  mark: 6.65, fn: () => playOpticalFocusPing(false) },
+        { id: "cutout_trip",mark: 8.55, fn: () => playMechanicalDetent(980, 220, 0.17) },
+        { id: "pos3_feath", mark: 11.25,fn: () => playOpticalFocusPing(true) },
+        { id: "loop_reset", mark: 12.45,fn: () => playMechanicalDetent(760, 180, 0.13) }
+      ];
+      for (const ev of events) {
+        if (prevT < ev.mark && t >= ev.mark && soundEngine.lastDetentId !== ev.id) {
+          soundEngine.lastDetentId = ev.id;
+          ev.fn();
+        }
+      }
+    }
+    soundEngine.prevSimTime = t;
+  }
+
+  // =========================================================================
+  // OFFICIAL BRAND LOCKUP: "KINE lab | by [Isotype] KINETIA" & EPISODE CODE
+  // =========================================================================
+  function traceExactKinetiaTriangle(cx, cy, apothem, cornerR, rotDeg, ccw = false) {
+    const rotRad = (rotDeg * Math.PI) / 180;
+    const dc = 2 * apothem - 2 * cornerR;
+    const indices = ccw ? [0, 2, 1] : [0, 1, 2];
+
+    for (let idx = 0; idx < 3; idx++) {
+      const k = indices[idx];
+      const theta = rotRad + (k * Math.PI * 2) / 3;
+      const fcx = cx + dc * Math.cos(theta);
+      const fcy = cy + dc * Math.sin(theta);
+
+      if (!ccw) {
+        const aStart = theta - Math.PI / 3;
+        const aEnd = theta + Math.PI / 3;
+        if (idx === 0) {
+          ctx.moveTo(fcx + cornerR * Math.cos(aStart), fcy + cornerR * Math.sin(aStart));
+        }
+        ctx.arc(fcx, fcy, cornerR, aStart, aEnd, false);
+      } else {
+        const aStart = theta + Math.PI / 3;
+        const aEnd = theta - Math.PI / 3;
+        if (idx === 0) {
+          ctx.moveTo(fcx + cornerR * Math.cos(aStart), fcy + cornerR * Math.sin(aStart));
+        }
+        ctx.arc(fcx, fcy, cornerR, aStart, aEnd, true);
+      }
+    }
+    ctx.closePath();
+  }
+
+  function drawKinetiaIsotype(cx, cy, aOut, color = KINETIA_DARK) {
+    const rcOut = 0.5692 * aOut;
+    const aIn = 0.4833 * aOut;
+    const rcIn = 0.2343 * aOut;
+
+    ctx.save();
+    ctx.beginPath();
+    traceExactKinetiaTriangle(cx, cy, aOut, rcOut, -90.0, false);
+    traceExactKinetiaTriangle(cx, cy, aIn, rcIn, -49.84, true);
+    ctx.fillStyle = color;
+    ctx.fill("evenodd");
+    ctx.restore();
+  }
+
+  function renderHeaderBrandLockup(x, y) {
+    ctx.save();
+    ctx.textAlign = "left";
+
+    ctx.fillStyle = KINETIA_DARK;
+    ctx.font = `700 26px ${BRAND_FONT}`;
+    ctx.fillText("KINE", x, y);
+    const wKine = ctx.measureText("KINE").width;
+
+    ctx.fillStyle = KINETIA_MID;
+    ctx.font = `400 26px ${BRAND_FONT}`;
+    ctx.fillText(" lab", x + wKine, y);
+    const wLab = ctx.measureText(" lab").width;
+
+    const sepX = x + wKine + wLab + 14;
+    ctx.strokeStyle = KINETIA_LIGHT;
+    ctx.lineWidth = 1.9;
+    ctx.beginPath();
+    ctx.moveTo(sepX, y - 21);
+    ctx.lineTo(sepX, y + 4);
+    ctx.stroke();
+
+    const byX = sepX + 14;
+    ctx.fillStyle = KINETIA_MID;
+    ctx.font = `400 20px ${BRAND_FONT}`;
+    ctx.fillText("by", byX, y - 1.5);
+    const wBy = ctx.measureText("by").width;
+
+    const aOut = 12.6;
+    const isoCx = byX + wBy + 12 + aOut * 1.25;
+    const isoCy = y - 8.5;
+    drawKinetiaIsotype(isoCx, isoCy, aOut, KINETIA_DARK);
+
+    const kinetiaX = isoCx + aOut * 1.25 + 9;
+    ctx.fillStyle = KINETIA_DARK;
+    ctx.font = `700 26px ${BRAND_FONT}`;
+    ctx.fillText("KINETIA", kinetiaX, y);
+
+    ctx.restore();
+  }
+
+  function renderFooterEpisodeCode(leftX, baselineY) {
+    ctx.save();
+    ctx.textAlign = "left";
+    ctx.fillStyle = KINETIA_MID;
+    ctx.font = `700 13.5px ${BRAND_FONT}`;
+    ctx.fillText(CFG.episodeCode, leftX, baselineY);
+    ctx.restore();
+  }
+
+  function renderFooterBrandStamp(rightX, baselineY) {
+    ctx.save();
+
+    ctx.font = `700 13.5px ${BRAND_FONT}`;
+    const wKinetia = ctx.measureText("KINETIA").width;
+
+    const aOut = 6.4;
+    const isoHalfW = aOut * 1.25;
+
+    ctx.font = `400 11.5px ${BRAND_FONT}`;
+    const wBy = ctx.measureText("by").width;
+
+    ctx.font = `700 13.5px ${BRAND_FONT}`;
+    const wKine = ctx.measureText("KINE").width;
+    ctx.font = `400 13.5px ${BRAND_FONT}`;
+    const wLab = ctx.measureText(" lab").width;
+
+    const kinetiaX = rightX - wKinetia;
+    const isoCx = kinetiaX - 5 - isoHalfW;
+    const byX = isoCx - isoHalfW - 6 - wBy;
+    const sepX = byX - 8;
+    const labX = sepX - 8 - wLab;
+    const kineX = labX - wKine;
+
+    ctx.textAlign = "left";
+    ctx.fillStyle = KINETIA_DARK;
+    ctx.font = `700 13.5px ${BRAND_FONT}`;
+    ctx.fillText("KINE", kineX, baselineY);
+
+    ctx.fillStyle = KINETIA_MID;
+    ctx.font = `400 13.5px ${BRAND_FONT}`;
+    ctx.fillText(" lab", labX, baselineY);
+
+    ctx.strokeStyle = KINETIA_LIGHT;
+    ctx.lineWidth = 1.3;
+    ctx.beginPath();
+    ctx.moveTo(sepX, baselineY - 11);
+    ctx.lineTo(sepX, baselineY + 2);
+    ctx.stroke();
+
+    ctx.fillStyle = KINETIA_MID;
+    ctx.font = `400 11.5px ${BRAND_FONT}`;
+    ctx.fillText("by", byX, baselineY - 0.5);
+
+    drawKinetiaIsotype(isoCx, baselineY - 4.5, aOut, KINETIA_DARK);
+
+    ctx.fillStyle = KINETIA_DARK;
+    ctx.font = `700 13.5px ${BRAND_FONT}`;
+    ctx.fillText("KINETIA", kinetiaX, baselineY);
+
+    ctx.restore();
+  }
+
+  // =========================================================================
+  // MAIN RENDER PIPELINE & OFFLINE MP4 EXPORT (LOCKED CORE)
+  // =========================================================================
+  let simTime = 0;
+  let paused = false;
+  let manualHold = null;
+  let lastTs = null;
+  let exporting = false;
+  let isRecording = false;
+
+  function drawFrame(state) {
+    ctx.fillStyle = BG;
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    const lensCx = CFG.lensCx;
+    const lensCy = CFG.lensCy;
+    const lensR = CFG.lensR;
+
+    renderHeader();
+    renderMacroAndLoupeCallout(state, lensCx, lensCy, lensR);
+    renderCircularDetailLens(state, lensCx, lensCy, lensR);
+    renderLiveEquations(state);
+    renderBottomChart(state);
+  }
+
+  function loop(ts) {
+    if (exporting) {
+      requestAnimationFrame(loop);
+      return;
+    }
+    if (!lastTs) lastTs = ts;
+    const dt = (ts - lastTs) / 1000;
+    lastTs = ts;
+
+    if (!paused && manualHold === null) {
+      simTime = (simTime + dt) % CFG.duration;
+    } else if (manualHold !== null) {
+      simTime = manualHold;
+    }
+
+    const state = getStateAtTime(simTime);
+    updateSoundEffects(state);
+    drawFrame(state);
+
+    requestAnimationFrame(loop);
+  }
+
+  function startRealtimeRecording() {
+    if (isRecording) return;
+    initAudioEngine();
+
+    manualHold = null;
+    paused = false;
+    simTime = 0;
+    soundEngine.prevSimTime = 0;
+    soundEngine.lastDetentId = "";
+
+    const videoStream = canvas.captureStream(60);
+    const tracks = [...videoStream.getVideoTracks()];
+    if (soundEngine.mediaDest) {
+      tracks.push(...soundEngine.mediaDest.stream.getAudioTracks());
+    }
+    const combinedStream = new MediaStream(tracks);
+
+    const mimeTypes = [
+      "video/mp4;codecs=avc1,mp4a.40.2",
+      "video/webm;codecs=vp9,opus",
+      "video/webm;codecs=vp8,opus",
+      "video/webm"
+    ];
+    const mimeType = mimeTypes.find(m => MediaRecorder.isTypeSupported(m)) || "";
+    const recorder = mimeType
+      ? new MediaRecorder(combinedStream, { mimeType, videoBitsPerSecond: 14000000 })
+      : new MediaRecorder(combinedStream);
+
+    const chunks = [];
+    recorder.ondataavailable = (e) => {
+      if (e.data && e.data.size > 0) chunks.push(e.data);
+    };
+    recorder.onstop = () => {
+      const usedMime = recorder.mimeType || "video/webm";
+      const ext = usedMime.includes("mp4") ? "mp4" : "webm";
+      const blob = new Blob(chunks, { type: usedMime });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.style.display = "none";
+      a.href = url;
+      a.download = `${CFG.episodeCode}_9x16_en.${ext}`;
+      document.body.appendChild(a);
+      a.click();
+      setTimeout(() => {
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+      }, 250);
+      isRecording = false;
+    };
+
+    isRecording = true;
+    recorder.start();
+    setTimeout(() => {
+      if (recorder.state === "recording") {
+        try { recorder.requestData(); } catch (_) {}
+        setTimeout(() => {
+          if (recorder.state !== "inactive") recorder.stop();
+        }, 60);
+      }
+    }, exportDuration() * 1000 + 80);
+  }
+
+  // =========================================================================
+  // EXPORT MP4 FOTOGRAMA A FOTOGRAMA (WebCodecs, NO en tiempo real)
+  // =========================================================================
+  class MiniMp4Muxer {
+    constructor(o) {
+      this.w = o.width; this.h = o.height; this.fps = o.fps;
+      this.audio = o.audio || null;
+      this.v = []; this.vKey = []; this.avcC = null;
+      this.a = []; this.aDur = []; this.aDesc = null;
+    }
+    static _copyDesc(d) {
+      if (!d) return null;
+      const u = (d instanceof ArrayBuffer) ? new Uint8Array(d)
+        : new Uint8Array(d.buffer, d.byteOffset || 0, d.byteLength);
+      return new Uint8Array(u);
+    }
+    addVideo(chunk, meta) {
+      const d = new Uint8Array(chunk.byteLength); chunk.copyTo(d);
+      this.v.push(d); this.vKey.push(chunk.type === "key");
+      if (!this.avcC && meta && meta.decoderConfig && meta.decoderConfig.description) {
+        this.avcC = MiniMp4Muxer._copyDesc(meta.decoderConfig.description);
+      }
+    }
+    addAudio(chunk, meta) {
+      const d = new Uint8Array(chunk.byteLength); chunk.copyTo(d);
+      this.a.push(d);
+      const sr = this.audio.sampleRate;
+      this.aDur.push(Math.max(1, Math.round((chunk.duration || 0) * sr / 1e6)) || (this.audio.codec === "aac" ? 1024 : 960));
+      if (!this.aDesc && meta && meta.decoderConfig && meta.decoderConfig.description) {
+        this.aDesc = MiniMp4Muxer._copyDesc(meta.decoderConfig.description);
+      }
+    }
+    finalize() {
+      const cat = (arrs) => {
+        let n = 0; for (const a of arrs) n += a.length;
+        const out = new Uint8Array(n); let p = 0;
+        for (const a of arrs) { out.set(a, p); p += a.length; }
+        return out;
+      };
+      const U = (x) => (x instanceof Uint8Array ? x : Uint8Array.from(x));
+      const be32 = (n) => [(n >>> 24) & 255, (n >>> 16) & 255, (n >>> 8) & 255, n & 255];
+      const be16 = (n) => [(n >>> 8) & 255, n & 255];
+      const fcc = (s) => [...s].map(c => c.charCodeAt(0));
+      const box = (type, ...parts) => {
+        const body = cat(parts.map(U));
+        const out = new Uint8Array(8 + body.length);
+        out.set(be32(out.length), 0); out.set(fcc(type), 4); out.set(body, 8);
+        return out;
+      };
+      const full = (type, ver, flags, ...parts) =>
+        box(type, [ver, (flags >> 16) & 255, (flags >> 8) & 255, flags & 255], ...parts);
+      const MATRIX = [].concat(be32(0x00010000), be32(0), be32(0), be32(0), be32(0x00010000), be32(0), be32(0), be32(0), be32(0x40000000));
+
+      const fps = this.fps, nV = this.v.length, nA = this.a.length;
+      const hasA = !!(this.audio && nA > 0);
+      const sr = hasA ? this.audio.sampleRate : 48000;
+      const vTimescale = fps * 1000, vDelta = 1000;
+      const vDurTs = nV * vDelta;
+      const vDurMs = Math.round(nV * 1000 / fps);
+      let aTotal = 0; for (const d of this.aDur) aTotal += d;
+      const aDurMs = hasA ? Math.round(aTotal * 1000 / sr) : 0;
+      const movDurMs = Math.max(vDurMs, aDurMs);
+
+      const vCh = []; for (let i = 0; i < nV; i++) { const c = Math.floor(i / fps); (vCh[c] = vCh[c] || []).push(i); }
+      const aCh = []; let cum = 0;
+      for (let i = 0; i < nA; i++) { const c = Math.floor(cum / sr); (aCh[c] = aCh[c] || []).push(i); cum += this.aDur[i]; }
+      const nC = Math.max(vCh.length, hasA ? aCh.length : 0);
+      let local = 0;
+      const vOff = [], aOff = [], vCnt = [], aCnt = [];
+      const samples = [];
+      for (let c = 0; c < nC; c++) {
+        if (vCh[c]) { vOff.push(local); vCnt.push(vCh[c].length); for (const i of vCh[c]) { samples.push(this.v[i]); local += this.v[i].length; } }
+        if (hasA && aCh[c]) { aOff.push(local); aCnt.push(aCh[c].length); for (const i of aCh[c]) { samples.push(this.a[i]); local += this.a[i].length; } }
+      }
+      const mdatSize = local;
+
+      const rle = (arr) => { const out = []; for (const x of arr) { const l = out[out.length - 1]; if (l && l[1] === x) l[0]++; else out.push([1, x]); } return out; };
+      const stscBox = (counts) => {
+        const ent = []; let prev = -1;
+        counts.forEach((n, i) => { if (n !== prev) { ent.push(be32(i + 1), be32(n), be32(1)); prev = n; } });
+        return full("stsc", 0, 0, be32(ent.length / 3), ...ent);
+      };
+      const sttsBox = (pairs) => full("stts", 0, 0, be32(pairs.length), ...pairs.map(p => [].concat(be32(p[0]), be32(p[1]))));
+      const stszBox = (arrs) => full("stsz", 0, 0, be32(0), be32(arrs.length), ...arrs.map(a => be32(a.length)));
+      const stcoBox = (offs, base) => full("stco", 0, 0, be32(offs.length), ...offs.map(o => be32(base + o)));
+
+      const dinf = box("dinf", full("dref", 0, 0, be32(1), full("url ", 0, 1)));
+
+      const buildVideoTrak = (base) => {
+        const avc1 = box("avc1", new Uint8Array(6), be16(1), be16(0), be16(0), new Uint8Array(12),
+          be16(this.w), be16(this.h), be32(0x00480000), be32(0x00480000), be32(0), be16(1),
+          new Uint8Array(32), be16(0x18), be16(0xFFFF), box("avcC", this.avcC));
+        const keys = []; this.vKey.forEach((k, i) => { if (k) keys.push(i + 1); });
+        const stbl = box("stbl",
+          full("stsd", 0, 0, be32(1), avc1),
+          sttsBox([[nV, vDelta]]),
+          full("stss", 0, 0, be32(keys.length), ...keys.map(be32)),
+          stscBox(vCnt),
+          stszBox(this.v),
+          stcoBox(vOff, base));
+        return box("trak",
+          full("tkhd", 0, 7, be32(0), be32(0), be32(1), be32(0), be32(movDurMs), be32(0), be32(0), be16(0), be16(0), be16(0), be16(0), MATRIX, be32((this.w * 65536) >>> 0), be32((this.h * 65536) >>> 0)),
+          box("mdia",
+            full("mdhd", 0, 0, be32(0), be32(0), be32(vTimescale), be32(vDurTs), be16(0x55C4), be16(0)),
+            full("hdlr", 0, 0, be32(0), fcc("vide"), be32(0), be32(0), be32(0), [...fcc("VideoHandler"), 0]),
+            box("minf", full("vmhd", 0, 1, be16(0), be16(0), be16(0), be16(0)), dinf, stbl)));
+      };
+
+      const audioEntry = () => {
+        const ch = this.audio.channels;
+        let fourcc, ext;
+        if (this.audio.codec === "aac") {
+          fourcc = "mp4a";
+          let asc = this.aDesc;
+          if (!asc) {
+            const rates = [96000, 88200, 64000, 48000, 44100, 32000, 24000, 22050, 16000, 12000, 11025, 8000, 7350];
+            const idx = Math.max(0, rates.indexOf(sr));
+            asc = Uint8Array.from([(2 << 3) | (idx >> 1), ((idx & 1) << 7) | (ch << 3)]);
+          }
+          const dsi = [0x05, asc.length, ...asc];
+          const dcd = [0x04, 13 + dsi.length, 0x40, 0x15, 0, 0, 0, ...be32(192000), ...be32(128000), ...dsi];
+          const sl = [0x06, 1, 0x02];
+          const es = [0x03, 3 + dcd.length + sl.length, 0, 0, 0, ...dcd, ...sl];
+          ext = full("esds", 0, 0, es);
+        } else {
+          fourcc = "Opus";
+          let pre = 312, chn = ch;
+          const d = this.aDesc;
+          if (d && d.length >= 19 && fcc("OpusHead").every((c, i) => d[i] === c)) { chn = d[9]; pre = d[10] | (d[11] << 8); }
+          ext = box("dOps", [0, chn], be16(pre), be32(sr), be16(0), [0]);
+        }
+        return box(fourcc, new Uint8Array(6), be16(1), be32(0), be32(0), be16(ch), be16(16), be16(0), be16(0), be32((sr * 65536) >>> 0), ext);
+      };
+
+      const buildAudioTrak = (base) => {
+        const stbl = box("stbl",
+          full("stsd", 0, 0, be32(1), audioEntry()),
+          sttsBox(rle(this.aDur)),
+          stscBox(aCnt),
+          stszBox(this.a),
+          stcoBox(aOff, base));
+        return box("trak",
+          full("tkhd", 0, 7, be32(0), be32(0), be32(2), be32(0), be32(movDurMs), be32(0), be32(0), be16(0), be16(0), be16(0x0100), be16(0), MATRIX, be32(0), be32(0)),
+          box("mdia",
+            full("mdhd", 0, 0, be32(0), be32(0), be32(sr), be32(aTotal), be16(0x55C4), be16(0)),
+            full("hdlr", 0, 0, be32(0), fcc("soun"), be32(0), be32(0), be32(0), [...fcc("SoundHandler"), 0]),
+            box("minf", full("smhd", 0, 0, be16(0), be16(0)), dinf, stbl)));
+      };
+
+      const buildMoov = (base) => box("moov",
+        full("mvhd", 0, 0, be32(0), be32(0), be32(1000), be32(movDurMs), be32(0x00010000), be16(0x0100), be16(0), be32(0), be32(0), MATRIX, new Uint8Array(24), be32(hasA ? 3 : 2)),
+        buildVideoTrak(base),
+        ...(hasA ? [buildAudioTrak(base)] : []));
+
+      const ftyp = box("ftyp", fcc("isom"), be32(512), fcc("isom"), fcc("iso2"), fcc("avc1"), fcc("mp41"));
+      const moovLen = buildMoov(0).length;
+      const base = ftyp.length + moovLen + 8;
+      const moov = buildMoov(base);
+      const mdatHdr = Uint8Array.from([...be32(mdatSize + 8), ...fcc("mdat")]);
+      return new Blob([ftyp, moov, mdatHdr, ...samples], { type: "video/mp4" });
+    }
+  }
+
+  function exportDuration() {
+    if (typeof DURATION !== "undefined") return DURATION;
+    return CFG.duration;
+  }
+
+  async function renderOfflineAudio(sr) {
+    const oc = new OfflineAudioContext(2, Math.ceil(exportDuration() * sr), sr);
+    let fakeNow = 0;
+    Object.defineProperty(oc, "currentTime", { get: () => fakeNow, configurable: true });
+    Object.defineProperty(oc, "state", { get: () => "running", configurable: true });
+
+    const saved = Object.assign({}, soundEngine);
+    const savedFlags = { paused, manualHold, simTime };
+    try {
+      for (const k of Object.keys(soundEngine)) soundEngine[k] = null;
+      soundEngine.enabled = false; soundEngine.prevSimTime = 0; soundEngine.lastDetentId = "";
+      initAudioEngine(oc);
+      paused = false; manualHold = null;
+      const STEP = 1 / 60;
+      for (let k = 0; k * STEP < exportDuration(); k++) {
+        fakeNow = k * STEP;
+        updateSoundEffects(getStateAtTime(fakeNow));
+      }
+    } finally {
+      Object.assign(soundEngine, saved);
+      paused = savedFlags.paused; manualHold = savedFlags.manualHold; simTime = savedFlags.simTime;
+    }
+    return await oc.startRendering();
+  }
+
+  function exportFileName(title) {
+    const t = String(title || "");
+    const m = t.match(/LAB-\d+-\d+_[A-Za-z0-9]+_[A-Za-z0-9]+/);
+    if (m) return m[0] + ".mp4";
+    if (typeof CFG !== "undefined" && CFG) {
+      const f = CFG.exportFilename || CFG.downloadFilename || CFG.outputFilename;
+      if (f) return String(f).replace(/\.[A-Za-z0-9]+$/, "") + ".mp4";
+      if (CFG.episodeCode) return CFG.episodeCode + "_9x16_en.mp4";
+    }
+    const code = t.split(/\s+[—–-]\s+/)[0].trim().replace(/[^\w.\-]+/g, "_");
+    return (code || "kine-lab") + ".mp4";
+  }
+
+  async function exportMp4Offline() {
+    const FPS = 60, W = canvas.width, H = canvas.height, N = Math.round(exportDuration() * FPS), SR = 48000;
+
+    let vCfg = null;
+    for (const codec of ["avc1.64002A", "avc1.640032", "avc1.640033", "avc1.4D002A", "avc1.42E02A"]) {
+      const cfg = { codec, width: W, height: H, bitrate: 12_000_000, framerate: FPS, latencyMode: "quality", avc: { format: "avc" } };
+      try { if ((await VideoEncoder.isConfigSupported(cfg)).supported) { vCfg = cfg; break; } } catch (_) {}
+    }
+    if (!vCfg) return false;
+    let aKind = null, aCfg = null;
+    for (const [kind, codec] of [["aac", "mp4a.40.2"], ["opus", "opus"]]) {
+      const cfg = { codec, sampleRate: SR, numberOfChannels: 2, bitrate: 128000 };
+      try { if ((await AudioEncoder.isConfigSupported(cfg)).supported) { aKind = kind; aCfg = cfg; break; } } catch (_) {}
+    }
+    if (!aKind) return false;
+
+    exporting = true;
+    const baseTitle = document.title;
+    try {
+      document.title = "⏳ Renderizando audio…";
+      const abuf = await renderOfflineAudio(SR);
+
+      const muxer = new MiniMp4Muxer({ width: W, height: H, fps: FPS, audio: { codec: aKind, sampleRate: SR, channels: 2 } });
+      let encError = null;
+      const venc = new VideoEncoder({ output: (c, m) => muxer.addVideo(c, m), error: (e) => { encError = e; } });
+      venc.configure(vCfg);
+      const aenc = new AudioEncoder({ output: (c, m) => muxer.addAudio(c, m), error: (e) => { encError = e; } });
+      aenc.configure(aCfg);
+
+      const L = abuf.getChannelData(0), R = abuf.getChannelData(abuf.numberOfChannels > 1 ? 1 : 0);
+      const CH = 4800;
+      for (let off = 0; off < abuf.length; off += CH) {
+        const n = Math.min(CH, abuf.length - off);
+        const data = new Float32Array(n * 2);
+        data.set(L.subarray(off, off + n), 0); data.set(R.subarray(off, off + n), n);
+        const ad = new AudioData({ format: "f32-planar", sampleRate: SR, numberOfFrames: n, numberOfChannels: 2, timestamp: Math.round(off * 1e6 / SR), data });
+        aenc.encode(ad); ad.close();
+      }
+
+      for (let i = 0; i < N; i++) {
+        if (encError) throw encError;
+        drawFrame(getStateAtTime(i / FPS));
+        const frame = new VideoFrame(canvas, { timestamp: Math.round(i * 1e6 / FPS), duration: Math.round(1e6 / FPS) });
+        venc.encode(frame, { keyFrame: i % FPS === 0 });
+        frame.close();
+        while (venc.encodeQueueSize > 6) await new Promise(r => setTimeout(r, 2));
+        if (i % 12 === 0) {
+          document.title = `⏳ Exportando MP4… ${Math.round(100 * i / N)}%`;
+          await new Promise(r => setTimeout(r, 0));
+        }
+      }
+      await venc.flush(); await aenc.flush();
+      venc.close(); aenc.close();
+      if (encError) throw encError;
+
+      const blob = muxer.finalize();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.style.display = "none"; a.href = url; a.download = exportFileName(baseTitle);
+      document.body.appendChild(a); a.click();
+      setTimeout(() => { document.body.removeChild(a); URL.revokeObjectURL(url); }, 1000);
+      return true;
+    } finally {
+      exporting = false; lastTs = null; simTime = 0;
+      document.title = baseTitle;
+    }
+  }
+
+  let exportBusy = false;
+  async function start14sRecording() {
+    if (isRecording || exportBusy) return;
+    exportBusy = true;
+    let done = false;
+    try {
+      if (window.VideoEncoder && window.AudioEncoder && window.VideoFrame && window.AudioData && window.OfflineAudioContext) {
+        done = await exportMp4Offline();
+      }
+    } catch (err) {
+      console.warn("Export offline falló, uso grabación en tiempo real:", err);
+    }
+    exportBusy = false;
+    if (!done) startRealtimeRecording();
+  }
+
+  // Headless keyboard shortcuts: [R] Record 14s MP4 | [M] Mute | [Space] Pause | [1/2/3/0] Key States
+  window.addEventListener("keydown", (e) => {
+    const key = e.key.toLowerCase();
+    if (key === "r") {
+      start14sRecording();
+    } else if (key === "m") {
+      if (!soundEngine.ctx) {
+        initAudioEngine();
+      } else if (soundEngine.enabled) {
+        soundEngine.enabled = false;
+        const now = soundEngine.ctx.currentTime;
+        soundEngine.aeroGain.gain.setTargetAtTime(0, now, 0.04);
+        soundEngine.gearGain.gain.setTargetAtTime(0, now, 0.04);
+        soundEngine.servoGain.gain.setTargetAtTime(0, now, 0.04);
+      } else {
+        initAudioEngine();
+      }
+    } else if (e.code === "Space") {
+      e.preventDefault();
+      initAudioEngine();
+      manualHold = null;
+      paused = !paused;
+    } else if (key === "1") {
+      initAudioEngine();
+      manualHold = CFG.keyTimes.pos1;
+      playMechanicalDetent(760, 185, 0.14);
+    } else if (key === "2") {
+      initAudioEngine();
+      manualHold = CFG.keyTimes.pos2;
+      playMechanicalDetent(840, 195, 0.14);
+    } else if (key === "3") {
+      initAudioEngine();
+      manualHold = CFG.keyTimes.pos3;
+      playMechanicalDetent(980, 220, 0.17);
+    } else if (key === "0") {
+      initAudioEngine();
+      manualHold = null;
+      paused = false;
+    }
+  });
+
+  // ==================== [ZONE 2: EPISODE MODULE — EDITABLE] ====================
+  const CFG = {
+    episodeCode: "LAB-020-01",
+    exportFilename: "LAB-020-01_9x16_en.mp4",
+    systemTitle: "Offshore Wind Turbine Drivetrain",
+    standard: "IEC 61400-1 / IEC 61400-3",
+    modelingMode: "Calibrated Real-World Design",
+    duration: 14.0,
+    timeScaleFactor: 2.5,
+    timeScaleLabel: "2.5× slower",
+
+    // Key hold timestamps (s)
+    keyTimes: {
+      pos1: 2.0,   // 0.0 - 4.4 s: v_wind = 11.0 m/s, beta = 0.0°, P_elec = 15.0 MW
+      pos2: 6.8,   // 4.4 - 9.2 s: v_wind = 22.0 m/s, beta = +21.5°, P_elec = 15.0 MW
+      pos3: 11.4   // 9.2 - 14.0 s: v_wind = 32.0 m/s, beta = +88.0°, P_elec = 0.0 MW
+    },
+
+    // Real 15 MW Offshore Reference Turbine Specifications (Generic KINE lab)
+    ratedPowerMw: 15.0,
+    rotorDiameterM: 236.0,
+    bladeLengthM: 115.0,
+    hubRadiusM: 3.0,
+    hubHeightM: 150.0,
+    sweptAreaM2: 43744.0,        // pi * 118^2 = 43,743.5 m²
+    airDensityKgM3: 1.225,       // Sea-level standard air density
+    cutInWindMs: 3.0,
+    ratedWindMs: 11.0,
+    cutOutWindMs: 25.0,
+    stormGustWindMs: 32.0,
+    galeWindMs: 22.0,
+
+    // Drivetrain & 3-Stage Planetary Gearbox Specifications
+    gearboxRatio: 100.0,         // 1:100 speed-up ratio
+    ratedRotorRpm: 7.50,
+    ratedGenRpm: 750.0,
+    idleRotorRpm: 0.40,
+    idleGenRpm: 40.0,
+    ratedTorqueMnm: 20.12,       // P_aero / omega_rotor = 15.806 MW / 0.7854 rad/s
+    drivetrainEff: 0.949,        // 94.9% mechanical-electrical efficiency
+    cpRated: 0.443,              // Optimal power coefficient at beta = 0.0°
+    cpGale22: 0.055,             // Regulated power coefficient at 22.0 m/s, beta = +21.5°
+    pitchRatedDeg: 0.0,
+    pitchGale22Deg: 21.5,
+    pitchFeatherDeg: 88.0,
+
+    // Custom Iteration 2 Layout Geometry (1080x1920)
+    ovX: 96,
+    ovY: 248,
+    ovW: 888,
+    ovH: 882,
+    horizonY: 820,
+    seabedY: 1055,
+    hubCx: 375,
+    hubCy: 555,
+    rotorR: 270,
+    reticleR: 30,
+
+    // Compact Lower-Left Circular Detail Lens
+    lensCx: 300,
+    lensCy: 1535,
+    lensR: 204,
+
+    // Lower-Right Synchronized Chart Bounds & Axes
+    chartX: 576,
+    chartY: 1355,
+    chartW: 356,
+    chartH: 355,
+    vWindMax: 35.0,
+    powerMaxMw: 18.0,
+    pitchMaxDeg: 90.0,
+    maxCenteredTextW: 960,
+    maxEqWidth: 888
+  };
+
+  function clamp(v, min, max) {
+    return Math.max(min, Math.min(max, v));
+  }
+
+  function lerp(a, b, u) {
+    return a + (b - a) * u;
+  }
+
+  function smoothstep(t0, t1, t) {
+    const u = clamp((t - t0) / (t1 - t0), 0, 1);
+    return u * u * (3 - 2 * u);
+  }
+
+  function smoothstepDeriv(t0, t1, t) {
+    if (t <= t0 || t >= t1) return 0;
+    const span = t1 - t0;
+    const u = (t - t0) / span;
+    return (6 * u * (1 - u)) / span;
+  }
+
+  function transitionPulse(t, tStart, span = 1.4) {
+    if (t < tStart || t > tStart + span) return 0;
+    return Math.sin(((t - tStart) / span) * Math.PI);
+  }
+
+  // Steady-state pitch curve beta(v) for wind speed v in [0, 35] m/s
+  function steadyPitchDeg(v) {
+    if (v <= CFG.ratedWindMs) return 0.0;
+    if (v <= CFG.cutOutWindMs) {
+      const u = (v - CFG.ratedWindMs) / (CFG.galeWindMs - CFG.ratedWindMs);
+      return CFG.pitchGale22Deg * Math.pow(u, 0.86);
+    }
+    return CFG.pitchFeatherDeg;
+  }
+
+  // Steady-state electrical power curve P_elec(v) for wind speed v in [0, 35] m/s
+  function steadyElecPowerMw(v) {
+    if (v < CFG.cutInWindMs || v > CFG.cutOutWindMs) return 0.0;
+    if (v <= CFG.ratedWindMs) {
+      const pWindW = 0.5 * CFG.airDensityKgM3 * CFG.sweptAreaM2 * Math.pow(v, 3);
+      const pElecMw = (pWindW * CFG.cpRated * CFG.drivetrainEff) / 1e6;
+      return Math.min(CFG.ratedPowerMw, pElecMw);
+    }
+    return CFG.ratedPowerMw;
+  }
+
+  // Instantaneous wind, pitch, and drivetrain state at time t
+  function evalRawAtTime(t) {
+    let vWind = CFG.ratedWindMs;
+    let betaDeg = CFG.pitchRatedDeg;
+    let betaRateDegPerSec = 0;
+    let nRotorRpm = CFG.ratedRotorRpm;
+    let phase = "Pos 1: Rated Power";
+    let mode = "blue";
+
+    if (t < 3.2) {
+      vWind = CFG.ratedWindMs;
+      betaDeg = CFG.pitchRatedDeg;
+      betaRateDegPerSec = 0;
+      nRotorRpm = CFG.ratedRotorRpm;
+      phase = "Pos 1: Rated Power";
+      mode = "blue";
+    } else if (t < 4.7) {
+      const k = smoothstep(3.2, 4.7, t);
+      const dk = smoothstepDeriv(3.2, 4.7, t);
+      vWind = lerp(CFG.ratedWindMs, CFG.galeWindMs, k);
+      betaDeg = lerp(CFG.pitchRatedDeg, CFG.pitchGale22Deg, k);
+      betaRateDegPerSec = (CFG.pitchGale22Deg - CFG.pitchRatedDeg) * dk;
+      nRotorRpm = CFG.ratedRotorRpm;
+      phase = "Pos 2: Active Pitch Reg.";
+      mode = "blue";
+    } else if (t < 8.0) {
+      vWind = CFG.galeWindMs;
+      betaDeg = CFG.pitchGale22Deg;
+      betaRateDegPerSec = 0;
+      nRotorRpm = CFG.ratedRotorRpm;
+      phase = "Pos 2: Active Pitch Reg.";
+      mode = "blue";
+    } else if (t < 9.6) {
+      const k = smoothstep(8.0, 9.6, t);
+      vWind = lerp(CFG.galeWindMs, CFG.stormGustWindMs, k);
+      const kFeather = smoothstep(8.35, 9.45, t);
+      const dkFeather = smoothstepDeriv(8.35, 9.45, t);
+      betaDeg = lerp(CFG.pitchGale22Deg, CFG.pitchFeatherDeg, kFeather);
+      betaRateDegPerSec = (CFG.pitchFeatherDeg - CFG.pitchGale22Deg) * dkFeather;
+      const kBrake = smoothstep(8.50, 9.60, t);
+      nRotorRpm = lerp(CFG.ratedRotorRpm, CFG.idleRotorRpm, kBrake);
+      phase = vWind > CFG.cutOutWindMs ? "Pos 3: Storm Feathering" : "Pos 2: Active Pitch Reg.";
+      mode = vWind > CFG.cutOutWindMs ? "red" : "blue";
+    } else if (t < 12.4) {
+      vWind = CFG.stormGustWindMs;
+      betaDeg = CFG.pitchFeatherDeg;
+      betaRateDegPerSec = 0;
+      nRotorRpm = CFG.idleRotorRpm;
+      phase = "Pos 3: Storm Feathering";
+      mode = "red";
+    } else {
+      const k = smoothstep(12.4, 14.0, t);
+      const dk = smoothstepDeriv(12.4, 14.0, t);
+      vWind = lerp(CFG.stormGustWindMs, CFG.ratedWindMs, k);
+      betaDeg = lerp(CFG.pitchFeatherDeg, CFG.pitchRatedDeg, k);
+      betaRateDegPerSec = (CFG.pitchRatedDeg - CFG.pitchFeatherDeg) * dk;
+      nRotorRpm = lerp(CFG.idleRotorRpm, CFG.ratedRotorRpm, k);
+      phase = vWind > CFG.cutOutWindMs ? "Pos 3: Storm Feathering" : "Pos 1: Rated Power";
+      mode = vWind > CFG.cutOutWindMs ? "red" : "blue";
+    }
+
+    const pWindMw = (0.5 * CFG.airDensityKgM3 * CFG.sweptAreaM2 * Math.pow(vWind, 3)) / 1e6;
+    const targetAeroRatedMw = CFG.ratedPowerMw / CFG.drivetrainEff;
+
+    let cp = 0.0;
+    let pAeroMw = 0.0;
+    let pElecMw = 0.0;
+
+    if (vWind <= CFG.cutOutWindMs && betaDeg < 60.0) {
+      if (vWind <= CFG.ratedWindMs + 0.05) {
+        cp = CFG.cpRated;
+        pAeroMw = pWindMw * cp;
+        pElecMw = Math.min(CFG.ratedPowerMw, pAeroMw * CFG.drivetrainEff);
+      } else {
+        pAeroMw = targetAeroRatedMw;
+        cp = pAeroMw / pWindMw;
+        pElecMw = CFG.ratedPowerMw;
+      }
+    } else {
+      const featherFactor = Math.max(0, 1 - (betaDeg - 25.0) / (CFG.pitchFeatherDeg - 25.0));
+      cp = Math.max(0, 0.012 * featherFactor * featherFactor);
+      pAeroMw = pWindMw * cp * 0.05;
+      if (betaDeg >= 85.0) {
+        cp = 0.0;
+        pAeroMw = 0.0;
+      }
+      pElecMw = 0.0;
+    }
+
+    const nGenRpm = nRotorRpm * CFG.gearboxRatio;
+    const omegaRotorRadS = (nRotorRpm * 2 * Math.PI) / 60.0;
+    const torqueMnm = omegaRotorRadS > 0.12 ? (pAeroMw / omegaRotorRadS) : 0.0;
+
+    return {
+      vWind,
+      betaDeg,
+      betaRateDegPerSec,
+      cp,
+      pAeroMw,
+      pElecMw,
+      nRotorRpm,
+      nGenRpm,
+      torqueMnm,
+      phase,
+      mode
+    };
+  }
+
+  // Pre-integrate visual rotor angle and wind travel over [0, 14.0] s so t = 14.0 s
+  // lands on exact periodic multiples for a 100% seamless loop
+  const KIN_LUT = (() => {
+    const steps = 420;
+    const dt = CFG.duration / steps;
+    const rawAngles = new Float64Array(steps + 1);
+    const rawWindDist = new Float64Array(steps + 1);
+    let accAng = 0;
+    let accWind = 0;
+    for (let i = 0; i < steps; i++) {
+      const r0 = evalRawAtTime(i * dt);
+      const r1 = evalRawAtTime((i + 1) * dt);
+      const w0 = (r0.nRotorRpm * 2 * Math.PI) / (60.0 * CFG.timeScaleFactor);
+      const w1 = (r1.nRotorRpm * 2 * Math.PI) / (60.0 * CFG.timeScaleFactor);
+      accAng += 0.5 * (w0 + w1) * dt;
+      accWind += 0.5 * (r0.vWind + r1.vWind) * dt;
+      rawAngles[i + 1] = accAng;
+      rawWindDist[i + 1] = accWind;
+    }
+    const twoThirdsPi = (2 * Math.PI) / 3;
+    const targetTotalAng = Math.max(twoThirdsPi, Math.round(accAng / twoThirdsPi) * twoThirdsPi);
+    const angScale = accAng > 0 ? (targetTotalAng / accAng) : 1.0;
+
+    const windNormScale = accWind > 0 ? (1.0 / accWind) : 0.0;
+    for (let i = 0; i <= steps; i++) {
+      rawAngles[i] *= angScale;
+      rawWindDist[i] *= windNormScale;
+    }
+    return { steps, dt, angles: rawAngles, windNorm: rawWindDist };
+  })();
+
+  function getIntegralsAtTime(t) {
+    const tc = ((t % CFG.duration) + CFG.duration) % CFG.duration;
+    const f = tc / KIN_LUT.dt;
+    const i0 = Math.min(KIN_LUT.steps - 1, Math.floor(f));
+    const u = f - i0;
+    return {
+      rotorAngleRad: lerp(KIN_LUT.angles[i0], KIN_LUT.angles[i0 + 1], u),
+      windTravelNorm: lerp(KIN_LUT.windNorm[i0], KIN_LUT.windNorm[i0 + 1], u)
+    };
+  }
+
+  function getStateAtTime(t) {
+    const tc = ((t % CFG.duration) + CFG.duration) % CFG.duration;
+    const raw = evalRawAtTime(tc);
+    const integrals = getIntegralsAtTime(tc);
+    const sunAngleRad = integrals.rotorAngleRad * 4.0;
+    const wavePhase = integrals.windTravelNorm * Math.PI * 16.0;
+    const windPhase = integrals.windTravelNorm * 12.0;
+    const cloudNorm = integrals.windTravelNorm;
+
+    const focusEmphasis = Math.max(
+      transitionPulse(tc, 3.20, 1.5),
+      transitionPulse(tc, 8.35, 1.5),
+      transitionPulse(tc, 12.40, 1.5)
+    );
+
+    return {
+      t: tc,
+      ...raw,
+      rotorAngleRad: integrals.rotorAngleRad,
+      sunAngleRad,
+      wavePhase,
+      windPhase,
+      cloudNorm,
+      focusEmphasis
+    };
+  }
+
+  // =========================================================================
+  // TYPOGRAPHY & REAL SUBSCRIPT RENDERERS (ZERO LITERAL '_' ON CANVAS)
+  // =========================================================================
+  function parseSubTokens(text) {
+    const str = String(text);
+    const runs = [];
+    const re = /([A-Za-z0-9\u0370-\u03FF]+)_\{([^}]+)\}|([A-Za-z0-9\u0370-\u03FF]+)_([A-Za-z0-9]+)/g;
+    let lastIdx = 0;
+    let match;
+    while ((match = re.exec(str)) !== null) {
+      if (match.index > lastIdx) {
+        runs.push({ text: str.slice(lastIdx, match.index), sub: false });
+      }
+      const baseSym = match[1] !== undefined ? match[1] : match[3];
+      const subSym = match[2] !== undefined ? match[2] : match[4];
+      runs.push({ text: baseSym, sub: false });
+      runs.push({ text: subSym, sub: true });
+      lastIdx = re.lastIndex;
+    }
+    if (lastIdx < str.length) {
+      runs.push({ text: str.slice(lastIdx), sub: false });
+    }
+    return runs;
+  }
+
+  function measureSubText(ctx, text, opts = {}) {
+    const weight = opts.weight || "400";
+    const style = opts.style || "normal";
+    const size = opts.size || 20;
+    const family = opts.family || SERIF;
+    const subSize = size * 0.72;
+    const runs = parseSubTokens(text);
+
+    ctx.save();
+    let totalW = 0;
+    for (const r of runs) {
+      ctx.font = `${style} ${weight} ${r.sub ? subSize : size}px ${family}`;
+      totalW += ctx.measureText(r.text).width;
+    }
+    ctx.restore();
+    return totalW;
+  }
+
+  function drawSubText(ctx, text, x, y, opts = {}) {
+    const weight = opts.weight || "400";
+    const style = opts.style || "normal";
+    const size = opts.size || 20;
+    const family = opts.family || SERIF;
+    const color = opts.color || INK;
+    const align = opts.align || "left";
+    const subSize = size * 0.72;
+    const subDrop = size * 0.22;
+    const runs = parseSubTokens(text);
+
+    ctx.save();
+    let totalW = 0;
+    const widths = runs.map(r => {
+      ctx.font = `${style} ${weight} ${r.sub ? subSize : size}px ${family}`;
+      const w = ctx.measureText(r.text).width;
+      totalW += w;
+      return w;
+    });
+
+    let curX = x;
+    if (align === "center") curX = x - totalW * 0.5;
+    else if (align === "right") curX = x - totalW;
+
+    ctx.textAlign = "left";
+    ctx.fillStyle = color;
+    for (let i = 0; i < runs.length; i++) {
+      const r = runs[i];
+      ctx.font = `${style} ${weight} ${r.sub ? subSize : size}px ${family}`;
+      ctx.fillText(r.text, curX, r.sub ? y + subDrop : y);
+      curX += widths[i];
+    }
+    ctx.restore();
+    return totalW;
+  }
+
+  function drawFittedCenteredSubText(text, cx, y, maxW, startPx, weight = "400", style = "normal", color = INK, minPx = 17) {
+    let px = startPx;
+    while (px > minPx && measureSubText(ctx, text, { weight, style, size: px, family: SERIF }) > maxW) {
+      px -= 1;
+    }
+    drawSubText(ctx, text, cx, y, { weight, style, size: px, family: SERIF, color, align: "center" });
+  }
+
+  // =========================================================================
+  // CAD & GEOMETRY PRIMITIVES (INVOLUTE GEARS, FASTENERS, VECTORS, HATCHING)
+  // =========================================================================
+  function drawArrow(x1, y1, x2, y2, color, lw = 2.6, head = 8.8) {
+    const ang = Math.atan2(y2 - y1, x2 - x1);
+    ctx.save();
+    ctx.strokeStyle = color;
+    ctx.fillStyle = color;
+    ctx.lineWidth = lw;
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.moveTo(x1, y1);
+    ctx.lineTo(x2, y2);
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.moveTo(x2, y2);
+    ctx.lineTo(x2 - head * Math.cos(ang - 0.38), y2 - head * Math.sin(ang - 0.38));
+    ctx.lineTo(x2 - head * Math.cos(ang + 0.38), y2 - head * Math.sin(ang + 0.38));
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function getExternalTangents(x1, y1, r1, x2, y2, r2) {
+    const dx = x2 - x1;
+    const dy = y2 - y1;
+    const D = Math.hypot(dx, dy);
+    const theta = Math.atan2(dy, dx);
+    const cosAlpha = Math.max(-1, Math.min(1, (r1 - r2) / D));
+    const alpha = Math.acos(cosAlpha);
+
+    const phi1 = theta + alpha;
+    const phi2 = theta - alpha;
+
+    return [
+      {
+        a: { x: x1 + r1 * Math.cos(phi1), y: y1 + r1 * Math.sin(phi1) },
+        b: { x: x2 + r2 * Math.cos(phi1), y: y2 + r2 * Math.sin(phi1) }
+      },
+      {
+        a: { x: x1 + r1 * Math.cos(phi2), y: y1 + r1 * Math.sin(phi2) },
+        b: { x: x2 + r2 * Math.cos(phi2), y: y2 + r2 * Math.sin(phi2) }
+      }
+    ];
+  }
+
+  function fillHatchedPolygon(pts, fillCol = HATCH_BG, lineCol = HATCH_LINE, step = 14) {
+    ctx.save();
+    ctx.beginPath();
+    pts.forEach((p, i) => (i === 0 ? ctx.moveTo(p[0], p[1]) : ctx.lineTo(p[0], p[1])));
+    ctx.closePath();
+    ctx.fillStyle = fillCol;
+    ctx.fill();
+    ctx.clip();
+
+    let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+    for (const [x, y] of pts) {
+      if (x < minX) minX = x;
+      if (x > maxX) maxX = x;
+      if (y < minY) minY = y;
+      if (y > maxY) maxY = y;
+    }
+    const spanY = maxY - minY + 20;
+    ctx.strokeStyle = lineCol;
+    ctx.lineWidth = 1.35;
+    for (let s = minX - 20; s < maxX + spanY + 20; s += step) {
+      ctx.beginPath();
+      ctx.moveTo(s, minY - 10);
+      ctx.lineTo(s - spanY, maxY + 10);
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    ctx.save();
+    ctx.beginPath();
+    pts.forEach((p, i) => (i === 0 ? ctx.moveTo(p[0], p[1]) : ctx.lineTo(p[0], p[1])));
+    ctx.closePath();
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.8;
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  /**
+   * Traces an external involute spur gear (pressure angle 20°, shared pitch circle
+   * R_p = 0.5 * mod * teeth) centered at (cx, cy). Tooth j centerline is at
+   * rotAngle + j * (2π / teeth).
+   */
+  function traceExternalInvoluteGear(ctx, cx, cy, teeth, mod, rotAngle) {
+    const rPitch = 0.5 * mod * teeth;
+    const alpha0 = (20 * Math.PI) / 180;
+    const rBase = rPitch * Math.cos(alpha0);
+    const rAdd = rPitch + 0.95 * mod;
+    const rDed = Math.max(1.5, rPitch - 1.15 * mod);
+    const invAlpha0 = Math.tan(alpha0) - alpha0;
+    const halfPitchTooth = (Math.PI / (2 * teeth)) * 0.962;
+    const pitchStep = (Math.PI * 2) / teeth;
+    const rStart = Math.max(rBase, rDed);
+    const steps = 4;
+
+    const halfAngleAtR = (r) => {
+      const phi = Math.acos(Math.min(1, rBase / r));
+      const invPhi = Math.tan(phi) - phi;
+      return halfPitchTooth + invAlpha0 - invPhi;
+    };
+
+    ctx.beginPath();
+    for (let j = 0; j < teeth; j++) {
+      const thetaC = rotAngle + j * pitchStep;
+      const aValleyLeft = thetaC - pitchStep * 0.5;
+      const aRootLeft = thetaC - halfAngleAtR(rStart);
+
+      const pV0x = cx + rDed * Math.cos(aValleyLeft);
+      const pV0y = cy + rDed * Math.sin(aValleyLeft);
+      if (j === 0) ctx.moveTo(pV0x, pV0y);
+      else ctx.lineTo(pV0x, pV0y);
+
+      if (rDed < rBase) {
+        ctx.lineTo(cx + rDed * Math.cos(aRootLeft), cy + rDed * Math.sin(aRootLeft));
+        ctx.lineTo(cx + rBase * Math.cos(aRootLeft), cy + rBase * Math.sin(aRootLeft));
+      } else {
+        ctx.lineTo(cx + rDed * Math.cos(aRootLeft), cy + rDed * Math.sin(aRootLeft));
+      }
+
+      for (let s = 1; s <= steps; s++) {
+        const r = rStart + ((rAdd - rStart) * s) / steps;
+        const a = thetaC - halfAngleAtR(r);
+        ctx.lineTo(cx + r * Math.cos(a), cy + r * Math.sin(a));
+      }
+
+      const aTipRight = thetaC + halfAngleAtR(rAdd);
+      ctx.lineTo(cx + rAdd * Math.cos(aTipRight), cy + rAdd * Math.sin(aTipRight));
+
+      for (let s = steps - 1; s >= 0; s--) {
+        const r = rStart + ((rAdd - rStart) * s) / steps;
+        const a = thetaC + halfAngleAtR(r);
+        ctx.lineTo(cx + r * Math.cos(a), cy + r * Math.sin(a));
+      }
+
+      if (rDed < rBase) {
+        const aRootRight = thetaC + halfAngleAtR(rStart);
+        ctx.lineTo(cx + rDed * Math.cos(aRootRight), cy + rDed * Math.sin(aRootRight));
+      }
+    }
+    ctx.closePath();
+  }
+
+  /**
+   * Traces an internal involute ring gear (pressure angle 20°, shared pitch circle
+   * R_p = 0.5 * mod * teeth) inside an outer housing circle of radius rOuterHousing.
+   * Internal tooth j centerline is at rotAngle + j * (2π / teeth).
+   */
+  function traceInternalRingGear(ctx, cx, cy, teeth, mod, rOuterHousing, rotAngle) {
+    const rPitch = 0.5 * mod * teeth;
+    const alpha0 = (20 * Math.PI) / 180;
+    const rBase = rPitch * Math.cos(alpha0);
+    const rTipIn = rPitch - 0.95 * mod;
+    const rRootOut = rPitch + 1.15 * mod;
+    const invAlpha0 = Math.tan(alpha0) - alpha0;
+    const halfPitchTooth = (Math.PI / (2 * teeth)) * 0.962;
+    const pitchStep = (Math.PI * 2) / teeth;
+    const steps = 4;
+
+    const halfAngleAtR = (r) => {
+      const phi = Math.acos(Math.min(1, rBase / r));
+      const invPhi = Math.tan(phi) - phi;
+      return halfPitchTooth - invAlpha0 + invPhi;
+    };
+
+    ctx.beginPath();
+    ctx.arc(cx, cy, rOuterHousing, 0, Math.PI * 2, false);
+
+    for (let j = teeth - 1; j >= 0; j--) {
+      const thetaC = rotAngle + j * pitchStep;
+      const aValleyRight = thetaC + pitchStep * 0.5;
+      const aRootRight = thetaC + halfAngleAtR(rRootOut);
+
+      const pStartX = cx + rRootOut * Math.cos(aValleyRight);
+      const pStartY = cy + rRootOut * Math.sin(aValleyRight);
+      if (j === teeth - 1) ctx.moveTo(pStartX, pStartY);
+      else ctx.lineTo(pStartX, pStartY);
+
+      ctx.lineTo(cx + rRootOut * Math.cos(aRootRight), cy + rRootOut * Math.sin(aRootRight));
+
+      for (let s = 1; s <= steps; s++) {
+        const r = rRootOut - ((rRootOut - rTipIn) * s) / steps;
+        const a = thetaC + halfAngleAtR(r);
+        ctx.lineTo(cx + r * Math.cos(a), cy + r * Math.sin(a));
+      }
+
+      const aTipLeft = thetaC - halfAngleAtR(rTipIn);
+      ctx.lineTo(cx + rTipIn * Math.cos(aTipLeft), cy + rTipIn * Math.sin(aTipLeft));
+
+      for (let s = steps - 1; s >= 0; s--) {
+        const r = rRootOut - ((rRootOut - rTipIn) * s) / steps;
+        const a = thetaC - halfAngleAtR(r);
+        ctx.lineTo(cx + r * Math.cos(a), cy + r * Math.sin(a));
+      }
+    }
+    ctx.closePath();
+  }
+
+  /**
+   * Renders a machined CAD socket cap screw with chamfered metallic head and hex recess.
+   */
+  function drawCadSocketBolt(ctx, x, y, r) {
+    ctx.save();
+    const g = ctx.createRadialGradient(x - r * 0.3, y - r * 0.3, r * 0.1, x, y, r);
+    g.addColorStop(0, "#F7F9FC");
+    g.addColorStop(0.65, "#9AA3B0");
+    g.addColorStop(1, "#4B525C");
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fillStyle = g;
+    ctx.fill();
+    ctx.lineWidth = 0.85;
+    ctx.strokeStyle = INK;
+    ctx.stroke();
+
+    ctx.beginPath();
+    for (let k = 0; k < 6; k++) {
+      const a = (k * Math.PI) / 3;
+      const px = x + r * 0.48 * Math.cos(a);
+      const py = y + r * 0.48 * Math.sin(a);
+      if (k === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+    ctx.fillStyle = "#23272E";
+    ctx.fill();
+    ctx.restore();
+  }
+
+  // =========================================================================
+  // BAND 1: EDITORIAL HEADER & KINETIA LOCKUP (y = 0 .. 230)
+  // =========================================================================
+  function renderHeader() {
+    drawFittedCenteredSubText(
+      "Keeping a 15 MW offshore wind turbine safe in storm gusts:",
+      540, 74, CFG.maxCenteredTextW, 41, "400", "normal", INK, 34
+    );
+    drawFittedCenteredSubText(
+      "locking the rotor with friction brakes, or active blade pitch feathering?",
+      540, 122, CFG.maxCenteredTextW, 41, "400", "normal", INK, 31
+    );
+    drawFittedCenteredSubText(
+      `15 MW offshore turbine (Ø236 m rotor, 1:100 planetary gearbox, 0°→88° pitch, 25 m/s cut-out); ${CFG.modelingMode}, ${CFG.timeScaleLabel}.`,
+      540, 162, CFG.maxCenteredTextW, 22, "400", "normal", MUTED, 17
+    );
+
+    renderHeaderBrandLockup(96, 214);
+
+    drawSubText(ctx, CFG.systemTitle, 984, 214, {
+      weight: "700",
+      size: 26,
+      family: SERIF,
+      color: INK,
+      align: "right"
+    });
+  }
+
+  // =========================================================================
+  // BANDS 2 & 3 MERGED: ULTRA-REALISTIC OFFSHORE MARINE PANORAMIC OVERVIEW
+  // (x = 96 .. 984, y = 248 .. 1130, w = 888, h = 882)
+  // =========================================================================
+  function drawCloudCluster(cx, cy, scale, alpha = 0.85, stormTint = 0) {
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.scale(scale, scale);
+
+    ctx.fillStyle = stormTint > 0.2
+      ? `rgba(176, 192, 208, ${(alpha * 0.65).toFixed(3)})`
+      : `rgba(195, 216, 235, ${(alpha * 0.55).toFixed(3)})`;
+    ctx.beginPath();
+    ctx.ellipse(0, 12, 84, 15, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    const grad = ctx.createLinearGradient(0, -32, 0, 16);
+    grad.addColorStop(0.0, `rgba(255, 255, 255, ${alpha.toFixed(3)})`);
+    grad.addColorStop(0.65, `rgba(242, 248, 253, ${(alpha * 0.92).toFixed(3)})`);
+    grad.addColorStop(1.0, `rgba(210, 226, 240, ${(alpha * 0.82).toFixed(3)})`);
+    ctx.fillStyle = grad;
+
+    const puffs = [
+      [-52, 4, 28, 17],
+      [-24, -6, 36, 23],
+      [8, -11, 42, 26],
+      [42, -2, 32, 20],
+      [66, 6, 22, 14]
+    ];
+    ctx.beginPath();
+    for (const [px, py, rx, ry] of puffs) {
+      ctx.moveTo(px + rx, py);
+      ctx.ellipse(px, py, rx, ry, 0, 0, Math.PI * 2);
+    }
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function drawDistantWindTurbine(baseX, horizonY, scale, rotorAngleRad, betaDeg) {
+    ctx.save();
+    ctx.translate(baseX, horizonY);
+
+    const towerH = 230 * scale;
+    const tpH = 24 * scale;
+    const yawY = -towerH;
+    const hubX = -10 * scale;
+    const hubY = yawY - 6 * scale;
+    const rBlade = 152 * scale;
+    const pitchCos = Math.max(0.22, Math.cos((betaDeg * Math.PI) / 180));
+
+    // Subtle water reflection below horizon
+    ctx.save();
+    ctx.globalAlpha = 0.22;
+    const refGrad = ctx.createLinearGradient(0, 0, 0, towerH * 0.75);
+    refGrad.addColorStop(0, "#A9C4D8");
+    refGrad.addColorStop(1, "rgba(24, 61, 88, 0)");
+    ctx.fillStyle = refGrad;
+    ctx.fillRect(-3.5 * scale, 2, 7 * scale, towerH * 0.72);
+    ctx.restore();
+
+    // Yellow offshore transition piece base
+    ctx.fillStyle = "#B8973D";
+    ctx.fillRect(-4.2 * scale, -tpH, 8.4 * scale, tpH);
+
+    // Atmospheric perspective tapered tower (#6C8BA3)
+    ctx.beginPath();
+    ctx.moveTo(-3.8 * scale, -tpH);
+    ctx.lineTo(-2.3 * scale, yawY);
+    ctx.lineTo(2.3 * scale, yawY);
+    ctx.lineTo(3.8 * scale, -tpH);
+    ctx.closePath();
+    ctx.fillStyle = "#6C8BA3";
+    ctx.fill();
+
+    // Distant nacelle
+    ctx.fillStyle = "#5F7E96";
+    ctx.fillRect(-8 * scale, yawY - 11 * scale, 24 * scale, 10 * scale);
+
+    // Distant 3-bladed rotor
+    ctx.save();
+    ctx.translate(hubX, hubY);
+    for (let b = 0; b < 3; b++) {
+      ctx.save();
+      ctx.rotate(rotorAngleRad + (b * Math.PI * 2) / 3);
+      const rootW = (3.4 * pitchCos + 0.7) * scale;
+      const tipW = (0.8 * pitchCos + 0.3) * scale;
+      ctx.beginPath();
+      ctx.moveTo(0, -rootW * 0.5);
+      ctx.lineTo(rBlade, -tipW * 0.5);
+      ctx.lineTo(rBlade, tipW * 0.5);
+      ctx.lineTo(0, rootW * 0.5);
+      ctx.closePath();
+      ctx.fillStyle = "#7D9AB0";
+      ctx.fill();
+      ctx.restore();
+    }
+    ctx.beginPath();
+    ctx.arc(0, 0, 3.2 * scale, 0, Math.PI * 2);
+    ctx.fillStyle = "#6C8BA3";
+    ctx.fill();
+    ctx.restore();
+
+    ctx.restore();
+  }
+
+  function renderMacroAndLoupeCallout(state, lensCx, lensCy, lensR) {
+    const accent = state.mode === "red" ? RED : BLUE;
+    const { ovX, ovY, ovW, ovH, horizonY, seabedY, hubCx, hubCy, rotorR } = CFG;
+    const stormFactor = clamp((state.vWind - 11.0) / 21.0, 0, 1);
+
+    // ==================== CLIPPED PANORAMIC MARINE SCENE ====================
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(ovX, ovY, ovW, ovH);
+    ctx.clip();
+
+    // 1. Daytime Sky Atmospheric Gradient (#9BC9EC -> #D3E9F9 -> #EEF6FC)
+    const skyGrad = ctx.createLinearGradient(0, ovY, 0, horizonY);
+    skyGrad.addColorStop(0.0, "#9BC9EC");
+    skyGrad.addColorStop(0.56, "#D3E9F9");
+    skyGrad.addColorStop(1.0, "#EEF6FC");
+    ctx.fillStyle = skyGrad;
+    ctx.fillRect(ovX, ovY, ovW, horizonY - ovY);
+
+    // Subtle overcast storm depth when wind builds to 22 -> 32 m/s
+    if (stormFactor > 0.01) {
+      ctx.fillStyle = `rgba(72, 92, 112, ${(stormFactor * 0.14).toFixed(3)})`;
+      ctx.fillRect(ovX, ovY, ovW, horizonY - ovY);
+    }
+
+    // Soft solar atmospheric glow in upper-left quadrant
+    const sunX = 188;
+    const sunY = 324;
+    const sunGrad = ctx.createRadialGradient(sunX, sunY, 6, sunX, sunY, 210);
+    sunGrad.addColorStop(0.0, `rgba(255, 253, 244, ${(0.78 - stormFactor * 0.25).toFixed(3)})`);
+    sunGrad.addColorStop(0.35, `rgba(246, 251, 255, ${(0.34 - stormFactor * 0.10).toFixed(3)})`);
+    sunGrad.addColorStop(1.0, "rgba(211, 233, 249, 0)");
+    ctx.fillStyle = sunGrad;
+    ctx.fillRect(ovX, ovY, ovW, horizonY - ovY);
+
+    // Drifting stratified & cumulus clouds (periodic seamless wrap over 14.0 s)
+    const cloudDefs = [
+      { baseX: 160, y: 312, s: 0.92, cycles: 1, alpha: 0.86 },
+      { baseX: 470, y: 292, s: 1.08, cycles: 1, alpha: 0.82 },
+      { baseX: 780, y: 476, s: 0.85, cycles: 1, alpha: 0.78 },
+      { baseX: 240, y: 438, s: 0.74, cycles: 1, alpha: 0.72 },
+      { baseX: 640, y: 558, s: 0.68, cycles: 1, alpha: 0.66 }
+    ];
+    const wrapW = ovW + 240;
+    for (const c of cloudDefs) {
+      const cx = ovX - 120 + ((c.baseX - (ovX - 120) + state.cloudNorm * c.cycles * wrapW) % wrapW);
+      drawCloudCluster(cx, c.y, c.s, c.alpha, stormFactor);
+    }
+
+    // Distant seabirds for maritime scale
+    ctx.save();
+    ctx.strokeStyle = "rgba(44, 64, 82, 0.55)";
+    ctx.lineWidth = 1.4;
+    const flap = Math.sin(state.t * (Math.PI * 2 / CFG.duration) * 14) * 2.2;
+    [
+      [625, 488, 1.0],
+      [646, 497, 0.85],
+      [608, 502, 0.78],
+      [742, 524, 0.72]
+    ].forEach(([bx, by, bs]) => {
+      ctx.beginPath();
+      ctx.moveTo(bx - 7 * bs, by + flap * bs);
+      ctx.quadraticCurveTo(bx - 3.5 * bs, by - 4 * bs, bx, by);
+      ctx.quadraticCurveTo(bx + 3.5 * bs, by - 4 * bs, bx + 7 * bs, by + flap * bs);
+      ctx.stroke();
+    });
+    ctx.restore();
+
+    // 2. Background Offshore Wind Farm on Horizon (scale = 0.22 .. 0.35)
+    drawDistantWindTurbine(565, horizonY + 1, 0.25, state.rotorAngleRad * 0.96 + 0.4, state.betaDeg);
+    drawDistantWindTurbine(692, horizonY + 2, 0.34, state.rotorAngleRad * 1.02 + 1.1, state.betaDeg);
+    drawDistantWindTurbine(825, horizonY + 1, 0.28, state.rotorAngleRad * 0.98 + 2.0, state.betaDeg);
+    drawDistantWindTurbine(928, horizonY + 1, 0.22, state.rotorAngleRad * 1.01 + 0.7, state.betaDeg);
+
+    // 3. Open Ocean & Subsea Water Column (y = 820 .. 1055)
+    const seaGrad = ctx.createLinearGradient(0, horizonY, 0, seabedY);
+    seaGrad.addColorStop(0.0, "#2A5B7C");
+    seaGrad.addColorStop(0.32, "#183D58");
+    seaGrad.addColorStop(1.0, "#0F2A3E");
+    ctx.fillStyle = seaGrad;
+    ctx.fillRect(ovX, horizonY, ovW, seabedY - horizonY);
+
+    // Horizon atmospheric mist line
+    ctx.strokeStyle = "rgba(225, 240, 250, 0.75)";
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(ovX, horizonY);
+    ctx.lineTo(ovX + ovW, horizonY);
+    ctx.stroke();
+
+    // Specular solar reflections dancing on the sea surface
+    ctx.save();
+    for (let i = 0; i < 16; i++) {
+      const ry = horizonY + 6 + i * 5.2;
+      const spread = 18 + i * 4.5;
+      const rx = 205 + Math.sin(state.wavePhase * 0.8 + i * 1.3) * (10 + i * 0.6);
+      const rw = 26 + Math.cos(state.wavePhase + i * 0.9) * 12;
+      ctx.fillStyle = `rgba(235, 247, 255, ${(0.26 - i * 0.013).toFixed(3)})`;
+      ctx.fillRect(rx - rw * 0.5, ry, rw, 2.0);
+      ctx.fillRect(rx + spread * 0.4, ry + 1.5, rw * 0.55, 1.5);
+    }
+    ctx.restore();
+
+    // Multi-layer animated surface swells & white seafoam crests
+    const swellAmp = 2.0 + stormFactor * 5.8;
+    const foamAlpha = 0.25 + stormFactor * 0.55;
+    const waveLayers = [
+      { yBase: 825, k: 0.055, speed: 0.6, ampMul: 0.35, col: "#255373" },
+      { yBase: 832, k: 0.044, speed: 0.8, ampMul: 0.52, col: "#1F4B69" },
+      { yBase: 840, k: 0.036, speed: 1.0, ampMul: 0.72, col: "#19405B" },
+      { yBase: 849, k: 0.029, speed: 1.2, ampMul: 0.92, col: "#153750" },
+      { yBase: 859, k: 0.024, speed: 1.4, ampMul: 1.12, col: "#123148" }
+    ];
+
+    for (const wl of waveLayers) {
+      const amp = swellAmp * wl.ampMul;
+      ctx.beginPath();
+      ctx.moveTo(ovX, seabedY);
+      for (let x = ovX; x <= ovX + ovW; x += 8) {
+        const wy = wl.yBase
+          + Math.sin((x - ovX) * wl.k - state.wavePhase * wl.speed) * amp
+          + Math.cos((x - ovX) * wl.k * 2.1 - state.wavePhase * wl.speed * 1.5) * (amp * 0.32);
+        ctx.lineTo(x, wy);
+      }
+      ctx.lineTo(ovX + ovW, seabedY);
+      ctx.closePath();
+      ctx.fillStyle = wl.col;
+      ctx.fill();
+
+      // White foam crests along wave ridges
+      ctx.beginPath();
+      for (let x = ovX; x <= ovX + ovW; x += 8) {
+        const wy = wl.yBase
+          + Math.sin((x - ovX) * wl.k - state.wavePhase * wl.speed) * amp
+          + Math.cos((x - ovX) * wl.k * 2.1 - state.wavePhase * wl.speed * 1.5) * (amp * 0.32);
+        if (x === ovX) ctx.moveTo(x, wy);
+        else ctx.lineTo(x, wy);
+      }
+      ctx.strokeStyle = `rgba(240, 248, 255, ${(foamAlpha * wl.ampMul).toFixed(3)})`;
+      ctx.lineWidth = 1.2 + stormFactor * 1.1;
+      ctx.stroke();
+    }
+
+    // Subtle subsea light attenuation shafts
+    ctx.save();
+    const shaftGrad = ctx.createLinearGradient(0, 845, 0, 995);
+    shaftGrad.addColorStop(0, "rgba(110, 175, 215, 0.12)");
+    shaftGrad.addColorStop(1, "rgba(15, 42, 62, 0)");
+    ctx.fillStyle = shaftGrad;
+    [220, 320, 510, 740].forEach((sx, idx) => {
+      ctx.beginPath();
+      ctx.moveTo(sx, 845);
+      ctx.lineTo(sx + 44, 845);
+      ctx.lineTo(sx + 92 + idx * 8, 995);
+      ctx.lineTo(sx + 24 + idx * 8, 995);
+      ctx.closePath();
+      ctx.fill();
+    });
+    ctx.restore();
+
+    // 4. Subsea Geological Seabed Stratum (y = 1055 .. 1130)
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(ovX, ovY + ovH);
+    for (let x = ovX; x <= ovX + ovW; x += 12) {
+      const sy = seabedY + Math.sin((x - ovX) * 0.014) * 3.5 + Math.cos((x - ovX) * 0.037) * 1.8;
+      ctx.lineTo(x, sy);
+    }
+    ctx.lineTo(ovX + ovW, ovY + ovH);
+    ctx.closePath();
+    ctx.fillStyle = "#4A4036";
+    ctx.fill();
+
+    ctx.beginPath();
+    ctx.moveTo(ovX, ovY + ovH);
+    for (let x = ovX; x <= ovX + ovW; x += 16) {
+      const sy = seabedY + 22 + Math.sin((x - ovX) * 0.011 + 0.8) * 4.0;
+      ctx.lineTo(x, sy);
+    }
+    ctx.lineTo(ovX + ovW, ovY + ovH);
+    ctx.closePath();
+    ctx.fillStyle = "#3E352D";
+    ctx.fill();
+
+    ctx.beginPath();
+    ctx.moveTo(ovX, ovY + ovH);
+    for (let x = ovX; x <= ovX + ovW; x += 20) {
+      const sy = seabedY + 48 + Math.cos((x - ovX) * 0.009) * 3.0;
+      ctx.lineTo(x, sy);
+    }
+    ctx.lineTo(ovX + ovW, ovY + ovH);
+    ctx.closePath();
+    ctx.fillStyle = "#2B2520";
+    ctx.fill();
+
+    ctx.beginPath();
+    for (let x = ovX; x <= ovX + ovW; x += 12) {
+      const sy = seabedY + Math.sin((x - ovX) * 0.014) * 3.5 + Math.cos((x - ovX) * 0.037) * 1.8;
+      if (x === ovX) ctx.moveTo(x, sy);
+      else ctx.lineTo(x, sy);
+    }
+    ctx.strokeStyle = "#695B4D";
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
+
+    ctx.fillStyle = "rgba(25, 20, 16, 0.45)";
+    for (let px = ovX + 18; px < ovX + ovW - 14; px += 29) {
+      const py = seabedY + 12 + ((px * 17) % 52);
+      ctx.beginPath();
+      ctx.ellipse(px, py, 3.2, 1.8, (px % 5) * 0.2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    drawSubText(ctx, "Seabed", ovX + 22, seabedY + 44, {
+      style: "italic",
+      weight: "600",
+      size: 17,
+      family: SERIF,
+      color: "#DDD5C7",
+      align: "left"
+    });
+    ctx.restore();
+
+    // 5. Foreground 15 MW Offshore Wind Turbine (hubCx = 375, hubCy = 555, rotorR = 270)
+    const towerX = 406;
+    const tpTopY = 768;
+    const tpBotY = 838;
+    const yawY = 576;
+
+    // 5A. Driven Steel Monopile (Ø10 m) from water column into seabed (y = 836 .. 1122)
+    ctx.save();
+    const pileW = 28;
+    const pileGrad = ctx.createLinearGradient(towerX - pileW * 0.5, 0, towerX + pileW * 0.5, 0);
+    pileGrad.addColorStop(0.0, "#1E3C52");
+    pileGrad.addColorStop(0.32, "#4C7590");
+    pileGrad.addColorStop(0.75, "#23465E");
+    pileGrad.addColorStop(1.0, "#122738");
+    ctx.fillStyle = pileGrad;
+    ctx.fillRect(towerX - pileW * 0.5, tpBotY - 2, pileW, seabedY - tpBotY + 2);
+
+    const embedGrad = ctx.createLinearGradient(towerX - pileW * 0.5, 0, towerX + pileW * 0.5, 0);
+    embedGrad.addColorStop(0.0, "#4B525C");
+    embedGrad.addColorStop(0.35, "#8C95A2");
+    embedGrad.addColorStop(0.78, "#565E69");
+    embedGrad.addColorStop(1.0, "#2E333A");
+    ctx.fillStyle = embedGrad;
+    ctx.fillRect(towerX - pileW * 0.5, seabedY, pileW, 67);
+    ctx.strokeStyle = "#16181A";
+    ctx.lineWidth = 1.6;
+    ctx.strokeRect(towerX - pileW * 0.5, seabedY, pileW, 67);
+
+    ctx.fillStyle = "#5C5247";
+    ctx.beginPath();
+    ctx.moveTo(towerX - 28, seabedY + 2);
+    ctx.lineTo(towerX - 15, seabedY - 5);
+    ctx.lineTo(towerX + 15, seabedY - 5);
+    ctx.lineTo(towerX + 28, seabedY + 2);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = "#2B2520";
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+
+    ctx.fillStyle = "rgba(180, 200, 215, 0.35)";
+    [885, 955, 1020].forEach(ay => {
+      ctx.fillRect(towerX - pileW * 0.5 - 1.5, ay, pileW + 3, 4);
+    });
+    ctx.restore();
+
+    // 5B. Yellow Offshore Transition Piece (#F2B705) + Boat Landing + Ladder + Platform + J-Tube + Beacon
+    ctx.save();
+    const tpW = 26;
+    const tpGrad = ctx.createLinearGradient(towerX - tpW * 0.5, 0, towerX + tpW * 0.5, 0);
+    tpGrad.addColorStop(0.0, "#B88600");
+    tpGrad.addColorStop(0.32, "#FFD23F");
+    tpGrad.addColorStop(0.68, "#F2B705");
+    tpGrad.addColorStop(1.0, "#8C6300");
+
+    ctx.fillStyle = tpGrad;
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.6;
+    ctx.fillRect(towerX - tpW * 0.5, tpTopY, tpW, tpBotY - tpTopY);
+    ctx.strokeRect(towerX - tpW * 0.5, tpTopY, tpW, tpBotY - tpTopY);
+
+    ctx.fillStyle = "#D49B00";
+    ctx.fillRect(towerX - 15, tpBotY - 8, 30, 8);
+    ctx.strokeRect(towerX - 15, tpBotY - 8, 30, 8);
+
+    const splashShift = Math.sin(state.wavePhase * 1.4) * 3.0;
+    ctx.fillStyle = `rgba(244, 250, 255, ${(0.65 + stormFactor * 0.3).toFixed(3)})`;
+    ctx.beginPath();
+    ctx.ellipse(towerX + splashShift, tpBotY + 1, 24 + stormFactor * 8, 4.2 + stormFactor * 2, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.strokeStyle = "#22262B";
+    ctx.lineWidth = 3.2;
+    ctx.beginPath();
+    ctx.moveTo(towerX - 19, tpTopY + 12);
+    ctx.lineTo(towerX - 19, tpBotY + 4);
+    ctx.moveTo(towerX - 24, tpTopY + 16);
+    ctx.lineTo(towerX - 24, tpBotY + 4);
+    ctx.stroke();
+
+    ctx.strokeStyle = "#3A4048";
+    ctx.lineWidth = 1.4;
+    [tpTopY + 18, tpTopY + 38, tpTopY + 58].forEach(by => {
+      ctx.beginPath();
+      ctx.moveTo(towerX - 24, by);
+      ctx.lineTo(towerX - 13, by);
+      ctx.stroke();
+    });
+    for (let ly = tpTopY + 4; ly <= tpBotY - 4; ly += 6) {
+      ctx.beginPath();
+      ctx.moveTo(towerX - 19, ly);
+      ctx.lineTo(towerX - 15, ly);
+      ctx.stroke();
+    }
+
+    ctx.strokeStyle = "#23282E";
+    ctx.lineWidth = 3.4;
+    ctx.beginPath();
+    ctx.moveTo(towerX + 13, tpTopY + 10);
+    ctx.lineTo(towerX + 17, tpBotY - 12);
+    ctx.quadraticCurveTo(towerX + 18, tpBotY + 18, towerX + 34, tpBotY + 48);
+    ctx.stroke();
+
+    ctx.fillStyle = "#48505A";
+    ctx.fillRect(towerX - 25, tpTopY - 4, 50, 4.5);
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.3;
+    ctx.strokeRect(towerX - 25, tpTopY - 4, 50, 4.5);
+
+    ctx.strokeStyle = "#F2B705";
+    ctx.lineWidth = 1.4;
+    ctx.strokeRect(towerX - 24, tpTopY - 13, 48, 9);
+    for (let rx = towerX - 16; rx <= towerX + 16; rx += 8) {
+      ctx.beginPath();
+      ctx.moveTo(rx, tpTopY - 13);
+      ctx.lineTo(rx, tpTopY - 4);
+      ctx.stroke();
+    }
+
+    const beaconPulse = 0.55 + 0.45 * Math.sin(state.t * (Math.PI * 2 / CFG.duration) * 7);
+    ctx.fillStyle = "#F2B705";
+    ctx.beginPath();
+    ctx.arc(towerX + 23, tpTopY - 15, 3.0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = `rgba(255, 215, 64, ${(beaconPulse * 0.45).toFixed(3)})`;
+    ctx.beginPath();
+    ctx.arc(towerX + 23, tpTopY - 15, 8.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    // 5C. Conical Tubular Steel Tower (150 m, y = 764 -> 576)
+    ctx.save();
+    const towBotHalf = 11.5;
+    const towTopHalf = 6.8;
+    const towGrad = ctx.createLinearGradient(towerX - towBotHalf, 0, towerX + towBotHalf, 0);
+    towGrad.addColorStop(0.0, "#BCC4CF");
+    towGrad.addColorStop(0.32, "#FFFFFF");
+    towGrad.addColorStop(0.76, "#B4BCC8");
+    towGrad.addColorStop(1.0, "#7C8592");
+
+    ctx.beginPath();
+    ctx.moveTo(towerX - towBotHalf, tpTopY - 4);
+    ctx.lineTo(towerX - towTopHalf, yawY);
+    ctx.lineTo(towerX + towTopHalf, yawY);
+    ctx.lineTo(towerX + towBotHalf, tpTopY - 4);
+    ctx.closePath();
+    ctx.fillStyle = towGrad;
+    ctx.fill();
+    ctx.lineWidth = 1.7;
+    ctx.strokeStyle = INK;
+    ctx.stroke();
+
+    [598, 616].forEach(by => {
+      const u = (tpTopY - 4 - by) / (tpTopY - 4 - yawY);
+      const hw = lerp(towBotHalf, towTopHalf, u);
+      ctx.fillStyle = RED;
+      ctx.fillRect(towerX - hw + 0.6, by, hw * 2 - 1.2, 7.5);
+    });
+
+    [720, 672, 626].forEach(fy => {
+      const u = (tpTopY - 4 - fy) / (tpTopY - 4 - yawY);
+      const hw = lerp(towBotHalf, towTopHalf, u);
+      ctx.beginPath();
+      ctx.moveTo(towerX - hw, fy);
+      ctx.lineTo(towerX + hw, fy);
+      ctx.strokeStyle = "rgba(22, 24, 26, 0.35)";
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+    });
+
+    ctx.fillStyle = "#48505A";
+    ctx.fillRect(towerX - 3.2, tpTopY - 19, 6.4, 12);
+
+    ctx.fillStyle = "#525A66";
+    ctx.fillRect(towerX - 8.2, yawY - 4, 16.4, 5);
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.3;
+    ctx.strokeRect(towerX - 8.2, yawY - 4, 16.4, 5);
+    ctx.restore();
+
+    // 5D. Detailed Offshore Nacelle (x = 382 .. 474, y = 532 .. 572)
+    ctx.save();
+    const nacGrad = ctx.createLinearGradient(0, 532, 0, 572);
+    nacGrad.addColorStop(0.0, "#FFFFFF");
+    nacGrad.addColorStop(0.45, "#E4E9F0");
+    nacGrad.addColorStop(0.85, "#B7C0CC");
+    nacGrad.addColorStop(1.0, "#8B94A2");
+
+    ctx.beginPath();
+    ctx.moveTo(382, 540);
+    ctx.lineTo(396, 532);
+    ctx.lineTo(468, 532);
+    ctx.lineTo(474, 540);
+    ctx.lineTo(474, 570);
+    ctx.lineTo(382, 570);
+    ctx.closePath();
+    ctx.fillStyle = nacGrad;
+    ctx.fill();
+    ctx.lineWidth = 1.8;
+    ctx.strokeStyle = INK;
+    ctx.stroke();
+
+    ctx.strokeStyle = "rgba(22, 24, 26, 0.35)";
+    ctx.lineWidth = 1.1;
+    ctx.beginPath();
+    ctx.moveTo(416, 532);
+    ctx.lineTo(416, 570);
+    ctx.moveTo(448, 532);
+    ctx.lineTo(448, 570);
+    ctx.stroke();
+
+    ctx.fillStyle = "#48505A";
+    ctx.fillRect(453, 538, 16, 18);
+    ctx.strokeStyle = "#CBD3DE";
+    ctx.lineWidth = 1.0;
+    for (let ly = 541; ly <= 553; ly += 3) {
+      ctx.beginPath();
+      ctx.moveTo(455, ly);
+      ctx.lineTo(467, ly);
+      ctx.stroke();
+    }
+
+    ctx.strokeStyle = "#4B535E";
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(400, 532);
+    ctx.lineTo(400, 526);
+    ctx.lineTo(452, 526);
+    ctx.lineTo(452, 532);
+    ctx.moveTo(468, 534);
+    ctx.lineTo(482, 524);
+    ctx.lineTo(482, 538);
+    ctx.stroke();
+
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(458, 532);
+    ctx.lineTo(458, 514);
+    ctx.moveTo(451, 517);
+    ctx.lineTo(465, 517);
+    ctx.stroke();
+
+    const cupPhase = Math.cos(state.windPhase * 2.2) * 5;
+    ctx.fillStyle = INK;
+    ctx.beginPath();
+    ctx.arc(458 - cupPhase, 517, 2.0, 0, Math.PI * 2);
+    ctx.arc(458 + cupPhase, 517, 2.0, 0, Math.PI * 2);
+    ctx.fill();
+
+    const strobeOn = Math.sin(state.t * (Math.PI * 2 / CFG.duration) * 14) > 0.2;
+    ctx.fillStyle = RED;
+    ctx.beginPath();
+    ctx.arc(432, 529, 2.8, 0, Math.PI * 2);
+    ctx.fill();
+    if (strobeOn) {
+      ctx.fillStyle = "rgba(200, 50, 40, 0.35)";
+      ctx.beginPath();
+      ctx.arc(432, 529, 8.0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    ctx.fillStyle = "#20252C";
+    ctx.fillRect(392, 543, 52, 19);
+    ctx.strokeStyle = "#5B6470";
+    ctx.lineWidth = 1.2;
+    ctx.strokeRect(392, 543, 52, 19);
+
+    ctx.fillStyle = "#C4CCD6";
+    ctx.fillRect(394, 550.5, 11, 4);
+    ctx.fillStyle = accent;
+    ctx.fillRect(405, 546, 15, 13);
+    ctx.fillStyle = "#8C95A2";
+    ctx.fillRect(420, 551, 6, 3);
+    ctx.fillStyle = "#5A8A7E";
+    ctx.fillRect(426, 547.5, 15, 10);
+    ctx.restore();
+
+    // 5E. Animated Wind Streamlines Across Rotor Swept Area
+    const windStride = 92;
+    const windShift = (state.windPhase * windStride) % windStride;
+    ctx.save();
+    const streamAlpha = state.mode === "red" ? 0.56 : 0.44;
+    ctx.strokeStyle = state.mode === "red"
+      ? `rgba(200, 50, 40, ${streamAlpha})`
+      : `rgba(36, 107, 206, ${streamAlpha})`;
+    ctx.lineWidth = state.mode === "red" ? 2.2 : 1.8;
+
+    [-165, -90, -15, 65, 145].forEach((dy, idx) => {
+      const sy = hubCy + dy;
+      const xStart = 112 + (idx % 2) * 24;
+      const xEnd = 635;
+      const wakeDeflect = state.mode === "blue" ? (dy < 0 ? -10 : 10) : 0;
+
+      ctx.beginPath();
+      ctx.moveTo(xStart, sy);
+      ctx.lineTo(hubCx, sy);
+      ctx.quadraticCurveTo(hubCx + 110, sy + wakeDeflect * 0.6, xEnd, sy + wakeDeflect);
+      ctx.stroke();
+
+      for (let baseX = xStart + 22; baseX < xEnd - 18; baseX += windStride) {
+        const ax = baseX + windShift;
+        if (ax < xEnd - 8) {
+          const uWake = clamp((ax - hubCx) / (xEnd - hubCx), 0, 1);
+          const ay = sy + wakeDeflect * uWake * uWake;
+          drawArrow(ax - 18, ay, ax, ay, accent, state.mode === "red" ? 2.2 : 1.8, 7.5);
+        }
+      }
+    });
+    ctx.restore();
+
+    // 5F. 3-Bladed 115 m Composite Rotor + Aerodynamic Spinner at (hubCx = 375, hubCy = 555, R = 270)
+    const pitchCos = Math.max(0.18, Math.cos((state.betaDeg * Math.PI) / 180));
+    ctx.save();
+    ctx.translate(hubCx, hubCy);
+
+    for (let b = 0; b < 3; b++) {
+      const bAng = state.rotorAngleRad + (b * Math.PI * 2) / 3;
+      ctx.save();
+      ctx.rotate(bAng);
+
+      const maxHalfChord = 13.5 * pitchCos + 2.2;
+      const tipHalfChord = 2.4 * pitchCos + 0.8;
+
+      const bGrad = ctx.createLinearGradient(0, -maxHalfChord, 0, maxHalfChord);
+      bGrad.addColorStop(0.0, "#FFFFFF");
+      bGrad.addColorStop(0.52, "#E4E9F0");
+      bGrad.addColorStop(0.88, "#AAB3C0");
+      bGrad.addColorStop(1.0, "#838D9C");
+
+      ctx.beginPath();
+      ctx.moveTo(14, -4.5);
+      ctx.lineTo(36, -5.2);
+      ctx.quadraticCurveTo(56, -maxHalfChord * 1.08, 76, -maxHalfChord);
+      ctx.lineTo(rotorR, -tipHalfChord);
+      ctx.lineTo(rotorR, tipHalfChord);
+      ctx.lineTo(76, maxHalfChord * 0.62);
+      ctx.quadraticCurveTo(54, maxHalfChord * 0.55, 36, 5.2);
+      ctx.lineTo(14, 4.5);
+      ctx.closePath();
+      ctx.fillStyle = bGrad;
+      ctx.fill();
+      ctx.lineWidth = 1.6;
+      ctx.strokeStyle = INK;
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.moveTo(58, -maxHalfChord * 0.92);
+      ctx.lineTo(rotorR - 22, -tipHalfChord * 1.15);
+      ctx.strokeStyle = "rgba(45, 52, 62, 0.55)";
+      ctx.lineWidth = 1.8;
+      ctx.stroke();
+
+      ctx.fillStyle = "#5B6470";
+      ctx.fillRect(15, -5.2, 5, 10.4);
+
+      ctx.fillStyle = accent;
+      ctx.beginPath();
+      ctx.moveTo(rotorR - 24, -lerp(maxHalfChord, tipHalfChord, (rotorR - 24 - 76) / (rotorR - 76)));
+      ctx.lineTo(rotorR, -tipHalfChord);
+      ctx.lineTo(rotorR, tipHalfChord);
+      ctx.lineTo(rotorR - 24, lerp(maxHalfChord * 0.62, tipHalfChord, (rotorR - 24 - 76) / (rotorR - 76)));
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.restore();
+    }
+
+    const spinGrad = ctx.createRadialGradient(-8, -6, 2, 0, 0, 24);
+    spinGrad.addColorStop(0.0, "#FFFFFF");
+    spinGrad.addColorStop(0.65, "#DDE3EC");
+    spinGrad.addColorStop(1.0, "#8D96A4");
+
+    ctx.beginPath();
+    ctx.moveTo(-26, 0);
+    ctx.quadraticCurveTo(-12, -14.5, 12, -13.5);
+    ctx.lineTo(14, 13.5);
+    ctx.quadraticCurveTo(-12, 14.5, -26, 0);
+    ctx.closePath();
+    ctx.fillStyle = spinGrad;
+    ctx.fill();
+    ctx.lineWidth = 1.7;
+    ctx.strokeStyle = INK;
+    ctx.stroke();
+    ctx.restore();
+
+    drawSubText(ctx, "Ø236 m (A = 43,744 m²)", 475, 294, {
+      style: "italic",
+      size: 18,
+      family: SERIF,
+      color: "#2C353D",
+      align: "left"
+    });
+    drawSubText(ctx, "150 m hub", 426, 686, {
+      style: "italic",
+      size: 18,
+      family: SERIF,
+      color: "#2C353D",
+      align: "left"
+    });
+
+    // 6. Live Telemetry in Clear Top-Right Sky (x = 672 .. 964, y = 270 .. 440)
+    ctx.save();
+    ctx.fillStyle = "rgba(246, 250, 254, 0.72)";
+    ctx.beginPath();
+    ctx.roundRect(666, 266, 300, 174, 8);
+    ctx.fill();
+    ctx.restore();
+
+    drawSubText(ctx, `v_{wind} = ${state.vWind.toFixed(1)} m/s`, 682, 312, {
+      weight: "700",
+      size: 36,
+      family: SERIF,
+      color: INK,
+      align: "left"
+    });
+
+    drawSubText(ctx, state.phase, 682, 352, {
+      weight: "700",
+      size: 21,
+      family: SERIF,
+      color: accent,
+      align: "left"
+    });
+
+    drawSubText(ctx, `Pitch β = +${state.betaDeg.toFixed(1)}°`, 682, 388, {
+      weight: "600",
+      size: 21,
+      family: SERIF,
+      color: INK,
+      align: "left"
+    });
+
+    drawSubText(ctx, `P_{elec} = ${state.pElecMw.toFixed(1)} MW`, 682, 422, {
+      weight: "600",
+      size: 21,
+      family: SERIF,
+      color: accent,
+      align: "left"
+    });
+
+    ctx.restore(); // End Overview clip
+
+    // Crisp Technical Border Around Overview Frame (96, 248, 888, 882)
+    ctx.save();
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 2.0;
+    ctx.strokeRect(ovX, ovY, ovW, ovH);
+    ctx.restore();
+
+    // ==================== OPTICAL RETICLE & TANGENT CONE ====================
+    const retX = hubCx; // 375
+    const retY = hubCy; // 555
+    const retR = CFG.reticleR; // 30
+    const tangents = getExternalTangents(retX, retY, retR, lensCx, lensCy, lensR);
+
+    if (state.focusEmphasis > 0.01) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.moveTo(tangents[0].a.x, tangents[0].a.y);
+      ctx.lineTo(tangents[0].b.x, tangents[0].b.y);
+      ctx.lineTo(tangents[1].b.x, tangents[1].b.y);
+      ctx.lineTo(tangents[1].a.x, tangents[1].a.y);
+      ctx.closePath();
+      ctx.fillStyle = state.mode === "red"
+        ? `rgba(200, 50, 40, ${(0.045 * state.focusEmphasis).toFixed(3)})`
+        : `rgba(36, 107, 206, ${(0.045 * state.focusEmphasis).toFixed(3)})`;
+      ctx.fill();
+      ctx.restore();
+    }
+
+    ctx.save();
+    ctx.setLineDash([4, 4]);
+    ctx.lineWidth = 1.4;
+    ctx.strokeStyle = state.focusEmphasis > 0.05 ? accent : "rgba(22, 24, 26, 0.36)";
+    ctx.globalAlpha = state.focusEmphasis > 0.05 ? (0.42 + 0.45 * state.focusEmphasis) : 1.0;
+    tangents.forEach(seg => {
+      ctx.beginPath();
+      ctx.moveTo(seg.a.x, seg.a.y);
+      ctx.lineTo(seg.b.x, seg.b.y);
+      ctx.stroke();
+    });
+    ctx.restore();
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(retX, retY, retR, 0, Math.PI * 2);
+    ctx.fillStyle = "rgba(255, 255, 255, 0.08)";
+    ctx.fill();
+    ctx.lineWidth = 1.9;
+    ctx.strokeStyle = accent;
+    ctx.stroke();
+
+    if (state.focusEmphasis > 0.01) {
+      ctx.beginPath();
+      ctx.arc(retX, retY, retR + 11 * state.focusEmphasis, 0, Math.PI * 2);
+      ctx.lineWidth = 1.8;
+      ctx.strokeStyle = accent;
+      ctx.globalAlpha = 0.70 * (1 - state.focusEmphasis * 0.45);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  // =========================================================================
+  // LOWER-LEFT PANEL: ULTRA-REALISTIC CAD CIRCULAR DETAIL LENS
+  // (lensCx = 300, lensCy = 1535, lensR = 204 px)
+  // =========================================================================
+  // === PATCH: reemplazar únicamente renderCircularDetailLens() dentro de ZONE 2: EPISODE MODULE ===
+  function renderCircularDetailLens(state, lensCx, lensCy, lensR) {
+    const accent = state.mode === "red" ? RED : BLUE;
+    const betaRad = (state.betaDeg * Math.PI) / 180;
+    const isPitchActive = Math.abs(state.betaRateDegPerSec) > 0.35;
+
+    // Soft elevation shadow behind compact lens
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(lensCx, lensCy + 5, lensR, 0, Math.PI * 2);
+    ctx.fillStyle = "rgba(0, 0, 0, 0.05)";
+    ctx.fill();
+    ctx.restore();
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(lensCx, lensCy, lensR, 0, Math.PI * 2);
+    ctx.fillStyle = "#F7F8FA";
+    ctx.fill();
+    ctx.clip();
+
+    // Subtle radial CAD studio backdrop inside lens
+    const lensBg = ctx.createRadialGradient(lensCx - 35, lensCy - 45, 16, lensCx, lensCy, lensR);
+    lensBg.addColorStop(0.0, "#FFFFFF");
+    lensBg.addColorStop(0.74, "#F3F5F8");
+    lensBg.addColorStop(1.0, "#E4E8EE");
+    ctx.fillStyle = lensBg;
+    ctx.fillRect(lensCx - lensR, lensCy - lensR, lensR * 2, lensR * 2);
+
+    // KINETIA Isotype Blueprint Watermark
+    ctx.save();
+    ctx.globalAlpha = 0.03;
+    drawKinetiaIsotype(lensCx, lensCy - 26, 74, KINETIA_DARK);
+    ctx.restore();
+
+    // Vertical divider split above/below main shaft labels so "7.50 rpm" never collides
+    ctx.save();
+    ctx.setLineDash([3, 4]);
+    ctx.strokeStyle = "rgba(22, 24, 26, 0.16)";
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(274, 1374);
+    ctx.lineTo(274, 1486);
+    ctx.moveTo(274, 1574);
+    ctx.lineTo(274, 1692);
+    ctx.stroke();
+    ctx.restore();
+
+    // Subsystem titles positioned cleanly with zero interference with the tall blade
+    drawSubText(ctx, "Pitch", 158, 1428, {
+      weight: "700",
+      size: 14.5,
+      family: SERIF,
+      color: INK,
+      align: "center"
+    });
+    drawSubText(ctx, "Hub", 158, 1445, {
+      weight: "700",
+      size: 14.5,
+      family: SERIF,
+      color: INK,
+      align: "center"
+    });
+
+    drawSubText(ctx, "1:100 Planetary", 374, 1393, {
+      weight: "700",
+      size: 14.5,
+      family: SERIF,
+      color: INK,
+      align: "center"
+    });
+
+    // =======================================================================
+    // LEFT HALF: TALL COUPLED ROTATING BLADE ("EL ÁLABE") + SLEWING PITCH
+    //            BEARING + MESHED SERVO PINION + AIRFOIL SECTION
+    // =======================================================================
+    const rootCx = 222;
+    const ringY = 1493;
+    const zBladeRing = 24;
+    const rBladeRing = 22.0;
+    const zPinion = 10;
+    const modPinion = 1.55;
+    const rPitchPinion = 0.5 * modPinion * zPinion; // 7.75 px
+    const pinionCx = rootCx - rBladeRing - rPitchPinion + 1.6; // 193.85 px (engaged mesh)
+    const pinionCy = ringY + 2.0;
+    const thetaPinion = -(zBladeRing / zPinion) * betaRad + Math.PI / zPinion;
+
+    // 1. Cast Hub Structural Housing (cross-hatched machined casting)
+    fillHatchedPolygon(
+      [
+        [164, 1483],
+        [180, 1483],
+        [180, 1510],
+        [248, 1510],
+        [248, 1483],
+        [262, 1483],
+        [262, 1554],
+        [164, 1554]
+      ],
+      HATCH_BG, HATCH_LINE, 10
+    );
+
+    // Recessed dark-alloy gearbox pocket inside hub for slewing ring & pinion mesh
+    ctx.save();
+    const pocketGrad = ctx.createLinearGradient(178, 1483, 248, 1510);
+    pocketGrad.addColorStop(0.0, "#232831");
+    pocketGrad.addColorStop(0.5, "#343C48");
+    pocketGrad.addColorStop(1.0, "#1C2028");
+    ctx.fillStyle = pocketGrad;
+    ctx.fillRect(178, 1483, 70, 27);
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.4;
+    ctx.strokeRect(178, 1483, 70, 27);
+    ctx.restore();
+
+    // 2. Taller Rotating Composite Blade ("El Álabe", y = 1376 .. 1445) + Root Barrel
+    ctx.save();
+    const pitchProj = Math.max(0.22, Math.cos(betaRad));
+    const tipHalfW = 6.5 + 11.5 * pitchProj;   // Tapers gracefully toward upper blade span
+    const midHalfW = 8.2 + 16.5 * pitchProj;   // Broad maximum chord station
+    const collarHalfW = 18.5;
+
+    // 2A. Tall Aerodynamic Composite Blade Body (y = 1376 .. 1445)
+    const bladeShankGrad = ctx.createLinearGradient(rootCx - midHalfW, 0, rootCx + midHalfW, 0);
+    bladeShankGrad.addColorStop(0.0, "#768090");
+    bladeShankGrad.addColorStop(0.28, "#FFFFFF");
+    bladeShankGrad.addColorStop(0.66, "#C5CEDB");
+    bladeShankGrad.addColorStop(1.0, "#5E6775");
+
+    ctx.beginPath();
+    ctx.moveTo(rootCx - tipHalfW, 1378);
+    ctx.quadraticCurveTo(rootCx, 1373 - 3.5 * pitchProj, rootCx + tipHalfW, 1378);
+    ctx.bezierCurveTo(
+      rootCx + midHalfW * 1.06, 1402,
+      rootCx + midHalfW * 0.96, 1424,
+      rootCx + collarHalfW, 1445
+    );
+    ctx.lineTo(rootCx - collarHalfW, 1445);
+    ctx.bezierCurveTo(
+      rootCx - midHalfW * 0.96, 1424,
+      rootCx - midHalfW * 1.06, 1402,
+      rootCx - tipHalfW, 1378
+    );
+    ctx.closePath();
+    ctx.fillStyle = bladeShankGrad;
+    ctx.fill();
+    ctx.lineWidth = 1.45;
+    ctx.strokeStyle = INK;
+    ctx.stroke();
+
+    // Upper aerodynamic station stripe that twists with betaRad
+    const stripeLeftX = rootCx - (tipHalfW * 0.88 + (midHalfW - tipHalfW) * 0.18);
+    const stripeRightX = rootCx + (tipHalfW * 0.88 + (midHalfW - tipHalfW) * 0.18);
+    ctx.beginPath();
+    ctx.moveTo(stripeLeftX, 1386);
+    ctx.quadraticCurveTo(rootCx, 1383 - 2.5 * pitchProj, stripeRightX, 1386);
+    ctx.strokeStyle = accent;
+    ctx.lineWidth = 2.4;
+    ctx.stroke();
+
+    // Rotating leading-edge aerodynamic spar & twist contour along full blade length
+    const twistPhase = betaRad - 0.35;
+    const sparTopX = rootCx + Math.sin(twistPhase) * (tipHalfW * 0.72);
+    const sparMidX = rootCx + Math.sin(twistPhase + 0.12) * (midHalfW * 0.76);
+    const sparBotX = rootCx + Math.sin(twistPhase + 0.22) * 14.0;
+    ctx.beginPath();
+    ctx.moveTo(sparTopX, 1377);
+    ctx.quadraticCurveTo(sparMidX, 1410, sparBotX, 1445);
+    ctx.strokeStyle = accent;
+    ctx.lineWidth = 1.75;
+    ctx.stroke();
+
+    // Secondary trailing-surface camber line for clear 3D rotation cue
+    const aftTopX = rootCx - Math.sin(twistPhase) * (tipHalfW * 0.48);
+    const aftBotX = rootCx - Math.sin(twistPhase + 0.22) * 10.5;
+    ctx.beginPath();
+    ctx.moveTo(aftTopX, 1378);
+    ctx.lineTo(aftBotX, 1445);
+    ctx.strokeStyle = "rgba(22, 24, 26, 0.26)";
+    ctx.lineWidth = 1.1;
+    ctx.stroke();
+
+    // 2B. Cylindrical Steel Root Barrel & Bolted Flange (y = 1445 .. 1483)
+    const rootBarrelGrad = ctx.createLinearGradient(rootCx - collarHalfW, 0, rootCx + collarHalfW, 0);
+    rootBarrelGrad.addColorStop(0.0, "#838D9C");
+    rootBarrelGrad.addColorStop(0.32, "#F6F8FA");
+    rootBarrelGrad.addColorStop(0.76, "#BFC7D3");
+    rootBarrelGrad.addColorStop(1.0, "#6E7785");
+
+    ctx.fillStyle = rootBarrelGrad;
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.45;
+    ctx.fillRect(rootCx - collarHalfW, 1445, collarHalfW * 2, 28);
+    ctx.strokeRect(rootCx - collarHalfW, 1445, collarHalfW * 2, 28);
+
+    // Animated axial meridian lines rotating around cylindrical blade root
+    for (let m = -2; m <= 2; m++) {
+      const angM = betaRad + m * (Math.PI / 3);
+      if (Math.cos(angM) > 0.05) {
+        const xOff = Math.sin(angM) * (collarHalfW - 1.5);
+        ctx.beginPath();
+        ctx.moveTo(rootCx + xOff, 1446);
+        ctx.lineTo(rootCx + xOff, 1472);
+        ctx.strokeStyle = m === 0 ? accent : "rgba(22, 24, 26, 0.32)";
+        ctx.lineWidth = m === 0 ? 1.8 : 1.05;
+        ctx.stroke();
+      }
+    }
+
+    // Bolted root flange ring (y = 1473 .. 1483) with 6 rotating CAD socket bolts
+    const flangeW = 21.0;
+    ctx.fillStyle = rootBarrelGrad;
+    ctx.fillRect(rootCx - flangeW, 1473, flangeW * 2, 10);
+    ctx.strokeRect(rootCx - flangeW, 1473, flangeW * 2, 10);
+
+    for (let k = 0; k < 6; k++) {
+      const bAng = betaRad + (k * Math.PI) / 3;
+      if (Math.cos(bAng) > -0.05) {
+        const bx = rootCx + (flangeW - 2.4) * Math.sin(bAng);
+        drawCadSocketBolt(ctx, bx, 1478, 2.0);
+      }
+    }
+    ctx.restore();
+
+    // 3. Pitch Protractor Arc (0° / 88°) Overlaid Cleanly Across Blade Root Collar
+    ctx.save();
+    const arcCy = 1456;
+    const arcR = 21;
+    ctx.beginPath();
+    ctx.arc(rootCx, arcCy, arcR, Math.PI, 0, false);
+    ctx.strokeStyle = "rgba(44, 50, 58, 0.72)";
+    ctx.lineWidth = 1.3;
+    ctx.stroke();
+
+    const needleAng = Math.PI + (state.betaDeg / 90.0) * Math.PI;
+    drawArrow(
+      rootCx, arcCy,
+      rootCx + (arcR + 5) * Math.cos(needleAng),
+      arcCy + (arcR + 5) * Math.sin(needleAng),
+      accent, 2.0, 5.8
+    );
+    drawSubText(ctx, "0°", rootCx - arcR - 3, arcCy + 2, {
+      weight: "700",
+      size: 11.5,
+      family: SERIF,
+      color: INK,
+      align: "right"
+    });
+    drawSubText(ctx, "88°", rootCx + arcR + 3, arcCy + 2, {
+      weight: "700",
+      size: 11.5,
+      family: SERIF,
+      color: RED,
+      align: "left"
+    });
+    ctx.restore();
+
+    // 4. Double-Row Slewing Pitch Bearing & Coupled Cylindrical Bull Gear Ring
+    ctx.save();
+    ctx.fillStyle = "#525B68";
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.25;
+    ctx.fillRect(rootCx - 24, 1483, 48, 9);
+    ctx.strokeRect(rootCx - 24, 1483, 48, 9);
+
+    [-20.5, 20.5].forEach(bx => {
+      [1485.3, 1489.7].forEach(by => {
+        ctx.beginPath();
+        ctx.arc(rootCx + bx, by, 1.85, 0, Math.PI * 2);
+        ctx.fillStyle = "#F0F4F8";
+        ctx.fill();
+        ctx.lineWidth = 0.85;
+        ctx.strokeStyle = INK;
+        ctx.stroke();
+      });
+    });
+
+    const ringBaseGrad = ctx.createLinearGradient(rootCx - rBladeRing, 0, rootCx + rBladeRing, 0);
+    ringBaseGrad.addColorStop(0.0, "#6E7785");
+    ringBaseGrad.addColorStop(0.35, "#CFD6E0");
+    ringBaseGrad.addColorStop(0.75, "#8E97A6");
+    ringBaseGrad.addColorStop(1.0, "#555E6B");
+    ctx.fillStyle = ringBaseGrad;
+    ctx.fillRect(rootCx - rBladeRing + 1.5, 1492, (rBladeRing - 1.5) * 2, 10);
+    ctx.strokeRect(rootCx - rBladeRing + 1.5, 1492, (rBladeRing - 1.5) * 2, 10);
+
+    const stepRing = (Math.PI * 2) / zBladeRing;
+    for (let j = 0; j < zBladeRing; j++) {
+      const a = betaRad + j * stepRing;
+      const depth = Math.cos(a);
+      if (depth > -0.18) {
+        const tx = rootCx + rBladeRing * Math.sin(a);
+        const tw = Math.max(1.5, 3.1 * Math.max(0.25, depth));
+        const shade = Math.round(165 + 75 * Math.max(0, depth));
+        ctx.fillStyle = `rgb(${shade}, ${shade + 4}, ${shade + 10})`;
+        ctx.strokeStyle = INK;
+        ctx.lineWidth = 0.85;
+        ctx.beginPath();
+        ctx.roundRect(tx - tw * 0.5, 1492.5, tw, 9.0, 0.8);
+        ctx.fill();
+        ctx.stroke();
+      }
+    }
+    ctx.restore();
+
+    // 5. Pitch Actuator Servo Motor & Meshed Involute Drive Pinion (Z = 10)
+    ctx.save();
+    const motGrad = ctx.createLinearGradient(pinionCx - 7.5, 0, pinionCx + 7.5, 0);
+    motGrad.addColorStop(0.0, "#565F6D");
+    motGrad.addColorStop(0.42, "#E3E8F0");
+    motGrad.addColorStop(0.85, "#7A8494");
+    motGrad.addColorStop(1.0, "#434B57");
+    ctx.fillStyle = motGrad;
+    ctx.strokeStyle = isPitchActive ? accent : INK;
+    ctx.lineWidth = 1.3;
+    ctx.beginPath();
+    ctx.roundRect(pinionCx - 7.0, 1465, 14, 18, 2.5);
+    ctx.fill();
+    ctx.stroke();
+
+    const pinionGrad = ctx.createLinearGradient(
+      pinionCx - rPitchPinion, pinionCy - rPitchPinion,
+      pinionCx + rPitchPinion, pinionCy + rPitchPinion
+    );
+    if (isPitchActive) {
+      pinionGrad.addColorStop(0.0, state.mode === "red" ? "#F58A82" : "#8BBDF9");
+      pinionGrad.addColorStop(0.45, accent);
+      pinionGrad.addColorStop(1.0, state.mode === "red" ? "#8E1D16" : "#17468A");
+    } else {
+      pinionGrad.addColorStop(0.0, "#FFFFFF");
+      pinionGrad.addColorStop(0.48, "#C2C9D4");
+      pinionGrad.addColorStop(1.0, "#6E7785");
+    }
+
+    traceExternalInvoluteGear(ctx, pinionCx, pinionCy, zPinion, modPinion, thetaPinion);
+    ctx.fillStyle = pinionGrad;
+    ctx.fill();
+    ctx.lineWidth = 1.05;
+    ctx.strokeStyle = INK;
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.arc(pinionCx, pinionCy, 3.0, 0, Math.PI * 2);
+    ctx.fillStyle = "#F2F5F9";
+    ctx.fill();
+    ctx.lineWidth = 0.95;
+    ctx.strokeStyle = INK;
+    ctx.stroke();
+
+    ctx.fillStyle = RED;
+    ctx.beginPath();
+    ctx.arc(
+      pinionCx + 1.6 * Math.cos(thetaPinion),
+      pinionCy + 1.6 * Math.sin(thetaPinion),
+      1.05, 0, Math.PI * 2
+    );
+    ctx.fill();
+    ctx.restore();
+
+    // 6. Coupled Airfoil Section & Dynamic Lift / Feathering Vectors (afCx = 206, afCy = 1612)
+    const afCx = 206;
+    const afCy = 1612;
+
+    ctx.save();
+    ctx.setLineDash([3, 3]);
+    ctx.strokeStyle = "#9BA2AC";
+    ctx.lineWidth = 1.1;
+    ctx.beginPath();
+    ctx.moveTo(afCx - 46, afCy);
+    ctx.lineTo(afCx + 48, afCy);
+    ctx.stroke();
+    ctx.restore();
+
+    ctx.save();
+    ctx.strokeStyle = state.mode === "red" ? "rgba(200, 50, 40, 0.58)" : "rgba(36, 107, 206, 0.48)";
+    ctx.lineWidth = 1.3;
+    [-14, 0, 14].forEach(wy => {
+      const yLine = afCy + wy;
+      const deflect = state.betaDeg < 60 ? (11 - Math.abs(wy) * 0.25) * (1 - state.betaDeg / 45) : 0;
+      ctx.beginPath();
+      ctx.moveTo(150, yLine);
+      ctx.quadraticCurveTo(afCx - 6, yLine - deflect * 0.35, afCx + 44, yLine + deflect);
+      ctx.stroke();
+      drawArrow(162, yLine, 173, yLine, accent, 1.5, 5.2);
+    });
+    ctx.restore();
+
+    ctx.save();
+    ctx.translate(afCx, afCy);
+    ctx.rotate(betaRad);
+
+    const afGrad = ctx.createLinearGradient(0, -10, 0, 10);
+    afGrad.addColorStop(0.0, "#4B535E");
+    afGrad.addColorStop(0.45, "#262B33");
+    afGrad.addColorStop(1.0, "#14171B");
+
+    ctx.beginPath();
+    ctx.moveTo(-30, 0);
+    ctx.bezierCurveTo(-30, -10, -12, -11, 32, -1.0);
+    ctx.lineTo(32, 1.0);
+    ctx.bezierCurveTo(-12, 7.5, -30, 8, -30, 0);
+    ctx.closePath();
+    ctx.fillStyle = afGrad;
+    ctx.fill();
+    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = accent;
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.arc(-10, 0, 2.6, 0, Math.PI * 2);
+    ctx.fillStyle = "#FFFFFF";
+    ctx.fill();
+    ctx.strokeStyle = accent;
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+    ctx.restore();
+
+    if (state.mode === "blue") {
+      const liftLen = state.vWind > 15 ? 26 : 34;
+      drawArrow(afCx - 8, afCy - 8, afCx - 8, afCy - 8 - liftLen, BLUE, 2.1, 6.8);
+      drawSubText(ctx, "F_{L}", afCx - 1, afCy - 12 - liftLen * 0.55, {
+        style: "italic",
+        weight: "700",
+        size: 13.5,
+        family: SERIF,
+        color: BLUE,
+        align: "left"
+      });
+    } else {
+      drawArrow(afCx - 20, afCy - 18, afCx + 18, afCy - 18, RED, 2.1, 6.5);
+      drawSubText(ctx, "F_{L} → 0", afCx + 2, afCy - 24, {
+        style: "italic",
+        weight: "700",
+        size: 13,
+        family: SERIF,
+        color: RED,
+        align: "center"
+      });
+    }
+
+    drawSubText(ctx, `β = +${state.betaDeg.toFixed(1)}° (C_{p} = ${state.cp.toFixed(2)})`, 220, 1660, {
+      weight: "600",
+      size: 12.5,
+      family: SERIF,
+      color: accent,
+      align: "center"
+    });
+
+    // =======================================================================
+    // CENTER COUPLING: LOW-SPEED MAIN SHAFT & LUBE LINE (x = 262 .. 295)
+    // =======================================================================
+    const shaftY = 1535;
+    ctx.save();
+    const shGrad = ctx.createLinearGradient(0, shaftY - 8, 0, shaftY + 8);
+    shGrad.addColorStop(0.0, "#AEB7C4");
+    shGrad.addColorStop(0.35, "#F7F9FC");
+    shGrad.addColorStop(0.78, "#949EAD");
+    shGrad.addColorStop(1.0, "#5E6673");
+
+    ctx.fillStyle = shGrad;
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.5;
+    ctx.fillRect(262, shaftY - 8, 33, 16);
+    ctx.strokeRect(262, shaftY - 8, 33, 16);
+
+    const shStripe = ((state.rotorAngleRad * 11) % 13 + 13) % 13;
+    ctx.strokeStyle = accent;
+    ctx.lineWidth = 1.7;
+    for (let sx = 265 + shStripe; sx < 292; sx += 13) {
+      ctx.beginPath();
+      ctx.moveTo(sx, shaftY - 7);
+      ctx.lineTo(sx - 3.5, shaftY + 7);
+      ctx.stroke();
+    }
+
+    ctx.fillStyle = "#525B67";
+    ctx.fillRect(272, shaftY - 12, 11, 24);
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.3;
+    ctx.strokeRect(272, shaftY - 12, 11, 24);
+
+    ctx.strokeStyle = "#D99B16";
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(277.5, shaftY - 12);
+    ctx.lineTo(277.5, shaftY - 24);
+    ctx.lineTo(306, shaftY - 24);
+    ctx.stroke();
+    ctx.restore();
+
+    drawSubText(ctx, `${state.nRotorRpm.toFixed(2)} rpm`, 278, shaftY - 30, {
+      weight: "600",
+      size: 12,
+      family: SERIF,
+      color: INK,
+      align: "center"
+    });
+    drawSubText(ctx, `${state.torqueMnm.toFixed(1)} MN·m`, 278, shaftY + 25, {
+      style: "italic",
+      size: 11.5,
+      family: SERIF,
+      color: MUTED,
+      align: "center"
+    });
+
+    // =======================================================================
+    // RIGHT HALF: 1:100 PLANETARY GEARBOX (gearCx = 378, gearCy = 1535)
+    // =======================================================================
+    const gearCx = 378;
+    const gearCy = 1535;
+    const zSun = 18;
+    const zPlanet = 18;
+    const zRing = 54;
+    const mod = 2.50;
+    const rPitchSun = 0.5 * mod * zSun;       // 22.50 px
+    const rPitchPlanet = 0.5 * mod * zPlanet; // 22.50 px
+    const rPitchRing = 0.5 * mod * zRing;     // 67.50 px
+    const rOrbit = rPitchSun + rPitchPlanet;  // 45.00 px
+    const rHousingOuter = 83.5;
+
+    const thetaCarrier = state.rotorAngleRad;
+    const thetaSun = 4 * thetaCarrier;
+    const thetaPlanet = -2 * thetaCarrier + Math.PI / zPlanet;
+
+    ctx.save();
+    const chamberGrad = ctx.createRadialGradient(gearCx - 12, gearCy - 14, 10, gearCx, gearCy, rPitchRing + 4);
+    chamberGrad.addColorStop(0.0, "#333A46");
+    chamberGrad.addColorStop(0.75, "#232831");
+    chamberGrad.addColorStop(1.0, "#181C22");
+    ctx.beginPath();
+    ctx.arc(gearCx, gearCy, rPitchRing + 3.5, 0, Math.PI * 2);
+    ctx.fillStyle = chamberGrad;
+    ctx.fill();
+
+    ctx.save();
+    ctx.shadowColor = "rgba(10, 15, 22, 0.30)";
+    ctx.shadowBlur = 8;
+    ctx.shadowOffsetY = 3;
+
+    const ringMetal = ctx.createLinearGradient(
+      gearCx - rHousingOuter, gearCy - rHousingOuter,
+      gearCx + rHousingOuter, gearCy + rHousingOuter
+    );
+    ringMetal.addColorStop(0.0, "#6E7887");
+    ringMetal.addColorStop(0.35, "#424B58");
+    ringMetal.addColorStop(0.72, "#29303A");
+    ringMetal.addColorStop(1.0, "#555F6E");
+
+    traceInternalRingGear(ctx, gearCx, gearCy, zRing, mod, rHousingOuter, 0);
+    ctx.fillStyle = ringMetal;
+    ctx.fill("evenodd");
+    ctx.restore();
+
+    traceInternalRingGear(ctx, gearCx, gearCy, zRing, mod, rHousingOuter, 0);
+    ctx.lineWidth = 1.35;
+    ctx.strokeStyle = INK;
+    ctx.stroke();
+
+    const rBoltCircle = (rPitchRing + 1.15 * mod + rHousingOuter) * 0.5;
+    ctx.beginPath();
+    ctx.arc(gearCx, gearCy, rBoltCircle, 0, Math.PI * 2);
+    ctx.lineWidth = 0.9;
+    ctx.strokeStyle = "rgba(255, 255, 255, 0.28)";
+    ctx.stroke();
+
+    for (let b = 0; b < 12; b++) {
+      const ba = (b * Math.PI * 2) / 12 + Math.PI / 12;
+      drawCadSocketBolt(
+        ctx,
+        gearCx + rBoltCircle * Math.cos(ba),
+        gearCy + rBoltCircle * Math.sin(ba),
+        2.0
+      );
+    }
+
+    [-1, 1].forEach(dir => {
+      const ly = gearCy + dir * (rHousingOuter - 1.5);
+      const lugGrad = ctx.createLinearGradient(gearCx - 15, 0, gearCx + 15, 0);
+      lugGrad.addColorStop(0.0, "#7C8696");
+      lugGrad.addColorStop(0.5, "#C7CFD9");
+      lugGrad.addColorStop(1.0, "#5E6775");
+      ctx.fillStyle = lugGrad;
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 1.2;
+      ctx.fillRect(gearCx - 15, dir < 0 ? ly - 6.5 : ly, 30, 6.5);
+      ctx.strokeRect(gearCx - 15, dir < 0 ? ly - 6.5 : ly, 30, 6.5);
+    });
+    ctx.restore();
+
+    ctx.save();
+    ctx.translate(gearCx, gearCy);
+    ctx.rotate(thetaCarrier);
+
+    ctx.shadowColor = "rgba(0, 0, 0, 0.35)";
+    ctx.shadowBlur = 5;
+    ctx.shadowOffsetY = 2;
+
+    const armW = rPitchPlanet * 0.76;
+    const carrierGrad = ctx.createLinearGradient(-rOrbit, -rOrbit, rOrbit, rOrbit);
+    carrierGrad.addColorStop(0.0, "#DCE1E9");
+    carrierGrad.addColorStop(0.5, "#9BA4B2");
+    carrierGrad.addColorStop(1.0, "#666F7D");
+
+    ctx.beginPath();
+    for (let k = 0; k < 3; k++) {
+      const a = (k * Math.PI * 2) / 3;
+      const nx = -Math.sin(a) * (armW * 0.5);
+      const ny = Math.cos(a) * (armW * 0.5);
+      const ex = rOrbit * Math.cos(a);
+      const ey = rOrbit * Math.sin(a);
+      ctx.moveTo(nx, ny);
+      ctx.lineTo(ex + nx, ey + ny);
+      ctx.arc(ex, ey, armW * 0.5, a - Math.PI * 0.5, a + Math.PI * 0.5, false);
+      ctx.lineTo(-nx, -ny);
+      ctx.closePath();
+    }
+    ctx.arc(0, 0, rPitchSun * 1.15, 0, Math.PI * 2);
+    ctx.fillStyle = carrierGrad;
+    ctx.fill();
+    ctx.shadowColor = "transparent";
+    ctx.lineWidth = 1.15;
+    ctx.strokeStyle = INK;
+    ctx.stroke();
+    ctx.restore();
+
+    for (let k = 0; k < 3; k++) {
+      const psiK = thetaCarrier + (k * Math.PI * 2) / 3;
+      const px = gearCx + rOrbit * Math.cos(psiK);
+      const py = gearCy + rOrbit * Math.sin(psiK);
+
+      ctx.save();
+      ctx.shadowColor = "rgba(8, 12, 18, 0.38)";
+      ctx.shadowBlur = 5;
+      ctx.shadowOffsetY = 2;
+
+      const pGrad = ctx.createLinearGradient(
+        px - rPitchPlanet, py - rPitchPlanet,
+        px + rPitchPlanet, py + rPitchPlanet
+      );
+      pGrad.addColorStop(0.0, "#FFFFFF");
+      pGrad.addColorStop(0.42, "#C8CFD9");
+      pGrad.addColorStop(0.78, "#8791A0");
+      pGrad.addColorStop(1.0, "#B8C0CC");
+
+      traceExternalInvoluteGear(ctx, px, py, zPlanet, mod, thetaPlanet);
+      ctx.fillStyle = pGrad;
+      ctx.fill();
+      ctx.restore();
+
+      traceExternalInvoluteGear(ctx, px, py, zPlanet, mod, thetaPlanet);
+      ctx.lineWidth = 1.1;
+      ctx.strokeStyle = INK;
+      ctx.stroke();
+
+      const rWeb = rPitchPlanet * 0.65;
+      const webGrad = ctx.createRadialGradient(px - rWeb * 0.3, py - rWeb * 0.3, 1, px, py, rWeb);
+      webGrad.addColorStop(0.0, "#66707D");
+      webGrad.addColorStop(1.0, "#AEB6C2");
+      ctx.beginPath();
+      ctx.arc(px, py, rWeb, 0, Math.PI * 2);
+      ctx.fillStyle = webGrad;
+      ctx.fill();
+      ctx.lineWidth = 0.95;
+      ctx.strokeStyle = "#2E343D";
+      ctx.stroke();
+
+      const rPin = rPitchPlanet * 0.34;
+      const pinGrad = ctx.createRadialGradient(px - rPin * 0.35, py - rPin * 0.35, 0.5, px, py, rPin);
+      pinGrad.addColorStop(0.0, "#FFFFFF");
+      pinGrad.addColorStop(0.6, "#B9C1CD");
+      pinGrad.addColorStop(1.0, "#4E5663");
+      ctx.beginPath();
+      ctx.arc(px, py, rPin, 0, Math.PI * 2);
+      ctx.fillStyle = pinGrad;
+      ctx.fill();
+      ctx.lineWidth = 1.05;
+      ctx.strokeStyle = INK;
+      ctx.stroke();
+
+      ctx.strokeStyle = BLUE;
+      ctx.lineWidth = 1.3;
+      ctx.beginPath();
+      ctx.moveTo(px + rPin * 1.1 * Math.cos(thetaPlanet), py + rPin * 1.1 * Math.sin(thetaPlanet));
+      ctx.lineTo(px + rWeb * 0.90 * Math.cos(thetaPlanet), py + rWeb * 0.90 * Math.sin(thetaPlanet));
+      ctx.stroke();
+    }
+
+    ctx.save();
+    ctx.shadowColor = "rgba(110, 18, 12, 0.42)";
+    ctx.shadowBlur = 6;
+    ctx.shadowOffsetY = 2;
+
+    const sunGrad = ctx.createLinearGradient(
+      gearCx - rPitchSun, gearCy - rPitchSun,
+      gearCx + rPitchSun, gearCy + rPitchSun
+    );
+    sunGrad.addColorStop(0.0, "#F5827A");
+    sunGrad.addColorStop(0.35, RED);
+    sunGrad.addColorStop(0.76, "#8B1C15");
+    sunGrad.addColorStop(1.0, "#D9483E");
+
+    traceExternalInvoluteGear(ctx, gearCx, gearCy, zSun, mod, thetaSun);
+    ctx.fillStyle = sunGrad;
+    ctx.fill();
+    ctx.restore();
+
+    traceExternalInvoluteGear(ctx, gearCx, gearCy, zSun, mod, thetaSun);
+    ctx.lineWidth = 1.15;
+    ctx.strokeStyle = INK;
+    ctx.stroke();
+
+    const rSunHub = rPitchSun * 0.56;
+    const sunHubGrad = ctx.createRadialGradient(
+      gearCx - rSunHub * 0.35, gearCy - rSunHub * 0.35, 1,
+      gearCx, gearCy, rSunHub
+    );
+    sunHubGrad.addColorStop(0.0, "#FFFFFF");
+    sunHubGrad.addColorStop(0.55, "#C7CED8");
+    sunHubGrad.addColorStop(1.0, "#555E6B");
+
+    ctx.beginPath();
+    ctx.arc(gearCx, gearCy, rSunHub, 0, Math.PI * 2);
+    ctx.fillStyle = sunHubGrad;
+    ctx.fill();
+    ctx.lineWidth = 1.15;
+    ctx.strokeStyle = INK;
+    ctx.stroke();
+
+    ctx.save();
+    ctx.translate(gearCx, gearCy);
+    ctx.rotate(thetaSun);
+    ctx.fillStyle = RED;
+    ctx.fillRect(rSunHub * 0.22, -1.4, rSunHub * 0.70, 2.8);
+    ctx.restore();
+
+    drawSubText(ctx, `n_{gen} = ${Math.round(state.nGenRpm)} rpm`, 368, 1648, {
+      weight: "700",
+      size: 13,
+      family: SERIF,
+      color: accent,
+      align: "center"
+    });
+    drawSubText(ctx, "η_{drive} = 94.9%", 364, 1667, {
+      style: "italic",
+      size: 12.5,
+      family: SERIF,
+      color: MUTED,
+      align: "center"
+    });
+
+    ctx.restore(); // End circular lens clip
+
+    // Precision outer lens border (#16181A, lineWidth = 2.2) + transition halo
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(lensCx, lensCy, lensR, 0, Math.PI * 2);
+    ctx.lineWidth = 2.2;
+    ctx.strokeStyle = INK;
+    ctx.stroke();
+
+    if (state.focusEmphasis > 0.01) {
+      ctx.beginPath();
+      ctx.arc(lensCx, lensCy, lensR + 4.0, 0, Math.PI * 2);
+      ctx.lineWidth = 2.0;
+      ctx.strokeStyle = accent;
+      ctx.globalAlpha = 0.55 * state.focusEmphasis;
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  // =========================================================================
+  // LOWER BAND TOP: LIVE TWO-LINE EQUATIONS (y = 1178 and y = 1226)
+  // =========================================================================
+  function renderLiveEquations(state) {
+    const activeCol = state.mode === "red" ? RED : BLUE;
+
+    function drawMixedSubEquationLine(segments, y, startPx = 28) {
+      let px = startPx;
+      const measureTotal = (fontPx) => {
+        let total = 0;
+        for (const seg of segments) {
+          total += measureSubText(ctx, seg.text, {
+            weight: seg.bold ? "700" : "400",
+            style: "normal",
+            size: fontPx,
+            family: SERIF
+          });
+        }
+        return total;
+      };
+
+      let totalW = measureTotal(px);
+      while (px > 18 && totalW > CFG.maxEqWidth) {
+        px -= 1;
+        totalW = measureTotal(px);
+      }
+
+      let curX = 540 - totalW * 0.5;
+      for (const seg of segments) {
+        const w = drawSubText(ctx, seg.text, curX, y, {
+          weight: seg.bold ? "700" : "400",
+          style: "normal",
+          size: px,
+          family: SERIF,
+          color: seg.color || INK,
+          align: "left"
+        });
+        curX += w;
+      }
+    }
+
+    // Line 1 (y = 1178): P_aero = ½·ρ·A·v³·Cp(β) = XX.X MW  |  Blade pitch β = +XX.X° (Cp = 0.XXX)
+    drawMixedSubEquationLine([
+      { text: "P_{aero} = ½·ρ·A·v³·C_{p}(β) = ", bold: false, color: INK },
+      { text: `${state.pAeroMw.toFixed(1)} MW`, bold: true, color: activeCol },
+      { text: "  |  Blade pitch β = ", bold: false, color: INK },
+      { text: `+${state.betaDeg.toFixed(1)}°`, bold: true, color: activeCol },
+      { text: ` (C_{p} = ${state.cp.toFixed(3)})`, bold: false, color: MUTED }
+    ], 1178, 28);
+
+    // Line 2 (y = 1226): Gearbox 1:100: n_rotor = X.XX rpm → n_gen = XXX rpm  |  P_elec = XX.X MW
+    drawMixedSubEquationLine([
+      { text: "Gearbox 1:100: n_{rotor} = ", bold: false, color: INK },
+      { text: `${state.nRotorRpm.toFixed(2)} rpm`, bold: true, color: activeCol },
+      { text: " → n_{gen} = ", bold: false, color: INK },
+      { text: `${Math.round(state.nGenRpm)} rpm`, bold: true, color: activeCol },
+      { text: "  |  P_{elec} = ", bold: false, color: INK },
+      { text: `${state.pElecMw.toFixed(1)} MW`, bold: true, color: activeCol }
+    ], 1226, 28);
+  }
+
+  // =========================================================================
+  // LOWER-RIGHT PANEL: SYNCHRONIZED POWER & PITCH VS. WIND CHART
+  // (gx = 576, gy = 1355, gw = 356, gh = 355) + SYNTHESIS + FOOTER
+  // =========================================================================
+  function renderBottomChart(state) {
+    const gx = CFG.chartX;
+    const gy = CFG.chartY;
+    const gw = CFG.chartW;
+    const gh = CFG.chartH;
+
+    // Top axis legend/title with true subscripts (x = 576 .. 932)
+    drawSubText(ctx, "P_{elec} (MW)", gx, gy - 16, {
+      weight: "700",
+      size: 19,
+      family: SERIF,
+      color: BLUE,
+      align: "left"
+    });
+    drawSubText(ctx, "Blade pitch β (°)", gx + gw, gy - 16, {
+      weight: "700",
+      size: 19,
+      family: SERIF,
+      color: RED,
+      align: "right"
+    });
+
+    // Horizontal gridlines & Left Y-axis ticks (0 to 18 MW in Blue #246BCE)
+    ctx.save();
+    ctx.strokeStyle = FAINT;
+    ctx.lineWidth = 1.2;
+    [0, 6, 12, 18].forEach(mw => {
+      const yy = gy + gh * (1 - mw / CFG.powerMaxMw);
+      if (mw > 0) {
+        ctx.beginPath();
+        ctx.moveTo(gx, yy);
+        ctx.lineTo(gx + gw, yy);
+        ctx.stroke();
+      }
+      drawSubText(ctx, `${mw}`, gx - 10, yy + 6, {
+        weight: "400",
+        size: 18,
+        family: SERIF,
+        color: BLUE,
+        align: "right"
+      });
+    });
+
+    // Right Y-axis ticks (0° to 90° in Red #C83228)
+    [0, 30, 60, 90].forEach(deg => {
+      const yy = gy + gh * (1 - deg / CFG.pitchMaxDeg);
+      drawSubText(ctx, `${deg}°`, gx + gw + 10, yy + 6, {
+        weight: "400",
+        size: 18,
+        family: SERIF,
+        color: RED,
+        align: "left"
+      });
+    });
+
+    // Main L-shaped plot axes (#16181A, lineWidth = 2.0)
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 2.0;
+    ctx.beginPath();
+    ctx.moveTo(gx, gy);
+    ctx.lineTo(gx, gy + gh);
+    ctx.lineTo(gx + gw, gy + gh);
+    ctx.stroke();
+
+    // Vertical dashed lines at Rated (11.0 m/s) and Cut-out (25.0 m/s)
+    [
+      { vMark: CFG.ratedWindMs, label: "Rated" },
+      { vMark: CFG.cutOutWindMs, label: "Cut-out" }
+    ].forEach(m => {
+      const mx = gx + (m.vMark / CFG.vWindMax) * gw;
+      ctx.save();
+      ctx.setLineDash([4, 4]);
+      ctx.strokeStyle = "#8C9299";
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(mx, gy + 6);
+      ctx.lineTo(mx, gy + gh);
+      ctx.stroke();
+      ctx.restore();
+
+      drawSubText(ctx, m.label, mx, gy + 22, {
+        style: "italic",
+        size: 15,
+        family: SERIF,
+        color: MUTED,
+        align: "center"
+      });
+    });
+
+    // X-axis numeric ticks (0, 11, 25, 35 m/s)
+    [0, 11, 25, 35].forEach(vTick => {
+      const tx = gx + (vTick / CFG.vWindMax) * gw;
+      drawSubText(ctx, `${vTick}`, tx, gy + gh + 26, {
+        weight: "400",
+        size: 17.5,
+        family: SERIF,
+        color: MUTED,
+        align: "center"
+      });
+    });
+
+    // X-axis label with real subscript v_{wind} (m/s)
+    drawSubText(ctx, "v_{wind} (m/s)", gx + gw * 0.5, gy + gh + 56, {
+      weight: "600",
+      size: 19.5,
+      family: SERIF,
+      color: INK,
+      align: "center"
+    });
+
+    // Blue Curve: Electrical Power Output P_elec(v) (15.0 MW rated cap)
+    ctx.beginPath();
+    const steps = 240;
+    for (let i = 0; i <= steps; i++) {
+      const vs = (i / steps) * CFG.vWindMax;
+      const pMw = steadyElecPowerMw(vs);
+      const px = gx + (vs / CFG.vWindMax) * gw;
+      const py = gy + gh * (1 - pMw / CFG.powerMaxMw);
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.strokeStyle = BLUE;
+    ctx.lineWidth = 3.0;
+    ctx.stroke();
+
+    // Red Curve: Active Blade Pitch Angle beta(v) (0° -> 88°)
+    ctx.beginPath();
+    for (let i = 0; i <= steps; i++) {
+      const vs = (i / steps) * CFG.vWindMax;
+      const bDeg = steadyPitchDeg(vs);
+      const px = gx + (vs / CFG.vWindMax) * gw;
+      const py = gy + gh * (1 - bDeg / CFG.pitchMaxDeg);
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.strokeStyle = RED;
+    ctx.lineWidth = 3.0;
+    ctx.stroke();
+
+    // Direct curve callouts inside plot area with real subscripts
+    drawSubText(ctx, "P_{elec} (15 MW)", gx + gw * 0.50, gy + 48, {
+      style: "italic",
+      weight: "600",
+      size: 17.5,
+      family: SERIF,
+      color: BLUE,
+      align: "center"
+    });
+
+    drawSubText(ctx, "Pitch β", gx + gw * 0.52, gy + gh - 95, {
+      style: "italic",
+      weight: "600",
+      size: 17.5,
+      family: SERIF,
+      color: RED,
+      align: "center"
+    });
+
+    // Live synchronized cursor at current v_wind
+    const curX = gx + (state.vWind / CFG.vWindMax) * gw;
+    const curYBlue = gy + gh * (1 - state.pElecMw / CFG.powerMaxMw);
+    const curYRed = gy + gh * (1 - state.betaDeg / CFG.pitchMaxDeg);
+
+    ctx.save();
+    ctx.setLineDash([4, 4]);
+    ctx.strokeStyle = "#7D8288";
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(curX, gy);
+    ctx.lineTo(curX, gy + gh);
+    ctx.stroke();
+    ctx.restore();
+
+    ctx.beginPath();
+    ctx.arc(curX, curYBlue, 6.5, 0, Math.PI * 2);
+    ctx.fillStyle = BLUE;
+    ctx.fill();
+
+    ctx.beginPath();
+    ctx.arc(curX, curYRed, 6.5, 0, Math.PI * 2);
+    ctx.fillStyle = RED;
+    ctx.fill();
+    ctx.restore();
+
+    // Synthesis line at y = 1854 (<= 960 px) & Official Footer at y = 1898
+    drawFittedCenteredSubText(
+      "blue = electrical output held at 15.0 MW then cut to 0 MW; red = blade pitch feathering (0° → 88°) shedding storm torque.",
+      540, 1854, CFG.maxCenteredTextW, 22, "400", "normal", MUTED, 17
+    );
+
+    renderFooterEpisodeCode(96, 1898);
+    renderFooterBrandStamp(984, 1898);
+  }
+
+  // Initialize audio on pointer interaction and start deterministic render loop
+  try { initAudioEngine(); } catch (_) {}
+  window.addEventListener("pointerdown", () => {
+    initAudioEngine();
+  }, { once: false });
+
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>
