@@ -39,6 +39,7 @@
 | **LAB-018-01** | Three-Phase Induction Motor | Rotating Magnetic Field & Slip Torque | [EN](https://jfpr07.github.io/kine-lab-videos/LAB-018_three-phase-induction-motor/01_rotating-magnetic-field-slip-torque/LAB-018-01_9x16_en.html) | `9:16` |
 | **LAB-019-01** | Power Transformer Electromagnetism | Mutual Induction & Step-Down Core (13.8 kV / 240 V) | [EN](https://jfpr07.github.io/kine-lab-videos/LAB-019_power-transformer-electromagnetism/01_mutual-induction-step-down-core/LAB-019-01_9x16_en.html) | `9:16` |
 | **LAB-019-02** | Power Transformer Electromagnetism | On-Load Tap Changer (OLTC) Voltage Regulation | [EN](https://jfpr07.github.io/kine-lab-videos/LAB-019_power-transformer-electromagnetism/02_on-load-tap-changer-voltage-regulation/LAB-019-02_9x16_en.html) | `9:16` |
+| **LAB-020-01** | Offshore Wind Turbine Drivetrain | Active Blade Pitch Feathering & 1:100 Planetary Gearbox | [EN](https://jfpr07.github.io/kine-lab-videos/LAB-020_offshore-wind-turbine-drivetrain/01_active-pitch-feathering-planetary-gearbox/LAB-020-01_9x16_en.html) | `9:16` |
 
 ---
 
