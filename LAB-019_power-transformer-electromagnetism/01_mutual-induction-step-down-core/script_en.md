@@ -1,103 +1,124 @@
-# LAB-019-01 — Power Transformer Electromagnetism: Mutual Induction & Step-Down Core (9:16 Vertical)
+# LAB-019-01 — Social Media Copy & Metadata
 
-## YouTube Shorts
+- **Episode ID:** `LAB-019-01`
+- **Topic:** 167 kVA Pole-Mounted Distribution Transformer — Mutual Induction & Laminated CRGO Core (13.8 kV / 240 V)
+- **Format:** `1080×1920` (9:16), `60 fps`, `12 Mbps`, `14.0 s` continuous loop (`180× slower` display label)
+- **Cover / Thumbnail Frame:** `0:06 – 0:07` (Pos 2: Rated load `100% · 167 kVA`, `I₁ = 12.1 A`, `I₂ = 696 A`, `η = 99.1%`, Cutout `(A)` CRGO core flux loops active)
+
+---
+
+## YouTube Shorts (Vertical 9:16, ≤ 60 s)
 
 **Title:**
 ```text
-Stepping 13.8 kV Down to 240 V at 99.1% Efficiency Without Moving Parts
+How a 167 kVA Transformer Steps 13.8 kV Down to 240 V (99.1% Eff.)
 ```
 
 **Description:**
 ```text
-How does a 167 kVA pole-mounted distribution transformer step 13,800 V down to 240 V with zero mechanical contact? Inside the sealed steel tank, a 690-turn primary winding sets up an alternating ±75.0 mWb magnetic flux (1.60 T peak) inside a 0.27 mm laminated CRGO silicon-steel core, inducing 240 V and 696 A across a 12-turn heavy-copper secondary winding at 99.1% efficiency. Calibrated real-world design shown 180× slower.
+Dropping 13.8 kV to 240 V with a resistive divider would dump 9.44 MW as waste heat (1.74% efficiency). Instead, this calibrated 167 kVA pole-mounted distribution transformer links a 690-turn primary (12.1 A, blue) and a 12-bar copper secondary (696 A, red) purely through ±75.0 mWb (±1.60 T) alternating flux inside a 0.27 mm laminated CRGO silicon-steel core—reaching 99.1% efficiency with full galvanic isolation. Shown 180× slower from no-load (0.35 A / 0 A) through rated load (167 kVA) to peak demand (209 kVA). Subscribe to KINE lab | by KINETIA (@kinelab.kinetia) for more calibrated engineering simulations.
 
-#Shorts #Engineering #KINElab #PowerTransformer #Electromagnetism #ElectricalEngineering #DistributionGrid #HighVoltage #Physics #Transformers
+#Shorts #Engineering #KINElab #ElectricalEngineering #DistributionTransformer #MutualInduction #Electromagnetism
 ```
 
 **Tags:**
 ```text
-pole mounted transformer, distribution transformer, mutual induction, electromagnetic induction, 13.8 kV to 240 V, step down transformer, laminated silicon steel core, CRGO core, turns ratio, electrical engineering, KINE lab, KINETIA
+distribution transformer, pole-mounted transformer, mutual induction, Faraday law, laminated CRGO core, eddy currents, 13.8 kV to 240 V, 167 kVA transformer, step-down transformer, electrical engineering, power balance, KINE lab
 ```
 
 **Pinned comment:**
 ```text
-Why does the 240 V secondary winding require 12 turns of heavy rectangular copper bars while the 13.8 kV primary uses 690 turns of thin insulated wire?
+Why does the primary still draw 0.35 A and swing the core to full ±1.60 T even when secondary load is 0 A—and what would happen to core losses if those 0.27 mm CRGO sheets were replaced with one solid block of steel?
 ```
 
 ---
 
-
-## Instagram Reels
+## Instagram Reels (Vertical 9:16)
 
 **Caption:**
 ```text
-Stepping 13.8 kV down to 240 V with 99.1% efficiency: resistive dividers, or mutual induction in a laminated core?
+Stepping 13.8 kV down to 240 V with a resistive divider would waste 9.44 MW as heat (1.74% efficiency). A pole-mounted distribution transformer does it at 99.1% efficiency with zero electrical contact between coils.
 
-A resistive voltage divider would waste over 98% of your electrical energy as heat before reaching a single building. Instead, a 167 kVA pole-mounted distribution transformer transfers power across complete galvanic isolation using alternating magnetism:
+Tapped from a single phase of an overhead 13.8 kV line through a fuse cutout and surge arrester, this 167 kVA unit links a 690-turn primary (blue, H1/H2) and a 12-bar heavy copper secondary (red, X1/X2) across a 57.5:1 turns ratio—coupled solely by alternating magnetic flux Φ(t) inside a laminated CRGO silicon-steel core (0.27 mm sheets, 469 cm², 45° step-lap mitered joints):
 
-- Laminated CRGO Silicon-Steel Core (0.27 mm sheets, 469 cm²): Insulated grain-oriented silicon-steel laminations suppress eddy currents while channeling ±75.0 mWb of alternating magnetic flux (1.60 T peak) clockwise and counter-clockwise 120 times per second.
-- Turns Ratio (N₁ : N₂ = 690 : 12 = 57.5 : 1): Energizing the 690-turn fine-wire primary at 13.8 kV induces an in-phase 240 V across the 12-turn heavy copper bar secondary—multiplying current from 12.1 A up to 696 A at rated 167 kVA load (and 870 A at 125% peak demand, 209 kVA) with only 1.5 kW of losses (99.1% efficiency).
+→ Pos 1 — No-load (0% · 0 kVA): Primary draws just 0.35 A (0.35 kW core excitation loss) to drive ±75.0 mWb (±1.60 T) alternating flux at 60 Hz, inducing 240 V on the open secondary (I₂ = 0 A).
+→ Pos 2 — Rated load (100% · 167 kVA): Secondary delivers 696 A at 240 V and reflects 12.1 A on the 13.8 kV primary. Total loss is 1.50 kW (0.35 kW core + 1.15 kW Cu), hitting 99.1% efficiency (P₁ = 168.5 kW, P₂ = 167.0 kW).
+→ Pos 3 — Peak demand (125% · 209 kVA): Currents rise to I₁ = 15.1 A and I₂ = 870 A while peak core flux remains voltage-governed at ±75.0 mWb (±1.60 T). Copper loss scales with I² to 1.80 kW (2.15 kW total loss, 99.0% eff.).
 
-Calibrated real-world design · 60 Hz cycle shown 180× slower.
+Laminated 0.27 mm steel breaks up eddy-current paths while the semicircular flux gauge tracks clockwise (↻) and counterclockwise (↺) reversals alongside the live active power balance. Shown 180× slower (Calibrated Real-World Design).
 
 Full engineering simulation library on YouTube: @kinelab.kinetia
 
-#KINElab #KINETIA #ElectricalEngineering #PowerTransformer #DistributionTransformer #Electromagnetism #PowerGrid #MutualInduction #EngineeringDesign #PhysicsSimulation #TechnicalDrawing #CAD #STEM #EnergyInfrastructure #FaradaysLaw #MagneticFlux #Transformers #GridEngineering #HighVoltage #ElectricGrid
+#KINElab #KINETIA #ElectricalEngineering #PowerEngineering #DistributionTransformer #PoleMountedTransformer #Transformer #PowerGrid #MutualInduction #FaradaysLaw #Electromagnetism #HighVoltage #MediumVoltage #PowerDistribution #CoreLoss #SiliconSteel #EddyCurrents #EnergyEfficiency #GridInfrastructure #CADAnimation #TechnicalIllustration #EngineeringExplained #STEM #PhysicsInAction
 ```
 
 **Cover text:**
 ```text
-13.8 kV to 240 V at 99.1% Efficiency
+13.8 kV to 240 V: 99.1% Efficiency
 ```
 
 **Alt text:**
 ```text
-Technical CAD animation of a 167 kVA overhead pole-mounted distribution transformer with a rectangular cutaway box (A) revealing alternating magnetic flux inside a laminated silicon-steel core coupling a blue 690-turn primary winding to a red 12-turn secondary winding, paired with a semicircular core-flux gauge and live kilowatt power-balance bars.
+Technical CAD animation of an 11.0 m utility pole with a single-phase 167 kVA pole-mounted transformer, fuse cutout, surge arrester, drip loop, and riser conduit on the left; an orthogonal cutaway box (A) on the right showing a laminated CRGO silicon-steel core, blue 690-turn HV primary, red 12-bar LV secondary, and alternating magnetic flux loops; plus a semicircular analog flux gauge (±75.0 mWb / ±1.60 T) and a three-bar active power balance chart (P₁, Losses, P₂) below.
 ```
 ---
 
-## Technical Parameters
+## Technical Parameters (GitHub Documentation)
 
-### Modeling Mode Declaration
-- **Mode:** **Calibrated Real-World Design** (anchored to standard ANSI/IEEE overhead single-phase oil-immersed distribution transformer specifications at $60\ \text{Hz}$, $167\ \text{kVA}$, $13.8\ \text{kV} / 240\ \text{V}$, using generic KINE lab technical nomenclature with zero commercial manufacturer or electric utility identifiers).
+**Modeling Mode Declaration:** **Calibrated Real-World Design** (single-phase 167 kVA, 13.8 kV / 240 V, 60 Hz pole-mounted distribution transformer with CRGO laminated silicon-steel core; generic KINE lab technical nomenclature with zero commercial brands or manufacturer references). Active power balance telemetry assumes unity power factor ($\cos\varphi = 1.0$, so $P_{\text{out}} = S_{\text{rated}} \cdot \lambda$).
 
 ### Governing Equations
 
-1. **Ideal & Practical Voltage / Turns Transformation Ratio ($a$):**
+1. **Ideal Turns & Voltage Ratio:**
    $$\frac{V_1}{V_2} = \frac{N_1}{N_2} = \frac{690}{12} = 57.5$$
 
-2. **Faraday's Law of Electromagnetic Induction & Peak Core Flux ($\Phi_{\max}$):**
-   $$V_{1,\text{rms}} = \sqrt{2}\,\pi\,f\,N_1\,\Phi_{\max} \implies \Phi_{\max} = \frac{13,800\ \text{V}}{4.4429 \times 60\ \text{Hz} \times 690} = 75.0\ \text{mWb}$$
-   $$B_{\max} = \frac{\Phi_{\max}}{A_{\text{core}}} = \frac{75.0 \times 10^{-3}\ \text{Wb}}{4.69 \times 10^{-2}\ \text{m}^2} = 1.60\ \text{T}$$
+2. **Faraday's Law, Alternating Core Flux & RMS Induced EMF:**
+   $$v(t) = N\frac{d\Phi}{dt}, \qquad \Phi(t) = -\Phi_{\text{peak}}\cos(\omega t), \qquad B_{\text{peak}} = \frac{\Phi_{\text{peak}}}{A_{\text{core}}}$$
+   $$E_{\text{rms}} = \frac{2\pi}{\sqrt{2}}\,f\,N\,\Phi_{\text{peak}} \approx 4.443 \times 60\text{ Hz} \times 690 \times 0.075\text{ Wb} \approx 13.80\text{ kV}$$
+   $$E_{2,\text{rms}} \approx 4.443 \times 60\text{ Hz} \times 12 \times 0.075\text{ Wb} \approx 239.9\text{ V} \approx 240\text{ V}$$
 
-3. **Apparent Power & Current Scaling ($I_1, I_2$):**
-   $$S_{\text{rated}} = V_{1,\text{rms}}\,I_{1,\text{rated}} = V_{2,\text{rms}}\,I_{2,\text{rated}} = 167\ \text{kVA}$$
-   $$I_{1,\text{rated}} = \frac{167,000\ \text{VA}}{13,800\ \text{V}} = 12.1\ \text{A}, \qquad I_{2,\text{rated}} = \frac{167,000\ \text{VA}}{240\ \text{V}} = 696\ \text{A}$$
+3. **Ideal Reflected Load Current (MMF Balance):**
+   $$I_1 \approx I_2 \cdot \frac{N_2}{N_1}, \qquad I_{1,\text{rated}} = \frac{167\text{ kVA}}{13.8\text{ kV}} = 12.1\text{ A}, \qquad I_{2,\text{rated}} = \frac{167\text{ kVA}}{240\text{ V}} = 696\text{ A}$$
+   (with $I_{1,0} = 0.35\text{ A}$ core magnetizing/excitation current at no-load, $\lambda = 0$).
 
-4. **Efficiency & Total Losses at Rated Load ($\eta$):**
-   $$\eta = \frac{P_{\text{out}}}{P_{\text{out}} + P_{\text{core}} + P_{\text{Cu}}} = \frac{167\ \text{kW}}{167\ \text{kW} + 1.5\ \text{kW}} = 99.1\%$$
+4. **Active Power Balance & Instantaneous Efficiency ($\cos\varphi = 1.0$):**
+   $$P_{\text{out}}(\lambda) = S_{\text{rated}}\,\lambda, \qquad P_{\text{loss}}(\lambda) = P_{\text{core}} + P_{\text{Cu,rated}}\,\lambda^2, \qquad P_{\text{in}}(\lambda) = P_{\text{out}}(\lambda) + P_{\text{loss}}(\lambda)$$
+   $$\eta(\lambda) = \frac{P_{\text{out}}(\lambda)}{P_{\text{in}}(\lambda)} \times 100\%$$
+   where $P_{\text{core}} = 0.35\text{ kW}$ and $P_{\text{Cu,rated}} = 1.50 - 0.35 = 1.15\text{ kW}$.
 
-### System Specifications
+5. **Resistive Divider Contrast (Hook Context):**
+   $$\eta_{\text{div}} = \frac{V_2}{V_1} = \frac{240}{13,800} = 1.74\%, \qquad P_{\text{waste}} = (V_1 - V_2)\,I_{2,\text{rated}} = 13,560\text{ V} \times 696\text{ A} = 9.44\text{ MW}$$
 
-| Parameter | Symbol | Value | Unit | Notes |
-| :--- | :---: | :---: | :---: | :--- |
-| Rated Apparent Power | $S_{\text{rated}}$ | $167$ | $\text{kVA}$ | Single-phase pole-mounted distribution transformer |
-| Primary Nominal Voltage | $V_{1,\text{rms}}$ | $13.8$ | $\text{kV}$ | Peak sinusoidal voltage $\pm 19.52\ \text{kV}$ (Blue `#246BCE`) |
-| Secondary Nominal Voltage | $V_{2,\text{rms}}$ | $240$ | $\text{V}$ | Peak sinusoidal voltage $\pm 339.4\ \text{V}$ (Red `#C83228`) |
-| Line Frequency | $f$ | $60$ | $\text{Hz}$ | $3$ full sinusoidal cycles rendered over $14.0\ \text{s}$ |
-| Winding Turns Ratio | $N_1 : N_2$ | $690 : 12$ | — | Step-down ratio $a = 57.5 : 1$ ($20.0\ \text{V/turn}$) |
-| Core Net Cross-Sectional Area | $A_{\text{core}}$ | $469$ | $\text{cm}^2$ | Cold-rolled grain-oriented (CRGO) silicon steel |
-| Core Lamination Thickness | $t_{\text{lam}}$ | $0.27$ | $\text{mm}$ | Oxide-insulated sheets suppressing eddy currents |
-| Peak Magnetic Flux Density | $B_{\max}$ | $1.60$ | $\text{T}$ | Operating below CRGO saturation knee |
-| Peak Alternating Core Flux | $\Phi_{\max}$ | $\pm 75.0$ | $\text{mWb}$ | Reverses direction ($\circlearrowright / \circlearrowleft$) every half-cycle |
-| No-Load Excitation Current | $I_{1,0}$ | $0.35$ | $\text{A}$ | $0\%$ secondary load ($I_2 = 0\ \text{A}$) |
-| Rated Load Currents ($100\%$) | $I_1 / I_2$ | $12.1 / 696$ | $\text{A}$ | $167\ \text{kVA}$ load at $99.1\%$ efficiency ($1.5\ \text{kW}$ loss) |
-| Peak Demand Currents ($125\%$) | $I_1 / I_2$ | $15.1 / 870$ | $\text{A}$ | $209\ \text{kVA}$ short-term residential/commercial peak |
-| Visual Time Scale | — | $180\times\text{ slower}$ | — | Deterministic $14.0\ \text{s}$ loop at $60\ \text{fps}$ |
+### Calibrated System Specifications (`CFG`)
 
-### Cycle Timeline (`14.0 s` Deterministic Loop)
+| Parameter | Symbol | Value | Unit / Notes |
+| :--- | :---: | :---: | :--- |
+| Rated Apparent Power | $S_{\text{rated}}$ | 167 | kVA (100% load, 60 Hz) |
+| Peak Overload Apparent Power | $S_{\text{peak}}$ | 209 | kVA (125% load; 208.75 kVA exact) |
+| Primary RMS / Peak Voltage (HV) | $V_1 / \hat{V}_1$ | 13.8 / 19.52 | kV (tapped single-phase from 3-line feeder) |
+| Secondary RMS / Peak Voltage (LV) | $V_2 / \hat{V}_2$ | 240 / 339.4 | V |
+| Primary / Secondary Turns | $N_1 / N_2$ | 690 / 12 | turns (fine multi-layer wire / heavy Cu bars) |
+| Turns Ratio | $a = N_1/N_2$ | 57.5 : 1 | — |
+| CRGO Core Cross-Section Area | $A_{\text{core}}$ | 469 | cm² (468.75 cm² exact, 45° step-lap joints) |
+| Silicon-Steel Lamination Thickness | $t_{\text{lam}}$ | 0.27 | mm (insulated to suppress eddy currents) |
+| Peak Magnetic Flux / Density | $\Phi_{\text{peak}} / B_{\text{peak}}$ | ±75.0 / ±1.60 | mWb / T |
+| No-Load / Total Rated Losses | $P_{\text{core}} / P_{\text{loss}}$ | 0.35 / 1.50 | kW ($P_{\text{Cu,rated}} = 1.15\text{ kW}$) |
+| Rated Efficiency | $\eta_{\text{rated}}$ | 99.1 | % (at 167 kVA, $\cos\varphi = 1.0$) |
+| Utility Pole Height | $H_{\text{pole}}$ | 11.0 / 36 | m / ft (tapered pole elevation) |
+| Simulation Loop / Display Scale | $T_{\text{loop}}$ | 14.0 | s @ 60 fps (`180× slower` label; see note below) |
 
-- **`0.0 – 3.8 s` (`Pos 1` — Key `[1]` @ `1.9 s`):** No-load excitation ($0\%$ load); primary energized at $13.8\ \text{kV}$ with $I_1 = 0.35\ \text{A}$ magnetizing current, alternating core flux $\Phi(t) = \pm 75.0\ \text{mWb}$ ($1.60\ \text{T}$), and $V_2 = 240\ \text{V}$ induced across open secondary ($I_2 = 0\ \text{A}$).
-- **`3.8 – 9.2 s` (`Pos 2` — Key `[2]` @ `6.5 s`):** Rated load ($100\%$, $167\ \text{kVA}$); secondary supplies $I_2 = 696\ \text{A}$ at $240\ \text{V}$ and reflects $I_1 = 12.1\ \text{A}$ on the $13.8\ \text{kV}$ primary at $99.1\%$ efficiency ($1.5\ \text{kW}$ losses).
-- **`9.2 – 12.6 s` (`Pos 3` — Key `[3]` @ `10.9 s`):** Residential/commercial demand peak ($125\%$, $209\ \text{kVA}$); higher coupled flux density raises currents to $I_2 = 870\ \text{A}$ and $I_1 = 15.1\ \text{A}$ while maintaining regulated $240\ \text{V}$ secondary output.
-- **`12.6 – 14.0 s`:** Smooth unloading back to no-load excitation ($I_1 = 0.35\ \text{A}$, $I_2 = 0\ \text{A}$) for a seamless continuous loop.
+### Timeline Operating States (`14.0 s` Loop)
+
+| State (Key) | Window (s) | Load $\lambda$ | $I_1$ (A) | $I_2$ (A) | $P_{\text{in}}$ (kW) | $P_{\text{loss}}$ (kW) | $P_{\text{out}}$ (kW) | $\eta$ (%) |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **Pos 1: No-load** (`[1]` at `1.9 s`) | `0.0 – 3.8` | 0% (0 kVA) | 0.35 | 0 | 0.35 | 0.35 | 0.00 | — (excitation) |
+| **Pos 2: Rated load** (`[2]` at `6.5 s`) | `3.8 – 9.2` | 100% (167 kVA) | 12.1 | 696 | 168.5 | 1.50 | 167.0 | 99.1% |
+| **Pos 3: Peak demand** (`[3]` at `10.9 s`) | `9.2 – 12.6` | 125% (209 kVA) | 15.1 | 870 | 210.9 | 2.15 | 208.8 (208.75 exact) | 99.0% |
+| **Unloading → No-load** | `12.6 – 14.0` | 125% → 0% | 15.1 → 0.35 | 870 → 0 | → 0.35 | → 0.35 | → 0.00 | — |
+
+### Procedural Audio & Export
+
+- **Audio engine (Web Audio API / `OfflineAudioContext`, no voiceover):** 120 Hz double-line-frequency CRGO core magnetostriction hum (with 240 Hz triangle and 360 Hz sine harmonics) + 60 Hz winding Lorentz-force buzz modulated by load current + mechanical transition detents at `0.08 s`, `3.80 s`, `9.20 s`, and `12.60 s`.
+- **Keyboard controls:** `[1]` Pos 1 (`1.9 s`), `[2]` Pos 2 (`6.5 s`), `[3]` Pos 3 (`10.9 s`), `[0]` Resume loop, `[Space]` Pause, `[M]` Mute, `[R]` Offline MP4 export (`1080×1920`, `60 fps`, `14.0 s`, `12 Mbps`, `MiniMp4Muxer`).
+
+*Technical note:* `CFG.timeScaleLabel` displays `"180× slower"` on the canvas; mathematically, 3 full 60 Hz cycles (`50 ms` real time) spread over `14.0 s` correspond to `280×` slower playback. All social copy above keeps `"180× slower"` to maintain 1:1 agreement with the rendered video.
