@@ -45,7 +45,7 @@
 | **LAB-020-01** | Offshore Wind Turbine Drivetrain | Active Blade Pitch Feathering & 1:100 Planetary Gearbox | [EN](https://jfpr07.github.io/kine-lab-videos/LAB-020_offshore-wind-turbine/01_blade-pitch-control-planetary-gearbox/LAB-020-01_9x16_en.html) | `9:16` |
 | **LAB-021-01** | API 520 Pressure Relief Valve | Spring-Loaded Huddling Chamber & Pop-Action (CH₄, 3J4) | [EN](https://jfpr07.github.io/kine-lab-videos/LAB-021_api520-pressure-relief-valve/01_spring-loaded-huddling-chamber-pop-action/LAB-021-01_9x16_en.html) | `9:16` |
 | **LAB-022-01** | Centrifugal Gas Compressor | 8-Stage Barrel Train & Tandem Dry Gas Seal (CH₄, 5 μm Film) | [EN](https://jfpr07.github.io/kine-lab-videos/LAB-022_centrifugal-gas-compressor/01_multistage-impeller-dry-gas-seal/LAB-022-01_9x16_en.html) | `9:16` |
-| **LAB-023-01** | Planetary Gear Transmission | Epicyclic Ratios & Reverse (24/24/72, B1/C1/B2) | [EN](https://jfpr07.github.io/kine-lab-videos/LAB-023_planetary-gear-transmission/01_epicyclic-clutch-ratios-reverse/LAB-023-01_9x16_en.html) | `9:16` |
+| **LAB-023-01** | Planetary Gear Transmission | 01_epicyclic-clutch-ratios-reverse | [EN](https://jfpr07.github.io/kine-lab-videos/LAB-023_planetary-gear-transmission/01_epicyclic-clutch-ratios-reverse/LAB-023-01_9x16_en.html) | `9:16` |
 
 ---
 
