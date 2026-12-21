@@ -48,6 +48,7 @@
 | **LAB-022-01** | Centrifugal Gas Compressor | 8-Stage Barrel Train & Tandem Dry Gas Seal (CH₄, 5 μm Film) | [EN](https://jfpr07.github.io/kine-lab-videos/LAB-022_centrifugal-gas-compressor/01_multistage-impeller-dry-gas-seal/LAB-022-01_9x16_en.html) | `9:16` |
 | **LAB-023-01** | Planetary Gear Transmission | Epicyclic Ratios & Reverse (24/24/72, B1/C1/B2) | [EN](https://jfpr07.github.io/kine-lab-videos/LAB-023_planetary-gear-transmission/01_epicyclic-clutch-ratios-reverse/LAB-023-01_9x16_en.html) | `9:16` |
 | **LAB-024-01** | Couette Viscometer | Newtonian Oil vs. Shear-Thinning Sweep (10–500 rpm) | [EN](https://jfpr07.github.io/kine-lab-videos/LAB-024_fluid-viscometers/01_rotational-couette-dynamic-viscometer/LAB-024-01_9x16_en.html) | `9:16` |
+| **LAB-024-02** | Ubbelohde Capillary Viscometer | Kinematic Viscosity & Density Cancellation (ASTM D445, Size 2) | [EN](https://jfpr07.github.io/kine-lab-videos/LAB-024_fluid-viscometers/02_capillary-ubbelohde-kinematic-viscometer/LAB-024-02_9x16_en.html) | `9:16` |
 
 ---
 
