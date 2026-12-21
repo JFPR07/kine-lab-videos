@@ -24,6 +24,7 @@
 | **LAB-006-03** | API 650 Storage Tank | Floating Roof Pantograph Shoe & Dual Rim Seal | [EN](https://jfpr07.github.io/kine-lab-videos/LAB-006_api-storage-tank/03_floating-roof-rim-seal/LAB-006-03_9x16_en.html) | `9:16` |
 | **LAB-006-04** | API 650 Storage Tank | API 650 Tank Construction Sequence (Stepped Shell 10→6 mm, Self-Supporting Cone Roof & Hydrotest) | [EN](https://jfpr07.github.io/kine-lab-videos/LAB-006_api-storage-tank/04_api650-tank-construction-sequence/LAB-006-04_9x16_en.html) | `9:16` |
 | **LAB-006-05** | API 650 Storage Tank | Surface Prep, 3-Coat Build & SSPC-PA 2 DFT | [EN](https://jfpr07.github.io/kine-lab-videos/LAB-006_api-storage-tank/05_tank-surface-prep-coating/LAB-006-05_9x16_en.html) | `9:16` |
+| **LAB-006-06** | API 650 Storage Tank (TK-106) | Top-Down Hydraulic Jacking (28 s, no charts) | [EN](https://jfpr07.github.io/kine-lab-videos/LAB-006_api-storage-tank/06_top-down-hydraulic-jacking-erection/LAB-006-06_9x16_en.html) | `9:16` |
 | **LAB-007-01** | Pipeline Pigging System | Differential-Pressure Multi-Disc Scraper Pig & Intrusive Signaller | [EN](https://jfpr07.github.io/kine-lab-videos/LAB-007_pipeline-pigging-system/01_differential-pressure-cleaning-pig/LAB-007-01_9x16_en.html) | `9:16` |
 | **LAB-008-01** | Bucket-Wheel Excavator | Twin-Mast 16-Part Boom Hoist Reeving | [EN](https://jfpr07.github.io/kine-lab-videos/LAB-008_bucket-wheel-excavator/01_twin-mast-boom-hoist-reeving/LAB-008-01_9x16_en.html) | `9:16` |
 | **LAB-009-01** | Cement Manufacturing Process | Rotary Kiln Clinkerization | [EN](https://jfpr07.github.io/kine-lab-videos/LAB-009_cement-manufacturing-process/01_rotary-kiln-clinkerization/LAB-009-01_9x16_en.html) | `9:16` |
@@ -46,6 +47,7 @@
 | **LAB-021-01** | API 520 Pressure Relief Valve | Spring-Loaded Huddling Chamber & Pop-Action (CH₄, 3J4) | [EN](https://jfpr07.github.io/kine-lab-videos/LAB-021_api520-pressure-relief-valve/01_spring-loaded-huddling-chamber-pop-action/LAB-021-01_9x16_en.html) | `9:16` |
 | **LAB-022-01** | Centrifugal Gas Compressor | 8-Stage Barrel Train & Tandem Dry Gas Seal (CH₄, 5 μm Film) | [EN](https://jfpr07.github.io/kine-lab-videos/LAB-022_centrifugal-gas-compressor/01_multistage-impeller-dry-gas-seal/LAB-022-01_9x16_en.html) | `9:16` |
 | **LAB-023-01** | Planetary Gear Transmission | Epicyclic Ratios & Reverse (24/24/72, B1/C1/B2) | [EN](https://jfpr07.github.io/kine-lab-videos/LAB-023_planetary-gear-transmission/01_epicyclic-clutch-ratios-reverse/LAB-023-01_9x16_en.html) | `9:16` |
+| **LAB-024-01** | Couette Viscometer | Newtonian Oil vs. Shear-Thinning Sweep (10–500 rpm) | [EN](https://jfpr07.github.io/kine-lab-videos/LAB-024_rotational-couette-viscometer/01_newtonian-vs-shear-thinning/LAB-024-01_9x16_en.html) | `9:16` |
 
 ---
 
