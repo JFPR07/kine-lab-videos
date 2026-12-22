@@ -15,9 +15,14 @@ How a 50 MVA Transformer Changes Voltage Under Full Load Without a Blackout
 
 **Description:**
 ```text
-When a 115 kV transmission grid sags by −7.5% to 106.4 kV, a resistor-type On-Load Tap Changer (OLTC) restores 13.80 kV output in 45 ms per step with 0 ms current interruption. Built to IEC 60214 / IEEE C57.131 calibrated engineering parameters (120× slower).
+When a 115 kV transmission grid sags by −7.5% (from 115.0 kV down to 106.4 kV), secondary output drops from 13.80 kV to 12.77 kV. A resistor-type On-Load Tap Changer (OLTC) restores 13.80 kV output in 45 ms per step with 0 ms current interruption — no blackout, no load break.
 
-#Shorts #Engineering #KINElab #ElectricalEngineering #PowerTransformer #HighVoltage #Substation #OLTC
+Built to IEC 60214 / IEEE C57.131 calibrated engineering parameters:
+• Tap Selector preselects the next turn ratio at zero current (1,000 turns at Tap 9 → 925 turns at Tap 3, ΔVφ = 830 V per step).
+• Spring-driven Diverter Switch bridges adjacent taps through twin 3.2 Ω transition resistors (Rₜ₁, Rₜ₂), keeping continuous load current flowing to the star neutral while limiting inter-tap circulating current to Iᴄᵢᵣᴄ = 830 V / (2 × 3.2 Ω) = 130 A.
+• Make-Before-Break sequence completes in 45 ms — shown 120× slower in calibrated real-world engineering telemetry.
+
+#Shorts #Engineering #KINElab #ElectricalEngineering #PowerTransformer #HighVoltage #Substation #OLTC #PowerGrid #VoltageRegulation
 ```
 **Tags:**
 ```text
@@ -37,8 +42,8 @@ Why do high-power resistor-type OLTCs split tap selection (off-load) from load s
 Changing voltage taps on a live 50 MVA, 115 kV transformer without causing a blackout requires a Make-Before-Break sequence completed in just 45 milliseconds.
 
 When primary grid voltage sags by −7.5% (from 115.0 kV down to 106.4 kV), secondary output drops from 13.80 kV to 12.77 kV. To restore nominal voltage without breaking the 271 A load circuit:
-→ The Tap Selector moves first at zero current, preselecting the next turn ratio (from 1,000 turns at Tap 9 down to 925 turns at Tap 3, ΔV_φ = 830 V per step).
-→ The spring-driven Diverter Switch then bridges adjacent taps through twin 3.2 Ω transition resistors (R_t1, R_t2), keeping continuous load current flowing to the star neutral (0 ms break) while limiting the inter-tap circulating current to I_circ = 830 V / (2 × 3.2 Ω) = 130 A.
+→ The Tap Selector moves first at zero current, preselecting the next turn ratio (from 1,000 turns at Tap 9 down to 925 turns at Tap 3, ΔVφ = 830 V per step).
+→ The spring-driven Diverter Switch then bridges adjacent taps through twin 3.2 Ω transition resistors (Rₜ₁, Rₜ₂), keeping continuous load current flowing to the star neutral (0 ms break) while limiting the inter-tap circulating current to Iᴄᵢᵣᴄ = 830 V / (2 × 3.2 Ω) = 130 A.
 
 Shown 120× slower in calibrated real-world engineering telemetry.
 
