@@ -1,3 +1,12 @@
+# LAB-025-01 — Social Media Copy & Metadata
+
+- **Episode ID:** `LAB-025-01`
+- **Topic:** Motorcycle Wet Multi-Plate Clutch — Torque Transfer, Slip Heat & Oil-Bath Cutaway (6 Friction / 5 Steel Plates)
+- **Format:** `1080×1920` (9:16), `60 fps`, `12 Mbps`, `14.0 s` continuous loop (`verify time-scale label in CFG`)
+- **Cover / Thumbnail Frame:** `0:05 - 0:06` (Pos 2: Slipping `4.48 kW` peak slip heat, `1,800 rpm` input, `142.6 N·m` capacity, axial oil-bath cutaway active — verify exact peak frame in `CFG`)
+
+---
+
 ## YouTube Shorts (9:16, ≤ 60 s)
 
 **Title:**
