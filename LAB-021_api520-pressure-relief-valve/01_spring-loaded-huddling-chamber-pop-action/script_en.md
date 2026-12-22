@@ -20,12 +20,12 @@ How a Pop-Action Safety Valve Protects a Gas Separator (API 520)
 Protecting a pressurized gas separator from overpressure: a one-shot rupture disc, or a pop-action spring-loaded safety valve? A rupture disc relieves permanently and dumps the entire vessel inventory, forcing a costly plant shutdown to replace it.
 
 Inside a conventional API 526 3J4 pressure relief valve guarding sweet process gas (CH₄) at a 10.0 barg set pressure:
-• Pos 1 — Sealed (8.5 barg, L = 0.00 mm): inlet pressure pushes upward on the seat area A₁ = 830.3 mm² with F_up = 705.8 N against a spring preload of F_spring = 830.3 N (124.5 N net seating margin, 0 kg/h leak).
+• Pos 1 — Sealed (8.5 barg, L = 0.00 mm): inlet pressure pushes upward on the seat area A₁ = 830.3 mm² with Fᵤₚ = 705.8 N against a spring preload of Fₛₚᵣᵢₙg = 830.3 N (124.5 N net seating margin, 0 kg/h leak).
 • Pop-Action (10.0 barg, t ≈ 4.6 s): as the disc cracks open, gas floods the annular huddling chamber skirt, expanding the effective pressure area from A₁ to A₂ = 1,120.9 mm² (+35% illustrative geometry). Upward force jumps instantly by +290.6 N, snapping the disc straight to full lift.
-• Pos 2 — Full Pop Relief (11.0 barg, +10% overpressure): the valve lifts to L = 8.13 mm and vents sonic CH₄ (Mach 1.0, critical ratio r_c = 0.544) at W = 5,751 kg/h (1.60 kg/s) toward the flare knockout drum and elevated flare stack.
-• Pos 3 — Blowdown Reseat (9.3 barg, −7.0% blowdown): once vessel pressure drops, the huddling chamber depressurizes, A_eff collapses back to A₁, and the spring slams the disc shut (F_up = 772.2 N < 830.3 N) with zero inventory loss below 9.3 barg.
+• Pos 2 — Full Pop Relief (11.0 barg, +10% overpressure): the valve lifts to L = 8.13 mm and vents sonic CH₄ (Mach 1.0, critical ratio rᴄ = 0.544) at W = 5,751 kg/h (1.60 kg/s) toward the flare knockout drum and elevated flare stack.
+• Pos 3 — Blowdown Reseat (9.3 barg, −7.0% blowdown): once vessel pressure drops, the huddling chamber depressurizes, Aₑff collapses back to A₁, and the spring slams the disc shut (Fᵤₚ = 772.2 N, less than 830.3 N) with zero inventory loss below 9.3 barg.
 
-Hybrid model: API 520 Part I/II, API 526 3J4 & ASME Section VIII Div. 1 calibrated sizing + illustrative huddling skirt ratio (A₂/A₁ = 1.35, k_s = 49.5 N/mm). 14.0 s cycle, time-compressed.
+Hybrid model: API 520 Part I/II, API 526 3J4 & ASME Section VIII Div. 1 calibrated sizing + illustrative huddling skirt ratio (A₂/A₁ = 1.35, kₛ = 49.5 N/mm). 14.0 s cycle, time-compressed.
 
 Subscribe to KINE lab | by KINETIA (@kinelab.kinetia) for more engineering & physics simulations.
 
