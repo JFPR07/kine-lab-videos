@@ -43,10 +43,10 @@ Inside an 8-stage API 617 vertically split barrel compressor (2 sections × 4 cl
 
 Here is how the API 692 tandem dry gas seal holds the line across a 14.0 s cycle (time-compressed):
 
-• Pos 1 (0 rpm · 0.0 bar): Faces sit in full mechanical contact (h = 0.0 μm, Q_vent = 0.19 scfm).
+• Pos 1 (0 rpm · 0.0 bar): Faces sit in full mechanical contact (h = 0.0 μm, Qᵥₑₙₜ = 0.19 scfm).
 • Lift-off (450 rpm): 14 logarithmic spiral grooves (15° angle, 5.0 μm depth) etched into the rotating SiC ring pump filtered CH₄ (1–3 μm, +20 °C dew pt) inward to separate the faces.
-• Pos 2 (10,500 rpm · 26.0 bar): Steady hydrodynamic gas film of h = 5.0 μm (U_tip = 241.9 m/s, Q_vent = 4.20 scfm). Zero oil, zero rubbing wear.
-• Pos 3 (34.0 bar surge): The film compresses non-linearly to h = 3.2 μm — boosting stiffness to prevent face contact while keeping primary vent flow at Q_vent = 6.80 scfm (≤ 10 scfm EPA limit).
+• Pos 2 (10,500 rpm · 26.0 bar): Steady hydrodynamic gas film of h = 5.0 μm (Uₜᵢₚ = 241.9 m/s, Qᵥₑₙₜ = 4.20 scfm). Zero oil, zero rubbing wear.
+• Pos 3 (34.0 bar surge): The film compresses non-linearly to h = 3.2 μm — boosting stiffness to prevent face contact while keeping primary vent flow at Qᵥₑₙₜ = 6.80 scfm (10 scfm EPA limit, max).
 
 Which seal architecture do you trust most for high-pressure natural gas service?
 
