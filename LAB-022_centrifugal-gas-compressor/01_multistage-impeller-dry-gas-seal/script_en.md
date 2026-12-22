@@ -16,7 +16,7 @@ Compressing CH₄ 25 → 120 bar Oil-Free: 5.0 μm Dry Gas Seal
 
 **Description:**
 ```text
-How do you compress methane (CH₄) from 25.0 to 120.0 bar without oil contamination? Inside this 8-stage API 617 barrel compressor (2 sections × 4 closed impellers, Ø440 mm), 14 logarithmic spiral grooves (15°, 5.0 μm deep) on the rotating SiC ring lift the mating carbon face onto a 5.0 μm gas film at 10,500 rpm (U_tip = 241.9 m/s) — compressing to a stiffer 3.2 μm during a 34.0 bar surge while holding primary vent flow ≤ 10 scfm (EPA 40 CFR 60.5380b).
+How do you compress methane (CH₄) from 25.0 to 120.0 bar without oil contamination? Inside this 8-stage API 617 barrel compressor (2 sections × 4 closed impellers, Ø440 mm), 14 logarithmic spiral grooves (15°, 5.0 μm deep) on the rotating SiC ring lift the mating carbon face onto a 5.0 μm gas film at 10,500 rpm (Uₜᵢₚ = 241.9 m/s) — compressing to a stiffer 3.2 μm during a 34.0 bar surge while holding primary vent flow at most 10 scfm (EPA 40 CFR 60.5380b).
 
 #Shorts #Engineering #KINElab #Turbomachinery #DryGasSeal #API617 #API692 #MechanicalEngineering
 ```
