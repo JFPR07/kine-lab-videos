@@ -66,6 +66,7 @@ Over a calibrated 14.0 s cycle at 1,800 rpm input (188.50 rad/s):
 Blue marks output speed and locked engagement; red marks lever pull and thermal dissipation; amber marks the oil bath.
 
 Calibrated Representative Design (non-trademarked geometry).
+
 Full engineering simulation library on YouTube: @kinelab.kinetia
 
 #KINElab #KINETIA #MotorcycleEngineering #WetClutch #MultiPlateClutch #MechanicalEngineering #Powertrain #ClutchMechanism #FrictionEngineering #ThermalManagement #Tribology #EngineeringAnimation #CADDesign #TechnicalIllustration #CutawayDiagram #EngineeringSimulation #MotorcycleMechanics #Transmission #Drivetrain #JASOMA2 #MachineDesign #PhysicsOfMachines #EngineeringEducation #STEM #HowItWorks
