@@ -62,7 +62,7 @@ Here is the physics happening inside the 14-second cycle (CH₄, 10.0 barg set):
 3️⃣ Sonic Relief (11.0 barg, +10%): full lift L = 8.13 mm vents sweet methane at Mach 1.0 (5,751 kg/h / 1.60 kg/s) to the knockout drum and flare stack.
 4️⃣ Blowdown Reseat (9.3 barg, −7.0%): the chamber vents, A_eff drops back to A₁, and the spring closes the valve at 772.2 N < 830.3 N—keeping the separator online.
 
-Hybrid model: API 520 Part I/II & API 526 3J4 sizing + illustrative huddling skirt ratio (A₂/A₁ = 1.35, k_s = 49.5 N/mm). Time-compressed.
+Hybrid model: API 520 Part I/II & API 526 3J4 sizing + illustrative huddling skirt ratio (A₂/A₁ = 1.35, kₛ = 49.5 N/mm). Time-compressed.
 
 Full engineering simulation library on YouTube: @kinelab.kinetia
 
