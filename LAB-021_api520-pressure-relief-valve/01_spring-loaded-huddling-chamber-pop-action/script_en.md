@@ -64,6 +64,8 @@ Here is the physics happening inside the 14-second cycle (CH₄, 10.0 barg set):
 
 Hybrid model: API 520 Part I/II & API 526 3J4 sizing + illustrative huddling skirt ratio (A₂/A₁ = 1.35, k_s = 49.5 N/mm). Time-compressed.
 
+Full engineering simulation library on YouTube: @kinelab.kinetia
+
 #Engineering #ProcessEngineering #API520 #API526 #PressureReliefValve #SafetyValve #ASME #OilAndGas #Petrochemical #MechanicalEngineering #ChemicalEngineering #PlantSafety #FlareStack #FluidMechanics #Thermodynamics #ChokedFlow #CAD #TechnicalAnimation #STEM #EngineeringStudent #KINElab #KINETIA
 ```
 
