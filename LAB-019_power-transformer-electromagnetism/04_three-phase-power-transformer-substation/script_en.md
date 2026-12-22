@@ -10,8 +10,10 @@
 ---
 
 ## YouTube Shorts
+
+**Title:** 
 ```text
-**Title:** 50 MVA 3-Phase Transformer: Why No 4th Core Limb? (115/13.8 kV Dyn11)
+50 MVA 3-Phase Transformer: Why No 4th Core Limb? (115/13.8 kV Dyn11)
 ```
 
 **Description:**
