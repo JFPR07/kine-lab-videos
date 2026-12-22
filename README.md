@@ -43,12 +43,14 @@
 | **LAB-019-01** | Power Transformer Electromagnetism | Mutual Induction & Step-Down Core (13.8 kV / 240 V) | [EN](https://jfpr07.github.io/kine-lab-videos/LAB-019_power-transformer-electromagnetism/01_mutual-induction-step-down-core/LAB-019-01_9x16_en.html) | `9:16` |
 | **LAB-019-02** | Power Transformer Electromagnetism | On-Load Tap Changer (OLTC) Voltage Regulation | [EN](https://jfpr07.github.io/kine-lab-videos/LAB-019_power-transformer-electromagnetism/02_on-load-tap-changer-voltage-regulation/LAB-019-02_9x16_en.html) | `9:16` |
 | **LAB-019-03** | Power Transformer Electromagnetism | Buchholz Relay & Thermosiphon Oil Cooling | [EN](https://jfpr07.github.io/kine-lab-videos/LAB-019_power-transformer-electromagnetism/03_buchholz-relay-thermosiphon-oil-cooling/LAB-019-03_9x16_en.html) | `9:16` |
+| **LAB-019-04** | Power Transformer Electromagnetism | 3-Limb Core, Flux Cancellation & Dyn11 (50 MVA, 115/13.8 kV) | [EN](https://jfpr07.github.io/kine-lab-videos/LAB-019_power-transformer-electromagnetism/04_three-phase-power-transformer-substation/LAB-019-04_9x16_en.html) | `9:16` |
 | **LAB-020-01** | Offshore Wind Turbine Drivetrain | Active Blade Pitch Feathering & 1:100 Planetary Gearbox | [EN](https://jfpr07.github.io/kine-lab-videos/LAB-020_offshore-wind-turbine/01_blade-pitch-control-planetary-gearbox/LAB-020-01_9x16_en.html) | `9:16` |
 | **LAB-021-01** | API 520 Pressure Relief Valve | Spring-Loaded Huddling Chamber & Pop-Action (CH₄, 3J4) | [EN](https://jfpr07.github.io/kine-lab-videos/LAB-021_api520-pressure-relief-valve/01_spring-loaded-huddling-chamber-pop-action/LAB-021-01_9x16_en.html) | `9:16` |
 | **LAB-022-01** | Centrifugal Gas Compressor | 8-Stage Barrel Train & Tandem Dry Gas Seal (CH₄, 5 μm Film) | [EN](https://jfpr07.github.io/kine-lab-videos/LAB-022_centrifugal-gas-compressor/01_multistage-impeller-dry-gas-seal/LAB-022-01_9x16_en.html) | `9:16` |
 | **LAB-023-01** | Planetary Gear Transmission | Epicyclic Ratios & Reverse (24/24/72, B1/C1/B2) | [EN](https://jfpr07.github.io/kine-lab-videos/LAB-023_planetary-gear-transmission/01_epicyclic-clutch-ratios-reverse/LAB-023-01_9x16_en.html) | `9:16` |
 | **LAB-024-01** | Couette Viscometer | Newtonian Oil vs. Shear-Thinning Sweep (10–500 rpm) | [EN](https://jfpr07.github.io/kine-lab-videos/LAB-024_fluid-viscometers/01_rotational-couette-dynamic-viscometer/LAB-024-01_9x16_en.html) | `9:16` |
 | **LAB-024-02** | Ubbelohde Capillary Viscometer | Kinematic Viscosity & Density Cancellation (ASTM D445, Size 2) | [EN](https://jfpr07.github.io/kine-lab-videos/LAB-024_fluid-viscometers/02_capillary-ubbelohde-kinematic-viscometer/LAB-024-02_9x16_en.html) | `9:16` |
+| **LAB-025-01** | Motorcycle Wet Multi-Plate Clutch | Torque Transfer & Slip Heat | [EN](https://jfpr07.github.io/kine-lab-videos/LAB-025_motorcycle_clutch/01_wet_multiplate/LAB-025-01_9x16_en.html) | `9:16` |
 
 ---
 
