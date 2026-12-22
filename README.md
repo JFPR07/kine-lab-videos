@@ -50,7 +50,7 @@
 | **LAB-023-01** | Planetary Gear Transmission | Epicyclic Ratios & Reverse (24/24/72, B1/C1/B2) | [EN](https://jfpr07.github.io/kine-lab-videos/LAB-023_planetary-gear-transmission/01_epicyclic-clutch-ratios-reverse/LAB-023-01_9x16_en.html) | `9:16` |
 | **LAB-024-01** | Couette Viscometer | Newtonian Oil vs. Shear-Thinning Sweep (10–500 rpm) | [EN](https://jfpr07.github.io/kine-lab-videos/LAB-024_fluid-viscometers/01_rotational-couette-dynamic-viscometer/LAB-024-01_9x16_en.html) | `9:16` |
 | **LAB-024-02** | Ubbelohde Capillary Viscometer | Kinematic Viscosity & Density Cancellation (ASTM D445, Size 2) | [EN](https://jfpr07.github.io/kine-lab-videos/LAB-024_fluid-viscometers/02_capillary-ubbelohde-kinematic-viscometer/LAB-024-02_9x16_en.html) | `9:16` |
-| **LAB-025-01** | Motorcycle Wet Multi-Plate Clutch | 6F/5S Oil-Bath Cutaway, Torque & Slip Heat (142.6 N·m, 4.48 kW) | [EN](https://jfpr07.github.io/kine-lab-videos/LAB-025_motorcycle-wet-clutch/01_multi-plate-wet-clutch-kinematics/LAB-025-01_9x16_en.html) | `9:16` |
+| **LAB-025-01** | Motorcycle Wet Multi-Plate Clutch | 6F/5S Oil-Bath Cutaway, Torque & Slip Heat (142.6 N·m, 4.48 kW) | [EN](https://jfpr07.github.io/kine-lab-videos/LAB-025_motorcycle-wet-multiplate-clutch/01_wet-multiplate-friction-pack-actuation/LAB-025-01_9x16_en.html) | `9:16` |
 
 ---
 
