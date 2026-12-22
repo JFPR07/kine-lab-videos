@@ -7,8 +7,25 @@ How a Motorcycle Wet Multi-Plate Clutch Works Under Load
 
 **Description:**
 ```text
-Six friction plates, five steel separator plates, and an oil bath transfer 142.6 N·m at 1,800 rpm input.
-Watch the 14-second cycle from disengaged (0–3 s) through slipping (3–8.5 s, 4.48 kW peak heat) to locked (8.5–12.5 s).
+How does a motorcycle clutch slip in stop-and-go traffic without instantly burning up?
+
+This CAD cutaway breaks down a representative wet multi-plate motorcycle clutch operating in an oil bath: 6 friction plates alternating with 5 steel separator plates, driven at a constant 1,800 rpm input (188.50 rad/s).
+
+Inside this 14.0 s deterministic simulation:
+• 0.0–3.0 s | Disengaged — lever pulled toward the grip (shown in side foreshortening and top-view plan inset), plate stack unloaded, zero torque transfer.
+• 3.0–8.5 s | Slipping — progressive clamping spins up the output shaft while circulating oil carries away a peak slip heat of 4.48 kW.
+• 8.5–12.5 s | Locked — full clamping seats all plates together, matching input and output speed at 142.6 N·m torque capacity (26.88 kW reference power at 1,800 rpm; peak slip heat is 16.67% of reference power).
+• 12.5–14.0 s | Reset back to disengaged for a seamless loop.
+
+Color key:
+• Blue — output shaft speed & locked engagement
+• Red — clutch lever pull, actuator load & thermal dissipation
+• Amber — circulating oil bath (JASO T 903:2023 MA2 wet-clutch reference)
+
+Modeling note: Calibrated Representative Design (generic, non-trademarked geometry). Visualized in a clean CAD cross-section with live equations and synchronized speed/heat telemetry.
+
+Full engineering simulation library: @kinelab.kinetia
+
 #Shorts #Engineering #KINElab #MotorcycleClutch
 ```
 
