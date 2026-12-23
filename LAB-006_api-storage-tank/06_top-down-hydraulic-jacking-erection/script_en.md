@@ -15,10 +15,33 @@ Building a 2,500 m³ Tank From the Roof Down | API 650 Jacking
 
 **Description:**
 ```text
-Why erect a Ø16.0 × 12.5 m API 650 storage tank (TK-106) from the roof down? After placing the floor, top course C5 (6.0 mm), and beam-free 12.0 mm cone roof at grade with a 20 t RT crane, 24 × 12 t climbing jacks lift the entire upper assembly in 95 mm strokes (bare plate mass: 25.67 t at 9.2 bar up to 45.40 t at 16.4 bar) so courses C4 → C3 → C2 → C1 (10.0 mm) are slid in and welded at ground level — finished with helical stairs, manhole repad, and a 12.5 m hydrostatic test (122.6 kPa).
-Calibrated real-world design (bare plate mass, wind limit ≤ 16 m/s, zero charts, pure construction cutaway + dual synchronized plan views).
+Why build a Ø16.0 × 12.5 m, 2,500 m³ API 650 steel tank from the roof down — with almost zero work at height? ⚙️ Instead of stacking shell rings upward with tall cranes and full-height exterior scaffolding (compare with LAB-006-04), top-down hydraulic jacking assembles the roof and top course at grade, then hoists the entire upper tank so every lower ring slips underneath and welds safely at ground level.
 
-#Shorts #Engineering #KINElab #API650 #HydraulicJacking #TankConstruction #MechanicalEngineering
+THE COUNTERINTUITIVE ENGINEERING SECRET
+The peak bare-steel lift (Lift 4: Cone Roof + C5 + C4 + C3 + C2) weighs 45.40 t (445.4 kN). By pure vertical capacity alone, 5 jacks rated at 12 t would lift it — even with a 1.20 wind load factor. Yet TK-106 uses 24 × 12 t hydraulic climbing jacks (288 t fleet capacity, 18 t proof load each). Why? Thin 6.0 mm upper shell courses would buckle locally if supported too far apart. Spacing 24 jacks every 15° (3 jacks per shell plate) caps the circumferential arc spacing at S = 2.09 m (≤ 2.5 m for heavy self-supporting cone roofs), cutting peak load to just 1.89 t/jack — only 15.8% of rated capacity.
+
+HOW THE 28 s TIME-LAPSE UNFOLDS (CUTAWAY + DUAL PLAN VIEWS)
+• 00:00–00:04 · Foundation & Scribed Floor: Hatched concrete ringwall, compacted pad, staggered 6.0 mm central floor plates laid overhanging the ring, Ø16.0 m circular scribing, radial offcut discard, butt-welded 8.0 mm annular plates, and central drainage sump.
+• 00:04–00:11 · Top Course & Roof at Grade (20 t RT Crane): All 8 curved plates of top course C5 (6.0 mm, 5.92 t, 0.74 t/plate) go on temporary spacers with a wind stiffener ring. Then 16 overlapping 12.0 mm trapezoidal cone roof sectors (16.5° slope, 209.70 m², 19.75 t, 1.23 t/sector) close into a beam-free self-supporting roof (API 650 Sec. 5.10.5 min thickness: 11.74 mm) topped by the crown cap and gooseneck vent.
+• 00:11–00:13 · Rigging 24 Climbing Jacks: The crane clears out and a 1.75 m scale operator runs the common 10 HP (7.46 kW) hydraulic power pack (31 L/min, 110 bar max). The construction cutaway exposes the interior 3.50 m trestle masts, twin diagonal stay pipes, alternating lock jaws, and circular hose manifold.
+• 00:13–00:24 · 4 Hydraulic Lifting Cycles (27 × 95 mm Strokes/Course · 108 Total):
+  – Lift 1 (Roof + C5): 25.67 t (251.8 kN) · 1.07 t/jack · 9.2 bar ideal → insert C4 (6.0 mm, 5.92 t)
+  – Lift 2 (+ C4): 31.59 t (309.9 kN) · 1.32 t/jack · 11.4 bar ideal → insert C3 (6.0 mm, 5.92 t)
+  – Lift 3 (+ C3): 37.51 t (368.0 kN) · 1.56 t/jack · 13.5 bar ideal → insert C2 (8.0 mm, 7.89 t)
+  – Lift 4 Peak (+ C2): 45.40 t (445.4 kN) · 1.89 t/jack · 16.4 bar ideal → insert fixed C1 (10.0 mm, 9.86 t)
+  Each 95 mm effective stroke (100 mm nominal) pumps 1.08 L/jack (25.9 L total, ≈ 50 s/stroke ≈ 22.5 min/course pure fill time at 31 L/min) across 27 strokes (2.565 m rise, +65 mm clearance over each 2.50 m course). Color coding: BLUE = hydraulic lift; RED = controlled lower to seat (~50 mm nominal), lock jaws, and ground-level seam & C1 T-joint welds.
+• 00:24–00:28 · Finishing & Hydrostatic Test: The jacks are dismantled and removed, the lower manhole with rounded-diamond repad and yellow helical stairway go on, and TK-106 fills to h = 12.5 m — reaching 122.6 kPa (1.23 bar) base pressure and 95.6 MPa Course 1 hoop stress (API 650 1-Foot Method).
+
+KEY DESIGN LIMITS & MODELING SCOPE
+• Tank TK-106: Ø16.0 × 12.5 m (2,513.3 m³ geometric; 55.27 t bare shell + roof mass, carbon steel ρ = 7,850 kg/m³).
+• Dual synchronized plan views below the cutaway track floor scribing, the 15° (2.09 m) 24-jack perimeter ring, plate-by-plate insertion (C4 → C3 → C2 → C1), and the 16-sector cone roof layout frame by frame.
+• Wind limit during jacking: ≤ 16 m/s (57.6 km/h) with temporary wind stiffener ring on ≤ 6.0 mm courses.
+• Modeling mode: Calibrated Real-World Design — bare plate mass basis only. Ideal manifold pressures (9.2–16.4 bar) exclude weld metal, lifting lugs, curb angle, nozzles, jaw/seal friction, hose losses, eccentricity, and wind loads, which push field operating pressure higher beneath the 110 bar power-pack limit.
+
+Pure construction cutaway + dual synchronized plan views — zero charts, zero gauges, zero bar graphs.
+Compare with conventional bottom-up crane & scaffold erection in LAB-006-04 — subscribe to KINE lab | by KINETIA (@kinelab.kinetia) for more engineering & physics simulations.
+
+#Shorts #Engineering #KINElab #KINETIA #API650 #HydraulicJacking #TankConstruction #StorageTank #MechanicalEngineering #StructuralEngineering #CivilEngineering #WeldingEngineering #HeavyLifting #HydrostaticTest #EngineeringAnimation
 ```
 
 **Tags:**
