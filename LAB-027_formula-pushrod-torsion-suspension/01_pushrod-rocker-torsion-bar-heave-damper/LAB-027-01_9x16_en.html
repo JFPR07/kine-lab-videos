@@ -1481,7 +1481,7 @@
     // Cycle & interactive hold states ([1], [2], [3])
     duration: 14.0,
     // === PATCH 1: reemplazar holdTimes, hero y chart.phaseMarks dentro de const CFG ===
-    holdTimes: [1.2, 5.8, 8.9],
+    holdTimes: [1.0, 3.6, 9.2],
     timeScaleLabel: "10× slower",
 
     // Calibrated representative physics (Calibrated Representative Design)
@@ -1547,9 +1547,9 @@
       yRightMax: 18.0,           // Δφ_ARB (deg)
       yRightTicks: [0, 6, 12, 18],
       phaseMarks: [
-        { t: 1.2, id: "[1]", label: "Straight" },
-        { t: 5.8, id: "[2]", label: "Kerb" },
-        { t: 8.9, id: "[3]", label: "Heave" }
+        { t: 1.0, id: "[1]", label: "Straight" },
+        { t: 3.6, id: "[2]", label: "Braking" },
+        { t: 9.2, id: "[3]", label: "Kerb" }
       ]
     }
   };
@@ -1675,27 +1675,37 @@
   // =========================================================================
   // === PATCH 2: reemplazar evalWheelInputs() y getStateAtTime() ===
   const K27_SEQ = {
-    tCurveIn: 2.6,
-    tDecelStart: 2.8,
-    tStopStart: 4.2,
-    tRollEnd: 7.4,
-    tStopEnd: 10.4,
-    tAccelEnd: 12.0,
-    tCurveOut: 12.2,
-    distNormScale: 40.0 / 6.3,   // roadDist(14.0) === 40.0 exact for seamless looping
+    tBrakeStart: 1.8,            // End of straight; hard braking begins
+    tBrakeStop: 2.8,             // Full braking squat pause begins
+    tBrakeEnd: 4.6,              // Braking pause ends (1.8 s hold)
+    tMidStart: 4.6,              // Clear separation gap: return to nominal straight
+    tMidEnd: 7.0,                // 2.4 s breathing room before kerb turn-in
+    tKerbStop: 8.2,              // FL tyre settled on top of right kerb (ARB twisted)
+    tKerbEnd: 10.4,              // Kerb pause ends (2.2 s hold); exit & normalize
+    tExitEnd: 12.0,              // Straight, nominal, full cruise speed
+    distNormScale: 40.0 / 7.35,  // roadDist(14.0) === 40.0 exact for seamless looping
     maxShiftPx: 144.0            // shifts car right so FL (screen-right) tyre lands dead-on right apex kerb
   };
 
   function evalRoadSpeed(t) {
     const s = K27_SEQ;
-    if (t <= s.tDecelStart) return 1.0;
-    if (t < s.tStopStart) {
-      const u = (t - s.tDecelStart) / (s.tStopStart - s.tDecelStart);
+    if (t <= s.tBrakeStart) return 1.0;
+    if (t < s.tBrakeStop) {
+      const u = (t - s.tBrakeStart) / (s.tBrakeStop - s.tBrakeStart);
       return 0.5 * (1 + Math.cos(Math.PI * u));
     }
-    if (t <= s.tStopEnd) return 0.0;
-    if (t < s.tAccelEnd) {
-      const u = (t - s.tStopEnd) / (s.tAccelEnd - s.tStopEnd);
+    if (t <= s.tBrakeEnd) return 0.0;
+    if (t < s.tMidEnd) {
+      const u = (t - s.tBrakeEnd) / (s.tMidEnd - s.tBrakeEnd);
+      return 0.65 * 0.5 * (1 - Math.cos(2 * Math.PI * u));
+    }
+    if (t < s.tKerbStop) {
+      const u = (t - s.tMidEnd) / (s.tKerbStop - s.tMidEnd);
+      return 0.45 * 0.5 * (1 - Math.cos(2 * Math.PI * u));
+    }
+    if (t <= s.tKerbEnd) return 0.0;
+    if (t < s.tExitEnd) {
+      const u = (t - s.tKerbEnd) / (s.tExitEnd - s.tKerbEnd);
       return 0.5 * (1 - Math.cos(Math.PI * u));
     }
     return 1.0;
@@ -1704,38 +1714,54 @@
   function evalRoadDist(t) {
     const s = K27_SEQ;
     let eff = 0;
-    if (t <= s.tDecelStart) {
+    const b1 = s.tBrakeStart + 0.5 * (s.tBrakeStop - s.tBrakeStart);
+    const b2 = b1 + 0.325 * (s.tMidEnd - s.tBrakeEnd);
+    const b3 = b2 + 0.225 * (s.tKerbStop - s.tMidEnd);
+    const b4 = b3 + 0.5 * (s.tExitEnd - s.tKerbEnd);
+
+    if (t <= s.tBrakeStart) {
       eff = t;
-    } else if (t < s.tStopStart) {
-      const span = s.tStopStart - s.tDecelStart;
-      const u = (t - s.tDecelStart) / span;
-      eff = s.tDecelStart + span * (0.5 * u + Math.sin(Math.PI * u) / (2 * Math.PI));
-    } else if (t <= s.tStopEnd) {
-      eff = s.tDecelStart + 0.5 * (s.tStopStart - s.tDecelStart); // 3.50 exact constant
-    } else if (t < s.tAccelEnd) {
-      const base = s.tDecelStart + 0.5 * (s.tStopStart - s.tDecelStart);
-      const span = s.tAccelEnd - s.tStopEnd;
-      const u = (t - s.tStopEnd) / span;
-      eff = base + span * (0.5 * u - Math.sin(Math.PI * u) / (2 * Math.PI));
+    } else if (t < s.tBrakeStop) {
+      const span = s.tBrakeStop - s.tBrakeStart;
+      const u = (t - s.tBrakeStart) / span;
+      eff = s.tBrakeStart + span * (0.5 * u + Math.sin(Math.PI * u) / (2 * Math.PI));
+    } else if (t <= s.tBrakeEnd) {
+      eff = b1;
+    } else if (t < s.tMidEnd) {
+      const span = s.tMidEnd - s.tBrakeEnd;
+      const u = (t - s.tBrakeEnd) / span;
+      eff = b1 + 0.65 * span * (0.5 * u - Math.sin(2 * Math.PI * u) / (4 * Math.PI));
+    } else if (t < s.tKerbStop) {
+      const span = s.tKerbStop - s.tMidEnd;
+      const u = (t - s.tMidEnd) / span;
+      eff = b2 + 0.45 * span * (0.5 * u - Math.sin(2 * Math.PI * u) / (4 * Math.PI));
+    } else if (t <= s.tKerbEnd) {
+      eff = b3;
+    } else if (t < s.tExitEnd) {
+      const span = s.tExitEnd - s.tKerbEnd;
+      const u = (t - s.tKerbEnd) / span;
+      eff = b3 + span * (0.5 * u - Math.sin(Math.PI * u) / (2 * Math.PI));
     } else {
-      const base = s.tDecelStart + 0.5 * (s.tStopStart - s.tDecelStart) + 0.5 * (s.tAccelEnd - s.tStopEnd);
-      eff = base + (t - s.tAccelEnd);
+      eff = b4 + (t - s.tExitEnd);
     }
     return eff * s.distNormScale;
   }
 
   function evalWheelInputs(t) {
-    // [0.0..2.6] Straight (no kerbs) -> [2.6..4.2] Turn-in & touch right kerb
-    // -> [4.2..10.4] TRACK FROZEN to show suspension:
-    //      [4.2..7.4] Kerb roll / ARB twist (hold [2] at t=5.8)
-    //      [7.4..10.4] Symmetric heave demo (hold [3] at t=8.9)
-    // -> [10.4..12.2] Exit curve -> [12.2..14.0] Straight exit (no kerbs)
-    const rollEnv = k27Smooth(4.2, 5.1, t) * (1 - k27Smooth(6.5, 7.4, t));
-    const heaveEnv = k27Smooth(7.4, 8.3, t) * (1 - k27Smooth(9.5, 10.4, t));
+    // [0.0..1.8] Straight (hold [1] at t=1.0)
+    // -> [1.8..2.8] Braking dive (heave 0 -> 1)
+    // -> [2.8..4.6] BRAKING PAUSE (sH = 21.0 mm, Δφ = 0°, hold [2] at t=3.6)
+    // -> [4.6..7.0] SEPARATION GAP (heave fully returns to 0 before roll begins!)
+    // -> [7.0..8.2] Turn-in onto right kerb (roll 0 -> 1, FL climbs up)
+    // -> [8.2..10.4] KERB PAUSE (sH = 0.0 mm, Δφ = 14.04°, hold [3] at t=9.2)
+    // -> [10.4..12.0] Corner exit & normalize (roll 1 -> 0)
+    // -> [12.0..14.0] Straight exit (seamless loop into 0.0)
+    const s = K27_SEQ;
+    const heaveEnv = k27Smooth(s.tBrakeStart, s.tBrakeStop, t) * (1 - k27Smooth(s.tBrakeEnd, 5.8, t));
+    const rollEnv = k27Smooth(s.tMidEnd, s.tKerbStop, t) * (1 - k27Smooth(s.tKerbEnd, 11.6, t));
 
-    // Tiny kerb rumble only on touch-down & release (exact 0 at hold t=5.8)
-    const rippleGate = k27Smooth(4.2, 4.45, t) * (1 - k27Smooth(4.8, 5.1, t)) +
-                       k27Smooth(6.6, 6.9, t) * (1 - k27Smooth(7.15, 7.4, t));
+    const rippleGate = k27Smooth(7.05, 7.3, t) * (1 - k27Smooth(7.6, 7.85, t)) +
+                       k27Smooth(10.5, 10.7, t) * (1 - k27Smooth(10.95, 11.15, t));
     const rumble = Math.sin(t * 28.0) * 0.65 * rippleGate;
 
     const dzL = CFG.heavePeakMm * heaveEnv + CFG.rollPeakMm * rollEnv + rumble;
@@ -1788,23 +1814,26 @@
     const rollDeg = rollRad * (180 / Math.PI);
     const aeroDownforceKn = 10.54 * heaveEnv;
 
-    // Track curve, freeze state & kerb longitudinal sweep (horizon -> bottom)
+    // Track curve, dual inspection pauses & kerb longitudinal sweep (horizon -> bottom)
     const s = K27_SEQ;
-    const curveAmt = k27Smooth(s.tCurveIn, s.tStopStart, t) * (1 - k27Smooth(s.tStopEnd, s.tCurveOut, t));
-    const carShiftPx = s.maxShiftPx * curveAmt;
+    const curveIn = k27Smooth(s.tBrakeStart, s.tBrakeStop, t) * 0.18 +
+                    k27Smooth(s.tMidEnd, s.tKerbStop, t) * 0.82;
+    const curveAmt = curveIn * (1 - k27Smooth(s.tKerbEnd, s.tExitEnd, t));
+    const shiftAmt = k27Smooth(s.tMidEnd, s.tKerbStop, t) * (1 - k27Smooth(s.tKerbEnd, s.tExitEnd, t));
+    const carShiftPx = s.maxShiftPx * shiftAmt;
     const roadSpeed = evalRoadSpeed(t);
     const roadDist = evalRoadDist(t);
-    const isFrozen = t >= s.tStopStart && t <= s.tStopEnd;
+    const isFrozen = (t >= s.tBrakeStop && t <= s.tBrakeEnd) || (t >= s.tKerbStop && t <= s.tKerbEnd);
 
     let kerbStart = 1.0, kerbEnd = 0.0;
-    if (t > s.tCurveIn && t < s.tStopStart) {
+    if (t > s.tMidEnd && t < s.tKerbStop) {
       kerbStart = 0.0;
-      kerbEnd = 1.02 * k27Smooth(s.tCurveIn, s.tStopStart, t);
-    } else if (isFrozen) {
+      kerbEnd = k27Smooth(s.tMidEnd, 7.65, t);
+    } else if (t >= s.tKerbStop && t <= s.tKerbEnd) {
       kerbStart = 0.0;
       kerbEnd = 1.0;
-    } else if (t > s.tStopEnd && t < s.tCurveOut) {
-      kerbStart = 1.02 * k27Smooth(s.tStopEnd, s.tCurveOut, t);
+    } else if (t > s.tKerbEnd && t < s.tExitEnd) {
+      kerbStart = 1.02 * k27Smooth(s.tKerbEnd, s.tExitEnd, t);
       kerbEnd = 1.0;
     }
     const curbLift = k27Clamp(rollEnv, 0, 1);
@@ -1813,26 +1842,40 @@
     let phase = "STRAIGHT";
     let phaseCode = 1;
     let phaseColor = INK;
-    if (t > s.tCurveIn && t < s.tStopStart) {
-      phase = "CURVE ENTRY · KERB AHEAD";
-      phaseCode = 1;
-      phaseColor = KINETIA_DARK;
-    } else if (isFrozen && t < s.tRollEnd) {
-      phase = "FROZEN · KERB ROLL";
-      phaseCode = 3;
-      phaseColor = RED;
-    } else if (isFrozen && t >= s.tRollEnd) {
-      phase = "FROZEN · HEAVE CHECK";
+    if (t > s.tBrakeStart && t < s.tBrakeStop) {
+      phase = "BRAKING · DIVING";
       phaseCode = 2;
       phaseColor = BLUE;
-    } else if (t > s.tStopEnd && t < s.tCurveOut) {
-      phase = "CURVE EXIT";
+    } else if (t >= s.tBrakeStop && t <= s.tBrakeEnd) {
+      phase = "PAUSE · BRAKING SQUAT";
+      phaseCode = 2;
+      phaseColor = BLUE;
+    } else if (t > s.tBrakeEnd && t < s.tKerbStop) {
+      if (rollEnv < 0.15) {
+        phase = "TRAIL-BRAKE · TURN-IN";
+        phaseCode = 2;
+        phaseColor = BLUE;
+      } else {
+        phase = "MOUNTING KERB · RISING";
+        phaseCode = 3;
+        phaseColor = RED;
+      }
+    } else if (t >= s.tKerbStop && t <= s.tKerbEnd) {
+      phase = "PAUSE · KERB ROLL";
+      phaseCode = 3;
+      phaseColor = RED;
+    } else if (t > s.tKerbEnd && t < s.tExitEnd) {
+      phase = "CORNER EXIT · NORMALIZING";
       phaseCode = 1;
       phaseColor = KINETIA_DARK;
+    } else if (t >= s.tExitEnd) {
+      phase = "STRAIGHT EXIT";
+      phaseCode = 1;
+      phaseColor = INK;
     }
 
-    const pulseRoll = k27Pulse(t, 4.7, 0.9);
-    const pulseHeave = k27Pulse(t, 7.9, 0.9);
+    const pulseHeave = k27Pulse(t, s.tBrakeStop, 0.9);
+    const pulseRoll = k27Pulse(t, s.tKerbStop, 0.9);
 
     const eps = 0.02;
     const inpPrev = evalWheelInputs(Math.max(0, t - eps));
@@ -1842,7 +1885,7 @@
     return {
       t, dzL, dzR, dzHeave, dzRoll,
       heaveEnv, rollEnv, rumble, curbLift,
-      curveAmt, carShiftPx, roadSpeed, roadDist, isFrozen, kerbStart, kerbEnd,
+      curveAmt, shiftAmt, carShiftPx, roadSpeed, roadDist, isFrozen, kerbStart, kerbEnd,
       sPushL, sPushR, thetaLRad, thetaRRad, thetaLDeg, thetaRDeg,
       tTbL, tTbR, tauTbL, tauTbR,
       sH, fHKn,
@@ -3897,10 +3940,10 @@
     drawCircuitEnvironment(state, hx, hy, hw, hh, horizonY, roadY);
 
     // 2. Suspension & Chassis Visual Transform (subtle 1.55x vertical readability matches SEC A-A 1.45x!)
-    const visBump = 1.55;
-    const kerbStepVis = state.curbLift * (CFG.rollPeakMm * 2) * s * visBump; // ~16.7 px step at peak kerb
-    const chassisDropPx = state.dzHeave * s * visBump;                       // ~10.0 px squat in heave
-    const rollRadVis = state.rollRad * 0.48;                                 // stiffened roll (~0.86° -> clear wishbone bump!)
+    const visBump = 2.15;
+    const kerbStepVis = state.curbLift * (CFG.rollPeakMm * 2) * s * visBump; // ~23.1 px step at peak kerb
+    const chassisDropPx = state.dzHeave * s * 1.90;                          // ~12.3 px squat in heave
+    const rollRadVis = state.rollRad * 0.62;                                 // inclinación de carrocería más clara en kerb
 
     const rollPivotX = carCX;
     const rollPivotY = roadY - kerbStepVis * 0.5 - 62 * s + chassisDropPx;
@@ -4146,8 +4189,8 @@
     drawRearTyre(1, true);
 
     // Wheels behind/outside split plane (ambas giran y ruedan sincronizadas en curva)
-    drawFormulaWheelReal(frWheelX, frHubY, tyreW, tyreR, frSquash, state.roadDist, state.curveAmt);
-    drawFormulaWheelXRay(flWheelX, flHubY, tyreW, tyreR, flSquash, state.fwLKn, state.curbLift > 0.2, state.curveAmt, state.roadDist);
+    drawFormulaWheelReal(frWheelX, frHubY, tyreW, tyreR, frSquash, state.roadDist, state.shiftAmt);
+    drawFormulaWheelXRay(flWheelX, flHubY, tyreW, tyreR, flSquash, state.fwLKn, state.curbLift > 0.2, state.shiftAmt, state.roadDist);
 
     // REAL (left) & RX (right) halves
     drawHalf(-1, false);
@@ -4178,7 +4221,7 @@
     ctx.restore();
 
     // 3. Subtle impact dust/sparks right at tyre kerb touch-down!
-    if (state.rollEnv > 0.08 && state.rollEnv < 0.92 && state.t < 5.6) {
+    if (state.rollEnv > 0.08 && state.rollEnv < 0.92 && state.t >= K27_SEQ.tBrakeEnd && state.t <= K27_SEQ.tKerbStop) {
       const rngKt = mulberry32(Math.floor(state.t * 25) + 41);
       ctx.save();
       for (let i = 0; i < 6; i++) {
@@ -4192,7 +4235,7 @@
       ctx.restore();
     }
 
-    // 4. Animated blue aero-downforce arrows during [3] HEAVE check
+    // 4. Animated blue braking / aero load arrows during [2] BRAKING (HEAVE)
     if (state.heaveEnv > 0.08) {
       const a = state.heaveEnv;
       const wave = Math.sin(state.t * 7.5) * 4;
@@ -4236,16 +4279,24 @@
     drawRichMathText(lineA, CENTER_X, hy + 108, 21.5, INK, "600", "normal", "center");
 
     const lineB = state.phaseCode === 2
-      ? `Track stopped · Aero check F_{z} = ${state.aeroDownforceKn.toFixed(2)} kN · ARB twist = 0.00°`
+      ? (state.isFrozen
+        ? `Paused · Braking squat (Δz = +30.0 mm) · F_{z} = ${state.aeroDownforceKn.toFixed(2)} kN · ARB = 0.00°`
+        : (state.t >= K27_SEQ.tBrakeEnd
+          ? `Trail-braking into apex · Releasing heave · Steering onto kerb`
+          : `Braking for corner · Nose dives · F_{z} = ${state.aeroDownforceKn.toFixed(2)} kN · ARB = 0.00°`))
       : (state.phaseCode === 3
-        ? `Track stopped · Right tyre (FL) on kerb (+50 mm) · Heave = 0.0 mm`
-        : (state.curveAmt > 0.05
-          ? `Approaching corner · Right kerb incoming`
+        ? (state.isFrozen
+          ? `Paused · Right tyre (FL) on kerb (+50 mm diff.) · Heave = 0.0 mm`
+          : `Mounting right kerb · Chassis & FL tyre rising · ARB loading`)
+        : (state.t >= K27_SEQ.tKerbEnd && state.t < K27_SEQ.tExitEnd
+          ? `Exiting corner · Off kerb · Suspension normalizing`
           : `Straight · No kerbs · Front track: 1,600 mm · Bay: 440 mm`));
     drawRichMathText(lineB, CENTER_X, hy + 138, 18, state.phaseCode === 2 ? BLUE : (state.phaseCode === 3 ? RED : "#2F363D"), "600", "normal", "center");
 
     if (state.isFrozen) {
-      const fTxt = "TIME FREEZE · SUSPENSION ACTIVE";
+      const fTxt = state.phaseCode === 2
+        ? "BRAKING PAUSE · HEAVE COMPRESSED"
+        : "KERB PAUSE · SUSPENSION RAISED (FL)";
       ctx.font = `700 12px ${BRAND_FONT}`;
       const fw = ctx.measureText(fTxt).width + 24;
       ctx.fillStyle = state.phaseCode === 3 ? "rgba(200,50,40,0.9)" : "rgba(36,107,206,0.9)";
@@ -4668,16 +4719,24 @@
       ctx.lineWidth = 1.1;
       ctx.stroke();
 
+      const tbTwistVis = thetaRad * 6.2;
       if (Math.abs(thetaRad) > 0.005) {
         ctx.beginPath();
         ctx.moveTo(o.x, o.y);
         const startA = -Math.PI * 0.5;
-        const endA = startA + thetaRad * 3.0 * (o.x < cx ? 1 : -1);
-        ctx.arc(o.x, o.y, rOut - 1.5, startA, endA, endA < startA);
+        const endA = startA + tbTwistVis * (o.x < cx ? 1 : -1);
+        ctx.arc(o.x, o.y, rOut - 1.2, startA, endA, endA < startA);
         ctx.closePath();
-        ctx.fillStyle = thetaRad > 0 ? "rgba(36,107,206,0.44)" : "rgba(200,50,40,0.44)";
+        ctx.fillStyle = thetaRad > 0 ? "rgba(36,107,206,0.58)" : "rgba(200,50,40,0.58)";
         ctx.fill();
       }
+      ctx.strokeStyle = "rgba(22,24,26,0.55)";
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(o.x, o.y - rOut - 3.5);
+      ctx.lineTo(o.x, o.y - rInBore);
+      ctx.stroke();
+
       ctx.beginPath();
       ctx.arc(o.x, o.y, rInBore + 1.6, 0, Math.PI * 2);
       ctx.fillStyle = "#9BA5B2";
@@ -4690,12 +4749,12 @@
       ctx.lineWidth = 1.05;
       ctx.stroke();
 
-      const nAng = -Math.PI * 0.5 + thetaRad * 3.0 * (o.x < cx ? 1 : -1);
+      const nAng = -Math.PI * 0.5 + tbTwistVis * (o.x < cx ? 1 : -1);
       ctx.strokeStyle = col;
-      ctx.lineWidth = 2.5;
+      ctx.lineWidth = 3.2;
       ctx.beginPath();
-      ctx.moveTo(o.x + rInBore * Math.cos(nAng), o.y + rInBore * Math.sin(nAng));
-      ctx.lineTo(o.x + rOut * Math.cos(nAng), o.y + rOut * Math.sin(nAng));
+      ctx.moveTo(o.x + (rInBore - 0.5) * Math.cos(nAng), o.y + (rInBore - 0.5) * Math.sin(nAng));
+      ctx.lineTo(o.x + (rOut + 1.2) * Math.cos(nAng), o.y + (rOut + 1.2) * Math.sin(nAng));
       ctx.stroke();
 
       drawRichMathText(richLabel, o.x, o.y + 36, 11.5, INK, "700", "normal", "center", SERIF);
@@ -4777,30 +4836,34 @@
       ctx.strokeRect(sx, arbY - arbR - 1.2, 4.0, (arbR + 1.2) * 2);
     });
 
-    // True 3D wrapped axial twist stripe (occludes softly on back half)
+    // True 3D wrapped double-helix twist stripes (high visual readability under roll)
     ctx.save();
-    const steps = 48;
-    const twistAmp = state.dPhiRad * 4.8;
-    for (let i = 0; i < steps; i++) {
-      const u0 = i / steps, u1 = (i + 1) / steps;
-      const th0 = (u0 - 0.5) * twistAmp;
-      const th1 = (u1 - 0.5) * twistAmp;
-      const x0 = k27Lerp(arbLeftX + 14, arbRightX - 14, u0);
-      const x1 = k27Lerp(arbLeftX + 14, arbRightX - 14, u1);
-      const y0 = arbY + Math.sin(th0) * (arbR - 1.2);
-      const y1 = arbY + Math.sin(th1) * (arbR - 1.2);
-      const cosAvg = Math.cos(0.5 * (th0 + th1));
-      if (cosAvg >= 0) {
-        ctx.strokeStyle = arbTwisting ? RED : KINETIA_DARK;
-        ctx.lineWidth = 2.0 + cosAvg * 1.6;
-      } else {
-        ctx.strokeStyle = arbTwisting ? "rgba(200,50,40,0.22)" : "rgba(31,58,52,0.18)";
-        ctx.lineWidth = 1.6;
+    const steps = 64;
+    const twistAmp = state.dPhiRad * 11.5;
+    [0, Math.PI].forEach((phaseOff, idx) => {
+      for (let i = 0; i < steps; i++) {
+        const u0 = i / steps, u1 = (i + 1) / steps;
+        const th0 = phaseOff + (u0 - 0.5) * twistAmp;
+        const th1 = phaseOff + (u1 - 0.5) * twistAmp;
+        const x0 = k27Lerp(arbLeftX + 14, arbRightX - 14, u0);
+        const x1 = k27Lerp(arbLeftX + 14, arbRightX - 14, u1);
+        const y0 = arbY + Math.sin(th0) * (arbR - 0.9);
+        const y1 = arbY + Math.sin(th1) * (arbR - 0.9);
+        const cosAvg = Math.cos(0.5 * (th0 + th1));
+        if (cosAvg >= 0) {
+          ctx.strokeStyle = arbTwisting
+            ? (idx === 0 ? RED : "rgba(255,235,230,0.92)")
+            : (idx === 0 ? KINETIA_DARK : "rgba(255,255,255,0.55)");
+          ctx.lineWidth = (idx === 0 ? 2.4 : 1.5) + cosAvg * 1.8;
+        } else {
+          ctx.strokeStyle = arbTwisting ? "rgba(200,50,40,0.20)" : "rgba(31,58,52,0.16)";
+          ctx.lineWidth = 1.4;
+        }
+        ctx.beginPath();
+        ctx.moveTo(x0, y0); ctx.lineTo(x1, y1);
+        ctx.stroke();
       }
-      ctx.beginPath();
-      ctx.moveTo(x0, y0); ctx.lineTo(x1, y1);
-      ctx.stroke();
-    }
+    });
     ctx.restore();
 
     [arbLeftX, arbRightX].forEach(bx => {
@@ -4919,16 +4982,22 @@
     const mapYL = (val) => gy + gh - (val / yLeftMax) * gh;
     const mapYR = (val) => gy + gh - (val / yRightMax) * gh;
 
-    // Shaded window showing exact tracked time-freeze interval (4.2 - 10.4 s)
-    const fx0 = mapX(K27_SEQ.tStopStart);
-    const fx1 = mapX(K27_SEQ.tStopEnd);
+    // Shaded windows showing both pause intervals: braking squat (3.4-5.6 s) & kerb roll (7.0-9.6 s)
+    const bx0 = mapX(K27_SEQ.tBrakeStop);
+    const bx1 = mapX(K27_SEQ.tBrakeEnd);
+    const kx0 = mapX(K27_SEQ.tKerbStop);
+    const kx1 = mapX(K27_SEQ.tKerbEnd);
     ctx.save();
-    ctx.fillStyle = "rgba(31, 58, 52, 0.06)";
-    ctx.fillRect(fx0, gy, fx1 - fx0, gh);
-    ctx.fillStyle = KINETIA_MID;
-    ctx.font = `700 10.5px ${SERIF}`;
+    ctx.fillStyle = "rgba(36, 107, 206, 0.075)";
+    ctx.fillRect(bx0, gy, bx1 - bx0, gh);
+    ctx.fillStyle = "rgba(200, 50, 40, 0.070)";
+    ctx.fillRect(kx0, gy, kx1 - kx0, gh);
+    ctx.font = `700 10px ${SERIF}`;
     ctx.textAlign = "center";
-    ctx.fillText("TRACK FROZEN", (fx0 + fx1) * 0.5, gy + 14);
+    ctx.fillStyle = BLUE;
+    ctx.fillText("PAUSE", (bx0 + bx1) * 0.5, gy + 14);
+    ctx.fillStyle = RED;
+    ctx.fillText("PAUSE", (kx0 + kx1) * 0.5, gy + 14);
     ctx.restore();
 
     // Horizontal subtle reference gridlines
@@ -5065,4 +5134,3 @@
 </script>
 </body>
 </html>
-
