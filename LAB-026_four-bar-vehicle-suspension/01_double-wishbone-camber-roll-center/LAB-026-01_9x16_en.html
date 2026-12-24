@@ -2471,161 +2471,260 @@
   }
 
   function slaDrawControlArm(pIn, pOut, widthPx, tint, isLower, pM) {
-    // Sub-ensambles 2 y 3: horquillas mecanizadas con bolsillos CNC aligerados
+    // Sub-ensambles 2 y 3: perfil frontal (alzado YZ) de horquilla forjada con quiebre real
+    // La linea cinematica A-B / D-C se mantiene recta; solo el cuerpo fisico se acoda
     const ang = Math.atan2(pOut.y - pIn.y, pOut.x - pIn.x);
     const len = Math.hypot(pOut.x - pIn.x, pOut.y - pIn.y);
-    const hwIn = widthPx * 0.72;
-    const hwOut = widthPx * 0.56;
-    const bossIn = widthPx * 1.12;
-    const bossOut = widthPx * 1.04;
+    const hw = isLower ? 5.3 : 4.6; // L2 = 10.6 px (ras con cazoleta B); L4 = 9.2 px (ras dentro de C)
+    const bossIn = widthPx * 1.12;  // coincide 1:1 con slaDrawExposedBushing en A y D
+    const chamfer = isLower ? 1.8 : 1.5;
+    const xi = Math.sqrt(Math.max(0, bossIn * bossIn - hw * hw));
+
+    // Parametros del quiebre forjado (en coordenadas locales del eslabon: +y = hacia abajo)
+    // L2 quiebra hacia abajo (+20 px @ 43%); L4 arquea hacia arriba (-17 px @ 46%)
+    const bendFrac = isLower ? 0.43 : 0.46;
+    const bendY = isLower ? 20.0 : -17.0;
+    const bendR = isLower ? 42.0 : 28.0;
+
+    // Construccion exacta del eje acodado con empalme circular tangente y normales continuas
+    const pkX = len * bendFrac;
+    const pkY = bendY;
+    const v1x = -pkX, v1y = -pkY;
+    const v2x = len - pkX, v2y = -pkY;
+    const l1 = Math.hypot(v1x, v1y);
+    const l2 = Math.hypot(v2x, v2y);
+    const u1x = v1x / l1, u1y = v1y / l1;
+    const u2x = v2x / l2, u2y = v2y / l2;
+    const dot = Math.max(-1, Math.min(1, u1x * u2x + u1y * u2y));
+    const foldAng = Math.acos(dot);
+    const tDist = Math.min(bendR / Math.tan(foldAng * 0.5), l1 * 0.44, l2 * 0.44);
+    const rEff = tDist * Math.tan(foldAng * 0.5);
+
+    const taX = pkX + u1x * tDist, taY = pkY + u1y * tDist;
+    const tbX = pkX + u2x * tDist, tbY = pkY + u2y * tDist;
+
+    const bisX = u1x + u2x, bisY = u1y + u2y;
+    const bisL = Math.hypot(bisX, bisY) || 1;
+    const dC = rEff / Math.sin(foldAng * 0.5);
+    const ccX = pkX + (bisX / bisL) * dC;
+    const ccY = pkY + (bisY / bisL) * dC;
+
+    const angA = Math.atan2(taY - ccY, taX - ccX);
+    const angB = Math.atan2(tbY - ccY, tbX - ccX);
+    let da = angB - angA;
+    while (da > Math.PI) da -= Math.PI * 2;
+    while (da < -Math.PI) da += Math.PI * 2;
+
+    const a1 = Math.atan2(taY, taX);
+    const a2 = Math.atan2(-tbY, len - tbX);
+    const sgn = da >= 0 ? 1 : -1;
+
+    const nArc = 14;
+    const spine = [{ x: 0, y: 0, nx: -Math.sin(a1), ny: Math.cos(a1) }];
+    for (let i = 0; i <= nArc; i++) {
+      const th = angA + (da * i) / nArc;
+      const tx = -Math.sin(th) * sgn;
+      const ty = Math.cos(th) * sgn;
+      spine.push({
+        x: ccX + rEff * Math.cos(th),
+        y: ccY + rEff * Math.sin(th),
+        nx: -ty,
+        ny: tx
+      });
+    }
+    spine.push({ x: len, y: 0, nx: -Math.sin(a2), ny: Math.cos(a2) });
+
+    const evalBeamY = (targetX) => {
+      for (let i = 0; i < spine.length - 1; i++) {
+        const p0 = spine[i], p1 = spine[i + 1];
+        if (targetX >= p0.x && targetX <= p1.x && p1.x > p0.x) {
+          const f = (targetX - p0.x) / (p1.x - p0.x);
+          return p0.y + f * (p1.y - p0.y);
+        }
+      }
+      return 0;
+    };
+
+    const traceOffsetCurve = (off) => {
+      for (let i = 0; i < spine.length; i++) {
+        const pt = spine[i];
+        const px = pt.x + pt.nx * off;
+        const py = pt.y + pt.ny * off;
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+    };
+
+    const traceBand = (dTop, dBot) => {
+      ctx.beginPath();
+      traceOffsetCurve(dTop);
+      for (let i = spine.length - 1; i >= 0; i--) {
+        const pt = spine[i];
+        ctx.lineTo(pt.x + pt.nx * dBot, pt.y + pt.ny * dBot);
+      }
+      ctx.closePath();
+    };
+
+    const traceArmOutline = () => {
+      ctx.beginPath();
+      traceOffsetCurve(-hw);
+      ctx.arc(len, 0, hw, a2 - Math.PI * 0.5, a2 + Math.PI * 0.5, false);
+      for (let i = spine.length - 1; i >= 0; i--) {
+        const pt = spine[i];
+        ctx.lineTo(pt.x + pt.nx * hw, pt.y + pt.ny * hw);
+      }
+      ctx.closePath();
+    };
 
     ctx.save();
     ctx.translate(pIn.x, pIn.y);
     ctx.rotate(ang);
 
-    ctx.fillStyle = "rgba(22, 24, 26, 0.12)";
-    ctx.beginPath();
-    ctx.moveTo(0, -hwIn + 2.5);
-    ctx.lineTo(len, -hwOut + 2.5);
-    ctx.lineTo(len, hwOut + 2.5);
-    ctx.lineTo(0, hwIn + 2.5);
-    ctx.closePath();
+    // Sombra proyectada paralela al brazo acodado
+    ctx.save();
+    ctx.translate(0, 2.4);
+    traceArmOutline();
+    ctx.fillStyle = "rgba(22, 24, 26, 0.11)";
     ctx.fill();
-
-    const bodyGrad = ctx.createLinearGradient(0, -hwIn, 0, hwIn);
-    bodyGrad.addColorStop(0, "#F9FAFC");
-    bodyGrad.addColorStop(0.28, tint);
-    bodyGrad.addColorStop(0.75, "#A5AEB9");
-    bodyGrad.addColorStop(1, "#6E7682");
-
-    ctx.fillStyle = bodyGrad;
-    ctx.strokeStyle = INK;
-    ctx.lineWidth = 1.4;
-    ctx.beginPath();
-    ctx.moveTo(0, -hwIn);
-    ctx.lineTo(len, -hwOut);
-    ctx.lineTo(len, hwOut);
-    ctx.lineTo(0, hwIn);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-
-    ctx.strokeStyle = "rgba(255, 255, 255, 0.78)";
-    ctx.lineWidth = 1.25;
-    ctx.beginPath();
-    ctx.moveTo(bossIn * 0.85, -hwIn + 1.6);
-    ctx.lineTo(len - bossOut * 0.85, -hwOut + 1.5);
-    ctx.stroke();
-
-    // Unico cajeado CNC conico continuo a lo largo del eslabon (espesor de pestana constante)
-    const flange = Math.max(2.0, widthPx * 0.22);
-    const endGap = isLower ? 8.0 : 7.0;
-    const xStart = bossIn + endGap;
-    const xEnd = len - bossOut - endGap;
-    const hwAt = (x) => hwIn + (hwOut - hwIn) * (x / Math.max(1, len));
-    const slope = (hwOut - hwIn) / Math.max(1, len);
-
-    if (xEnd - xStart > 16) {
-      // Radios de extremo tangentes exactos al trapecio: rL = hw(cxL) - flange, rR = hw(cxR) - flange
-      const rL = Math.max(1.8, (hwAt(xStart) - flange) / (1 - slope));
-      const rR = Math.max(1.8, (hwAt(xEnd) - flange) / (1 + slope));
-      const cxL = xStart + rL;
-      const cxR = xEnd - rR;
-      const thetaSlope = Math.atan(slope);
-
-      const traceSinglePocket = () => {
-        ctx.beginPath();
-        ctx.arc(cxL, 0, rL, Math.PI * 0.5 + thetaSlope, Math.PI * 1.5 - thetaSlope, false);
-        ctx.arc(cxR, 0, rR, -Math.PI * 0.5 - thetaSlope, Math.PI * 0.5 + thetaSlope, false);
-        ctx.closePath();
-      };
-
-      const maxHW = Math.max(rL, rR);
-      const pocGrad = ctx.createLinearGradient(0, -maxHW, 0, maxHW);
-      pocGrad.addColorStop(0, "#6E7784");
-      pocGrad.addColorStop(0.32, "#8F98A5");
-      pocGrad.addColorStop(0.76, "#AEB7C4");
-      pocGrad.addColorStop(1, "#C2C9D2");
-
-      ctx.save();
-      traceSinglePocket();
-      ctx.fillStyle = pocGrad;
-      ctx.fill();
-      ctx.clip();
-
-      // Pasadas longitudinales sutiles de fresado CNC a lo largo del eje del brazo
-      ctx.strokeStyle = "rgba(255, 255, 255, 0.14)";
-      ctx.lineWidth = 0.75;
-      ctx.beginPath();
-      ctx.moveTo(xStart, -0.9);
-      ctx.lineTo(xEnd, -0.6);
-      ctx.stroke();
-      ctx.strokeStyle = "rgba(22, 24, 26, 0.08)";
-      ctx.beginPath();
-      ctx.moveTo(xStart, 1.3);
-      ctx.lineTo(xEnd, 0.9);
-      ctx.stroke();
-
-      // Pared interior superior en sombra y chaflan inferior iluminado (luz cenital)
-      ctx.save();
-      ctx.translate(0, 1.4);
-      traceSinglePocket();
-      ctx.strokeStyle = "rgba(18, 22, 28, 0.54)";
-      ctx.lineWidth = 2.6;
-      ctx.stroke();
-      ctx.restore();
-
-      ctx.save();
-      ctx.translate(0, -1.0);
-      traceSinglePocket();
-      ctx.strokeStyle = "rgba(255, 255, 255, 0.64)";
-      ctx.lineWidth = 1.5;
-      ctx.stroke();
-      ctx.restore();
-
-      ctx.restore();
-
-      // Arista mecanizada perimetral nitida
-      ctx.strokeStyle = "rgba(22, 24, 26, 0.60)";
-      ctx.lineWidth = 1.0;
-      traceSinglePocket();
-      ctx.stroke();
-    }
-
-    [[0, bossIn], [len, bossOut]].forEach(([bx, br]) => {
-      const bg = ctx.createRadialGradient(bx - br * 0.28, -br * 0.28, 1.2, bx, 0, br);
-      bg.addColorStop(0, "#FFFFFF");
-      bg.addColorStop(0.58, tint);
-      bg.addColorStop(1, "#727B88");
-      ctx.beginPath();
-      ctx.arc(bx, 0, br, 0, Math.PI * 2);
-      ctx.fillStyle = bg;
-      ctx.fill();
-      ctx.lineWidth = 1.35;
-      ctx.strokeStyle = INK;
-      ctx.stroke();
-    });
     ctx.restore();
 
+    // Base metalica forjada (cubre tambien el remate semicircular de B/C)
+    ctx.fillStyle = tint;
+    traceArmOutline();
+    ctx.fill();
+
+    // Acabado mecanizado visto de canto siguiendo la curva del quiebre por bandas normales
+    ctx.save();
+    traceArmOutline();
+    ctx.clip();
+
+    const bands = [
+      [-hw, -hw + chamfer, "#F6F9FC"],
+      [-hw + chamfer, -hw * 0.25, "#DFE5EC"],
+      [-hw * 0.25, hw * 0.35, tint],
+      [hw * 0.35, hw - chamfer, "#8E97A4"],
+      [hw - chamfer, hw, "#5F6875"]
+    ];
+    bands.forEach(([d0, d1, col]) => {
+      traceBand(d0, d1);
+      ctx.fillStyle = col;
+      ctx.fill();
+    });
+
+    // Aristas longitudinales concentricas de los chaflanes
+    ctx.strokeStyle = "rgba(22, 24, 26, 0.42)";
+    ctx.lineWidth = 0.7;
+    ctx.beginPath();
+    traceOffsetCurve(-hw + chamfer);
+    ctx.stroke();
+    ctx.beginPath();
+    traceOffsetCurve(hw - chamfer);
+    ctx.stroke();
+
+    // Micro-trazos concentricos de fresado lateral
+    ctx.strokeStyle = "rgba(255, 255, 255, 0.24)";
+    ctx.lineWidth = 0.65;
+    ctx.beginPath();
+    traceOffsetCurve(-0.9);
+    ctx.stroke();
+    ctx.strokeStyle = "rgba(22, 24, 26, 0.12)";
+    ctx.beginPath();
+    traceOffsetCurve(1.3);
+    ctx.stroke();
+
+    // Transicion vertical (cuello) alineada perpendicularmente al tramo de salida 1
+    ctx.save();
+    ctx.rotate(a1);
+    const neckX = xi + 2.6;
+    ctx.strokeStyle = "rgba(22, 24, 26, 0.42)";
+    ctx.lineWidth = 0.9;
+    ctx.beginPath();
+    ctx.moveTo(neckX, -hw);
+    ctx.lineTo(neckX, hw);
+    ctx.stroke();
+    ctx.strokeStyle = "rgba(255, 255, 255, 0.50)";
+    ctx.lineWidth = 0.75;
+    ctx.beginPath();
+    ctx.moveTo(neckX + 1.0, -hw + 0.6);
+    ctx.lineTo(neckX + 1.0, hw - 0.6);
+    ctx.stroke();
+    ctx.restore();
+
+    ctx.restore();
+
+    // Contorno exterior nitido del brazo acodado
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.4;
+    ctx.lineJoin = "round";
+    traceArmOutline();
+    ctx.stroke();
+
+    // Ojo cilindrico interior del silentblock (eje en X, circular en vista frontal)
+    const bgIn = ctx.createRadialGradient(-bossIn * 0.28, -bossIn * 0.28, 1.2, 0, 0, bossIn);
+    bgIn.addColorStop(0, "#FFFFFF");
+    bgIn.addColorStop(0.58, tint);
+    bgIn.addColorStop(1, "#727B88");
+    ctx.beginPath();
+    ctx.arc(0, 0, bossIn, 0, Math.PI * 2);
+    ctx.fillStyle = bgIn;
+    ctx.fill();
+    ctx.lineWidth = 1.35;
+    ctx.strokeStyle = INK;
+    ctx.stroke();
+
+    // Horquilla/orejeta soldada del coilover en M (se alza desde el lomo inclinado hasta M(mx, 0))
     if (isLower && pM) {
-      ctx.save();
-      ctx.translate(pM.x, pM.y);
-      ctx.rotate(ang);
-      const cg = ctx.createLinearGradient(-12, -16, 12, 6);
+      const mx = Math.hypot(pM.x - pIn.x, pM.y - pIn.y);
+      const mX1 = mx - 12.0;
+      const mX2 = mx + 12.0;
+      const yL = evalBeamY(mX1);
+      const yR = evalBeamY(mX2);
+      const topY = -10.0;
+      const botL = yL + hw + 1.0;
+      const botR = yR + hw + 1.0;
+      const cg = ctx.createLinearGradient(mX1, topY, mX2, Math.max(botL, botR));
       cg.addColorStop(0, "#EEF2F6");
-      cg.addColorStop(0.5, "#B2BCC8");
+      cg.addColorStop(0.48, "#B2BCC8");
       cg.addColorStop(1, "#6C7582");
       ctx.fillStyle = cg;
       ctx.strokeStyle = INK;
-      ctx.lineWidth = 1.3;
+      ctx.lineWidth = 1.25;
+      ctx.lineJoin = "round";
       ctx.beginPath();
-      ctx.roundRect(-12, -15, 24, 17, 3);
+      ctx.moveTo(mX1 + 2.6, topY);
+      ctx.lineTo(mX2 - 2.6, topY);
+      ctx.quadraticCurveTo(mX2, topY, mX2, topY + 2.6);
+      ctx.lineTo(mX2, botR);
+      ctx.lineTo(mX1, botL);
+      ctx.lineTo(mX1, topY + 2.6);
+      ctx.quadraticCurveTo(mX1, topY, mX1 + 2.6, topY);
+      ctx.closePath();
       ctx.fill();
       ctx.stroke();
-      ctx.restore();
-      slaDrawWeldBead(pM.x - 10, pM.y + 2, pM.x + 10, pM.y + 2, 4.4, 2.2);
-      slaDrawHexBolt(pM.x, pM.y - 6, 3.6);
+
+      // Brillo superior de la orejeta y arandela coaxial al eje real M (detras de drawMovingJoint)
+      ctx.strokeStyle = "rgba(255, 255, 255, 0.58)";
+      ctx.lineWidth = 0.9;
+      ctx.beginPath();
+      ctx.moveTo(mX1 + 3.0, topY + 1.2);
+      ctx.lineTo(mX2 - 3.0, topY + 1.2);
+      ctx.stroke();
+
+      ctx.fillStyle = "#CFD6DF";
+      ctx.strokeStyle = "rgba(22, 24, 26, 0.55)";
+      ctx.lineWidth = 0.85;
+      ctx.beginPath();
+      ctx.arc(mx, 0, 6.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Cordones TIG sobre la seccion real del brazo acodado
+      slaDrawWeldBead(mX1, yL - hw, mX1, yL + hw, 3.6, 1.8);
+      slaDrawWeldBead(mX2, yR - hw, mX2, yR + hw, 3.6, 1.8);
+      slaDrawWeldBead(mX1 + 2.5, yL - hw, mX2 - 2.5, yR - hw, 4.4, 1.4);
     }
+
+    ctx.restore();
   }
 
   function slaDrawBallJointBoot(pLocal, dirY = -1, scale = 1.0) {
@@ -4458,7 +4557,7 @@
     slaDrawHaloText("RC", carCx, viewRoadY + 12, 11.5, KINETIA_DARK, "700", "center");
     ctx.restore();
 
-    
+    ctx.restore(); // cierre del clip del viewport (vx, vy, vw, vh)
 
     // Mini-diagrama editorial: semitrocha 800 mm y RCH = 59.1 mm
     const schY = 838;
@@ -4520,7 +4619,7 @@
     ctx.lineTo(m.x + m.w - 14, ry - 20);
     ctx.stroke();
     ctx.restore();
-    ctx.restore(); // cierre del clip del viewport (vx, vy, vw, vh)
+    //ctx.restore(); // cierre del clip del viewport (vx, vy, vw, vh)
 
     ctx.save();
     // Marco exterior de la ventana diurna
