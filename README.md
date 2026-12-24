@@ -56,7 +56,7 @@
 | **LAB-027-01** | Formula Inboard Suspension | Pushrod Rocker, Torsion Bars, Heave & ARB (175.7 / 249.2 N/mm) | [EN](https://jfpr07.github.io/kine-lab-videos/LAB-027_formula-pushrod-torsion-suspension/01_pushrod-rocker-torsion-bar-heave-damper/LAB-027-01_9x16_en.html) | `9:16` |
 | **LAB-028-01** | Aircraft Pitot-Static Probe | Stagnation Pressure, Static Ports & Aneroid Capsule (30–90 m/s, 1×→4×→9× ΔP) | [EN](https://jfpr07.github.io/kine-lab-videos/LAB-028_aircraft-pitot-static-airspeed/01_pitot-static-dynamic-pressure-bernoulli/LAB-028-01_9x16_en.html) | `9:16` |
 | **LAB-029-01** | Electromagnetic Antennas | Half-Wave Dipole Radiation & Exact Balanis Fields (100 MHz, 1.43 m real) | [EN](https://jfpr07.github.io/kine-lab-videos/LAB-029_electromagnetic-antennas/01_half-wave-dipole-radiation/LAB-029-01_9x16_en.html) | `9:16` |
-| **LAB-029-02** | Yagi-Uda Antenna Array | 3-Element Parasitic Beamforming (100 MHz, 8.1 dBi) | [EN](https://jfpr07.github.io/kine-lab-videos/LAB-029_electromagnetic-antennas/02_yagi-uda-antenna-array/LAB-029-02_9x16_en.html) | `9:16` |
+| **LAB-029-02** | Yagi-Uda Antenna Array | 3-Element Parasitic Beamforming (100 MHz, 8.1 dBi) | [EN](https://jfpr07.github.io/kine-lab-videos/LAB-029_electromagnetic-antennas/02_yagi-uda-directional-beamforming/LAB-029-02_9x16_en.html) | `9:16` |
 | **LAB-030-01** | Pin-Tumbler Padlock | 5-Pin Shear Line, Keyway Front View & Dual Ball Locking (6,083 Keys) | [EN](https://jfpr07.github.io/kine-lab-videos/LAB-030_pin-tumbler-lock-mechanism/01_pin-tumbler-shear-line-kinematics/LAB-030-01_9x16_en.html) | `9:16` |
 
 ---
