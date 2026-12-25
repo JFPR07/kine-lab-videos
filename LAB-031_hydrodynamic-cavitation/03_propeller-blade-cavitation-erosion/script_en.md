@@ -14,6 +14,51 @@
 25 MW Ship Propeller: 171.8 MPa Vapor Jets Eating Solid Bronze
 ```
 
+```text
+Spinning an Ø8.40 m, 5-blade Ni-Al-Bronze (C95800) ship propeller to 90.0 rpm (25.00 MW) drops local blade pressure inside the sternpost wake to seawater vapor pressure (P_v = 1.67 kPa abs), ripping red sheet & cloud vapor strictly across the 11–2 h upper arc — while 6 h stays completely clean (95.7 kPa).
+
+At the 2 h closure zone (θ = +60°, P_col = 159.0 kPa abs), each 1.0 mm vapor bubble collapses asymmetrically in 73.9 μs and fires a 111.1 m/s liquid micro-jet into solid bronze at 171.8 MPa water-hammer pressure (~5,400 wake passes/hour per blade).
+
+WHY ONLY 11–2 H CAVITATES (NOT 6 H)
+The exact same blade sweeps from 12 h TDC to 6 h BDC just 333 ms apart at 90.0 rpm, yet experiences two completely different pressure regimes:
+• Global vs. local trap: Traditional σ_n = 2.11 looks safely high, while local σ_0.7,TDC = 0.35 (≤ 0.70 onset) exposes severe cavitation behind the sternpost.
+• Hydrostatic depth swing (ΔP_rev = 59.2 kPa): At 0.7R, 12 h sits at 4.26 m draft (144.2 kPa abs) vs. 10.14 m at 6 h (203.4 kPa abs). Blade tips span 3.00 m (131.5 kPa) to 11.40 m (216.0 kPa).
+• Sternpost wake peak: Flow slows behind the hull skeg (w_TDC = 0.52 vs. w_BDC = 0.16), raising suction peak (-C_p,min = 0.70 vs. 0.25). Potential pressure at 12 h drops to −139.9 kPa (clamped physically at P_v = 1.67 kPa), while 6 h holds P_min = 95.7 kPa — zero bubbles.
+
+14.0 s OPERATING CYCLE (60 fps)
+• 0:00.0–0:03.4 | [1] CLEAN THRUST (hold 0:02.0) — 45.0 rpm, V_s = 9.8 kn, P_D = 3.13 MW, T = 560 kN, Q = 663 kN·m, V_tip = 19.79 m/s, σ_0.7,TDC = 1.40 (σ_n = 8.45), P_min = 73.2 kPa (12 h) / 176.4 kPa (6 h).
+• 0:03.4–0:06.4 | Ramp 45 → 64 rpm — crosses inception N_i = 63.7 rpm at t ≈ 6.24 s (8.88 MW, 13.9 kn, T = 1,124 kN, σ_0.7,TDC = 0.70, σ_n = 4.21).
+• 0:06.4–0:08.0 | [2] INCEPTION (hold 0:06.5) — 64.0 rpm, 13.9 kn, 8.99 MW, T = 1,133 kN, Q = 1,342 kN·m, σ_0.7,TDC = 0.69, P_min = 1.67 kPa (pot. 0.52 kPa) / 148.9 kPa (6 h).
+• 0:08.0–0:09.6 | Ramp 64 → 90 rpm — transitions to SHEET & CLOUD at 72.0 rpm as red vapor expands over 11–2 h.
+• 0:09.6–0:12.6 | [3] 25 MW FULL SPEED (hold 0:10.8) — 90.0 rpm, 19.6 kn, 25.00 MW, T = 2,241 kN, Q = 2,653 kN·m, V_tip = 39.58 m/s, σ_0.7,TDC = 0.35 (σ_n = 2.11). Peak 171.8 MPa impact frame hits at 0:10.8.
+• 0:12.6–0:14.0 | Smooth deceleration 90.0 → 45.0 rpm (seamless loop).
+
+HOW TO READ THE SIMULATION
+• Top band (stern profile): Side view of the hull overhang, rudder, shaft bossing, hydrostatic datum lines, 11–1 h trailing wake cloud, and optical reticle locked on 0.7R at 12 h.
+• Main lens (aft view, CW): Angular P_min(θ) strip along the top (clamped flat at P_v = 1.67 kPa), skewed Ø8.40 m bronze disk with vapor restricted to 11–2 h, and clean blue flow at 6 h.
+• Micro-magnifier (2 h closure): Asymmetric Rayleigh–Plesset / Plesset–Chapman collapse (R_0 = 1.0 mm, ΔP_col = 157.33 kPa, t_c = 73.9 μs, v_jet = 111.1 m/s, P_wh = 171.8 MPa) impacting a fatigue crater in C95800 bronze.
+• Bottom chart: Local σ_0.7,TDC (blue) vs. cubic power P_D (red) against the 0.70 inception threshold.
+
+LAB-031 CAVITATION TRILOGY (IMPACT LADDER)
+1. LAB-031-01 | DN100 Venturi Valve (25 °C water, P_col ~110 kPa, t_c ~88 μs, v_jet = 93.0 m/s, pipe/valve metal) → 139.0 MPa
+2. LAB-031-02 | Centrifugal Pump NPSH (25 °C water, P_col = 125.0 kPa, t_c = 82.8 μs, v_jet = 99.2 m/s, gray cast iron) → 148.0 MPa
+3. LAB-031-03 | 25 MW Ship Propeller (15 °C seawater, P_col = 159.0 kPa, t_c = 73.9 μs, v_jet = 111.1 m/s, Ni-Al-Bronze C95800) → 171.8 MPa
+
+DESIGN PARAMETERS & GOVERNING EQUATIONS
+• Propeller: Skewed B-series FPP, NACA 66 mod @ 0.7R | D = 8.40 m, D_h = 1.50 m, Z = 5, A_E/A_0 = 0.72, (P/D)_0.7 = 0.92 (φ_p,0.7 = 22.70°), Ni-Al-Bronze C95800 (CuAl10Fe5Ni5).
+• Open-water law: J = 0.60, K_T = 0.195, K_Q = 0.02748, η_0 = 67.8%, w_m = 0.25, h_s = 7.20 m (P_∞,axis = 173.8 kPa abs), BPF = 3.75–7.50 Hz.
+• Seawater (15.0 °C, 35 PSU): ρ = 1,026.0 kg/m³, c_w = 1,507.0 m/s, g = 9.80665 m/s², P_atm = 101.33 kPa abs, P_v = 1.67 kPa abs.
+• Equations: P_D = 2π·ρ·n³·D⁵·K_Q | t_c = 0.915·R_0·√(ρ/ΔP_col) | v_jet = 8.97·√(ΔP_col/ρ) | P_wh = ρ·c_w·v_jet.
+• Slow-motion & mode: Overview slowed ~4× (4 rev / 14.0 s); Rayleigh collapse slowed 25,000× (1.8475 s period). Modeled as Calibrated Real-World Design (generic, zero trademarks).
+
+Which stage of the LAB-031 trilogy hits hardest against its material — pipe/valve metal, gray cast iron, or C95800 bronze? Comment below.
+
+KINE lab | by KINETIA — calibrated engineering simulations
+Full library: @kinelab.kinetia
+
+#Shorts #Engineering #KINElab #Cavitation #MarineEngineering #Propeller #FluidMechanics #NavalArchitecture #RayleighCollapse #Hydrodynamics
+```
+
 **Description:**
 ```text
 Spinning an Ø8.4 m, 5-blade C95800 propeller to 90.0 rpm (25.00 MW) drops local pressure in the sternpost wake to P_v = 1.67 kPa (σ_0.7,TDC = 0.35 ≤ 0.70), shedding red vapor clouds across 11–2 h while 6 h stays clean (95.7 kPa).
