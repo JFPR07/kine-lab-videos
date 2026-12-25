@@ -196,6 +196,7 @@
     ctx: null,
     masterGain: null,
     mediaDest: null,
+    epBus: null,
     enabled: false,
     prevSimTime: 0,
     lastDetentId: ""
@@ -206,7 +207,6 @@
     if (!soundEngine.ctx || isOffline) {
       const AudioCtx = window.AudioContext || window.webkitAudioContext;
       const ac = forcedCtx || new AudioCtx();
-      soundEngine.ctx = ac;
 
       const master = ac.createGain();
       master.gain.value = 0.78;
@@ -218,12 +218,26 @@
         master.connect(mediaDest);
       }
 
-      soundEngine.masterGain = master;
-      soundEngine.mediaDest = mediaDest;
+      const epBus = ac.createGain();
+      epBus.gain.value = 1.0;
+      epBus.connect(master);
 
       if (typeof initEpisodeAudio === "function") {
-        initEpisodeAudio(ac, master);
+        try {
+          initEpisodeAudio(ac, epBus);
+        } catch (err) {
+          console.warn("initEpisodeAudio falló:", err);
+          if (!isOffline) {
+            if (typeof ac.close === "function") ac.close().catch(() => {});
+            return;
+          }
+        }
       }
+
+      soundEngine.ctx = ac;
+      soundEngine.masterGain = master;
+      soundEngine.mediaDest = mediaDest;
+      soundEngine.epBus = epBus;
     }
 
     if (!isOffline) {
@@ -540,7 +554,6 @@
     requestAnimationFrame(loop);
   }
 
-  try { initAudioEngine(); } catch (_) {}
   window.addEventListener("pointerdown", () => {
     initAudioEngine();
   }, { once: false });
@@ -796,6 +809,18 @@
     } finally {
       Object.assign(soundEngine, saved);
       paused = savedFlags.paused; manualHold = savedFlags.manualHold; simTime = savedFlags.simTime;
+      if (soundEngine.ctx && soundEngine.masterGain && typeof initEpisodeAudio === "function") {
+        if (soundEngine.epBus) {
+          try { soundEngine.epBus.disconnect(); } catch (_) {}
+        }
+        const liveBus = soundEngine.ctx.createGain();
+        liveBus.gain.value = 1.0;
+        liveBus.connect(soundEngine.masterGain);
+        soundEngine.epBus = liveBus;
+        try { initEpisodeAudio(soundEngine.ctx, liveBus); } catch (err) {
+          console.warn("Re-init audio live falló:", err);
+        }
+      }
     }
     return await oc.startRendering();
   }
