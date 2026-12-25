@@ -59,7 +59,7 @@
 | **LAB-029-02** | Yagi-Uda Antenna Array | 3-Element Parasitic Beamforming (100 MHz, 8.1 dBi) | [EN](https://jfpr07.github.io/kine-lab-videos/LAB-029_electromagnetic-antennas/02_yagi-uda-directional-beamforming/LAB-029-02_9x16_en.html) | `9:16` |
 | **LAB-030-01** | Pin-Tumbler Padlock | 5-Pin Shear Line, Keyway Front View & Dual Ball Locking (6,083 Keys) | [EN](https://jfpr07.github.io/kine-lab-videos/LAB-030_pin-tumbler-lock-mechanism/01_pin-tumbler-shear-line-kinematics/LAB-030-01_9x16_en.html) | `9:16` |
 | **LAB-031-01** | Hydrodynamic Cavitation | Venturi Throttling & Choked Vapor Collapse (DN100, Ø40 mm, 25 °C) | [EN](https://jfpr07.github.io/kine-lab-videos/LAB-031_hydrodynamic-cavitation/01_venturi-throttling-valve-cavitation/LAB-031-01_9x16_en.html) | `9:16` |
-| **LAB-031-02** | Hydrodynamic Cavitation | Centrifugal Pump NPSH & Eye Cavitation (2,950 rpm, Ø185 mm, −3% Head) | [EN](https://jfpr07.github.io/kine-lab-videos/LAB-031_hydrodynamic-cavitation/02_centrifugal-pump-npsh-cavitation/LAB-031-02_9x16_en.html) | `9:16` |
+| **LAB-031-02** | Hydrodynamic Cavitation | Centrifugal Pump NPSH & Eye Cavitation (2,950 rpm, Ø185 mm, −3% Head) | [EN](https://jfpr07.github.io/kine-lab-videos/LAB-031_hydrodynamic-cavitation/02_centrifugal-pump-impeller-cavitation/LAB-031-02_9x16_en.html) | `9:16` |
 | **LAB-031-03** | Hydrodynamic Cavitation | 25 MW Ship Propeller Wake Cavitation & Erosion (Ø8.4 m, 5-Blade FPP, C95800) | [EN](https://jfpr07.github.io/kine-lab-videos/LAB-031_hydrodynamic-cavitation/03_propeller-blade-cavitation-erosion/LAB-031-03_9x16_en.html) | `9:16` |
 
 ---
