@@ -9,6 +9,10 @@
 
 **Title:**
 ```text
+45 kW Motor Speed Control: 147 N·m V/f Drive vs 9% Torque
+```
+**Description**
+```text
 Throttling AC voltage alone at a fixed 50 Hz grid collapses a 45 kW 2-pole induction motor's torque as V²—at 120 V, available torque drops to just 13 N·m (9% of its 147 N·m rated value).
 
 A Variable Frequency Drive (VFD) solves this in three stages: a 6-pulse diode rectifier (D1–D6) converts 400 V / 50 Hz AC into a +540 V DC bus (566 V peak) filtered by Ldc, a precharge-and-bypass resistor, and Cdc capacitors; then a 6-IGBT inverter (Q1–Q6) with dead-time blanking (no shoot-through) and upward-facing freewheeling diodes uses SVPWM (third-harmonic injection) to drive three shielded U·V·W leads.
