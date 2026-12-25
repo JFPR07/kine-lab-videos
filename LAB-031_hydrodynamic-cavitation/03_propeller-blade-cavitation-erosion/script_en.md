@@ -132,7 +132,7 @@ $$N_i = 60 \sqrt{\frac{(P_{\infty,\text{TDC}} - P_v) / (-C_{p,\min,\text{TDC}})}
 
 $$w(\theta) = w_{\text{BDC}} + 0.04\,\frac{1 + \cos\theta}{2} + \left(w_{\text{TDC}} - w_{\text{BDC}} - 0.04\right)\exp\!\left[-\left(\frac{\theta}{0.72}\right)^2\right]$$
 
-$$-C_{p,\min}(\theta) = -C_{p,\min,\text{BDC}} + \left(-C_{p,\min,\text{TDC}} + C_{p,\min,\text{BDC}}\right)\left[\operatorname{clamp}_{[0,1]}\!\left(\frac{w(\theta) - w_{\text{BDC}}}{w_{\text{TDC}} - w_{\text{BDC}}}\right)\right]^{1.25}$$
+$$-C_{p,\min}(\theta) = -C_{p,\min,\text{BDC}} + \left(-C_{p,\min,\text{TDC}} + C_{p,\min,\text{BDC}}\right)\left[\mathrm{clamp}_{[0,1]}\!\left(\frac{w(\theta) - w_{\text{BDC}}}{w_{\text{TDC}} - w_{\text{BDC}}}\right)\right]^{1.25}$$
 
 $$h(\theta) = h_s - 0.7\,\frac{D}{2}\cos\theta, \qquad P_{\infty}(\theta) = P_{\text{atm}} + \rho\,g\,h(\theta), \qquad P_{\min}(\theta) = \max\!\left(P_v,\; P_{\infty}(\theta) - (-C_{p,\min}(\theta))\,q(\theta)\right)$$
 
