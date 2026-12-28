@@ -94,6 +94,10 @@ Full engineering simulation library on YouTube: @kinelab.kinetia
 
 #KINElab #KINETIA #FluidMechanics #Viscosity #KinematicViscosity #Ubbelohde #Viscometer #PoiseuilleFlow #ASTMD445 #ISO3104 #Rheology #Tribology #LaminarFlow #LubricationEngineering #PetroleumEngineering #ChemicalEngineering #MechanicalEngineering #LabTesting #EngineeringEducation #TechnicalDrawing #CADAnimation #FluidDynamics #PhysicsExplained #AnalyticalChemistry #EngineeringSimulation
 ```
+**Pinned comment:**
+```text
+Density cancels out—so what about gravity? Run this exact tube in a pressurized Moon lab (1/6 g): same efflux time or 6× slower?
+```
 
 **Cover text:**
 ```text
