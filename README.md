@@ -63,7 +63,7 @@
 | **LAB-031-02** | Hydrodynamic Cavitation | Centrifugal Pump NPSH & Eye Cavitation (2,950 rpm, Ø185 mm, −3% Head) | [EN](https://jfpr07.github.io/kine-lab-videos/LAB-031_hydrodynamic-cavitation/02_centrifugal-pump-impeller-cavitation/LAB-031-02_9x16_en.html) | `9:16` |
 | **LAB-031-03** | Hydrodynamic Cavitation | 25 MW Ship Propeller Wake Cavitation & Erosion (Ø8.4 m, 5-Blade FPP, C95800) | [EN](https://jfpr07.github.io/kine-lab-videos/LAB-031_hydrodynamic-cavitation/03_propeller-blade-cavitation-erosion/LAB-031-03_9x16_en.html) | `9:16` |
 | **LAB-032-01** | Compressible Flow Regimes | Subsonic, Transonic & Supersonic Shock Waves (M 0.45–1.80) | [EN](https://jfpr07.github.io/kine-lab-videos/LAB-032_compressible-flow-regimes/01_subsonic-transonic-supersonic-mach-regimes/LAB-032-01_9x16_en.html) | `9:16` |
-| **LAB-033-01** | Vibratory Screener | Eccentric Counterweights & Lead-Angle Kinematics (0°–90°) | [EN](https://jfpr07.github.io/kine-lab-videos/LAB-033_vibratory-screener/01_eccentric-weights-lead-angle-motion/LAB-033-01_9x16_en.html) | `9:16` |
+| **LAB-033-01** | Vibratory Screener | Eccentric Counterweights & Lead-Angle Kinematics (0°–90°) | [EN](https://jfpr07.github.io/kine-lab-videos/LAB-033_vibratory-screen-separator/01_eccentric-unbalance-motor-kinematics/LAB-033-01_9x16_en.html) | `9:16` |
 
 ---
 
