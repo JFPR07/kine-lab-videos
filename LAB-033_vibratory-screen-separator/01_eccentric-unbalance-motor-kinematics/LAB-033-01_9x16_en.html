@@ -1,1 +1,5520 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>LAB-033-01_9x16_en — KINE lab | by KINETIA (Vibratory Screener)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=STIX+Two+Text:ital,wght@0,400;0,600;0,700;1,400&family=Space+Grotesk:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    width: 100%;
+    height: 100%;
+    background: #111315;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+  }
+  canvas {
+    width: auto;
+    height: auto;
+    max-width: 100vw;
+    max-height: min(100dvh, 1920px);
+    aspect-ratio: 9 / 16;
+    display: block;
+    background: #FFFFFF;
+    box-shadow: 0 24px 64px rgba(0, 0, 0, 0.7);
+  }
+</style>
+</head>
+<body>
+<canvas id="scene" width="1080" height="1920"></canvas>
 
+<script>
+(() => {
+  // ==================== [ZONE 1: LOCKED CORE — NO TOCAR EN ITERACIONES] ====================
+  const canvas = document.getElementById("scene");
+  const ctx = canvas.getContext("2d");
+
+  const SERIF = "'STIX Two Text', 'Latin Modern Roman', 'CMU Serif', 'Times New Roman', Georgia, serif";
+  const BRAND_FONT = "'Space Grotesk', system-ui, -apple-system, sans-serif";
+
+  // Regla E: Safe horizontal band for 9:16 Reels (object-fit: cover safe margins)
+  const SAFE_LEFT = 135;
+  const SAFE_RIGHT = 945;
+  const SAFE_W = SAFE_RIGHT - SAFE_LEFT; // 810 px
+  const CENTER_X = 540;
+
+  // Standard Molde A lens geometry
+  const LENS_CX = 540;
+  const LENS_CY = 842;
+  const LENS_R = 338;
+
+  // KINETIA & Editorial Technical Palette
+  const BG = "#FFFFFF";
+  const INK = "#16181A";
+  const MUTED = "#555A60";
+  const FAINT = "#D8DADF";
+  const BLUE = "#246BCE";
+  const RED = "#C83228";
+  const AMBER = "#D99B16";
+  const HATCH_BG = "#F1EFE9";
+  const HATCH_LINE = "#C7C2B6";
+
+  const KINETIA_DARK = "#1F3A34";
+  const KINETIA_MID = "#4D7C71";
+  const KINETIA_LIGHT = "#6BA395";
+
+  // Simulation runtime state
+  let simTime = 0;
+  let paused = false;
+  let manualHold = null;
+  let lastTs = null;
+  let exporting = false;
+  let isRecording = false;
+
+  // Deterministic PRNG (use instead of Math.random() inside getStateAtTime/render*)
+  function mulberry32(seed) {
+    let a = seed >>> 0;
+    return function() {
+      a |= 0;
+      a = (a + 0x6D2B79F5) | 0;
+      let t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  // =========================================================================
+  // 0. TEXT FIT & INLINE SUBSCRIPT/SUPERSCRIPT ENGINE (_Ellipsis / ^Ellipsis)
+  // =========================================================================
+  function parseRichTokens(str) {
+    const tokens = [];
+    const s = String(str ?? "");
+    let i = 0;
+    let buf = "";
+    const flush = () => { if (buf) { tokens.push({ type: "text", val: buf }); buf = ""; } };
+    while (i < s.length) {
+      if ((s[i] === "_" || s[i] === "^") && s[i + 1] === "{") {
+        const end = s.indexOf("}", i + 2);
+        if (end !== -1) {
+          flush();
+          tokens.push({ type: s[i] === "_" ? "sub" : "sup", val: s.slice(i + 2, end) });
+          i = end + 1;
+          continue;
+        }
+      }
+      buf += s[i++];
+    }
+    flush();
+    return tokens;
+  }
+
+  function measureRichText(str, px, weight = "400", style = "normal", fontFamily = SERIF) {
+    const tokens = parseRichTokens(str);
+    const baseFont = `${style} ${weight} ${px}px ${fontFamily}`;
+    const scriptFont = `${style} ${weight} ${Math.round(px * 0.68)}px ${fontFamily}`;
+    let total = 0;
+    for (const tk of tokens) {
+      ctx.font = tk.type === "text" ? baseFont : scriptFont;
+      total += ctx.measureText(tk.val).width;
+    }
+    return total;
+  }
+
+  function drawRichMathText(str, x, y, px, color = INK, weight = "400", style = "normal", align = "left", fontFamily = SERIF) {
+    const tokens = parseRichTokens(str);
+    const baseFont = `${style} ${weight} ${px}px ${fontFamily}`;
+    const scriptFont = `${style} ${weight} ${Math.round(px * 0.68)}px ${fontFamily}`;
+    let cx = x;
+    if (align !== "left") {
+      const w = measureRichText(str, px, weight, style, fontFamily);
+      cx = align === "center" ? x - w / 2 : x - w;
+    }
+    ctx.save();
+    ctx.textAlign = "left";
+    ctx.fillStyle = color;
+    for (const tk of tokens) {
+      if (tk.type === "text") {
+        ctx.font = baseFont;
+        ctx.fillText(tk.val, cx, y);
+        cx += ctx.measureText(tk.val).width;
+      } else {
+        const dy = tk.type === "sub" ? px * 0.22 : -px * 0.34;
+        ctx.font = scriptFont;
+        ctx.fillText(tk.val, cx, y + dy);
+        cx += ctx.measureText(tk.val).width;
+      }
+    }
+    ctx.restore();
+    return cx;
+  }
+
+  function fitCenteredText(text, y, startPx, minPx, color = INK, maxW = SAFE_W, weight = "400", style = "normal", fontFamily = SERIF) {
+    const str = String(text ?? "");
+    const hasRich = str.includes("_{") || str.includes("^{");
+    let px = startPx;
+    ctx.save();
+    while (px > minPx) {
+      const w = hasRich
+        ? measureRichText(str, px, weight, style, fontFamily)
+        : (() => { ctx.font = `${style} ${weight} ${px}px ${fontFamily}`; return ctx.measureText(str).width; })();
+      if (w <= maxW) break;
+      px -= 1;
+    }
+    if (hasRich) {
+      drawRichMathText(str, CENTER_X, y, px, color, weight, style, "center", fontFamily);
+    } else {
+      ctx.font = `${style} ${weight} ${px}px ${fontFamily}`;
+      ctx.textAlign = "center";
+      ctx.fillStyle = color;
+      ctx.fillText(str, CENTER_X, y);
+    }
+    ctx.restore();
+    return px;
+  }
+
+  function drawFittedRichCentered(segments, y, startPx, minPx, maxW = SAFE_W) {
+    let px = startPx;
+    const totalW = (size) => segments.reduce((acc, seg) =>
+      acc + measureRichText(seg.text, size, seg.weight || "400", seg.style || "normal", seg.font || SERIF), 0);
+    while (px > minPx && totalW(px) > maxW) px -= 1;
+    let cx = CENTER_X - totalW(px) / 2;
+    for (const seg of segments) {
+      cx = drawRichMathText(seg.text, cx, y, px, seg.color || INK, seg.weight || "400", seg.style || "normal", "left", seg.font || SERIF);
+    }
+    return px;
+  }
+
+  // =========================================================================
+  // 1. PROCEDURAL FOLEY SOUND ENGINE (CORE + OPTIONAL ZONE 3 HOOKS)
+  // =========================================================================
+  const soundEngine = {
+    ctx: null,
+    masterGain: null,
+    mediaDest: null,
+    epBus: null,
+    enabled: false,
+    prevSimTime: 0,
+    lastDetentId: ""
+  };
+
+  function initAudioEngine(forcedCtx) {
+    const isOffline = !!forcedCtx;
+    if (!soundEngine.ctx || isOffline) {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      const ac = forcedCtx || new AudioCtx();
+
+      const master = ac.createGain();
+      master.gain.value = 0.78;
+      master.connect(ac.destination);
+
+      let mediaDest = null;
+      if (typeof ac.createMediaStreamDestination === "function") {
+        mediaDest = ac.createMediaStreamDestination();
+        master.connect(mediaDest);
+      }
+
+      const epBus = ac.createGain();
+      epBus.gain.value = 1.0;
+      epBus.connect(master);
+
+      if (typeof initEpisodeAudio === "function") {
+        try {
+          initEpisodeAudio(ac, epBus);
+        } catch (err) {
+          console.warn("initEpisodeAudio falló:", err);
+          if (!isOffline) {
+            if (typeof ac.close === "function") ac.close().catch(() => {});
+            return;
+          }
+        }
+      }
+
+      soundEngine.ctx = ac;
+      soundEngine.masterGain = master;
+      soundEngine.mediaDest = mediaDest;
+      soundEngine.epBus = epBus;
+    }
+
+    if (!isOffline) {
+      if (soundEngine.ctx.state === "suspended") {
+        soundEngine.ctx.resume();
+      }
+      if (soundEngine.masterGain) {
+        soundEngine.masterGain.gain.setTargetAtTime(0.78, soundEngine.ctx.currentTime, 0.04);
+      }
+    }
+    soundEngine.enabled = true;
+  }
+
+  function playMechanicalDetent(freq = 920, bodyFreq = 210, gainLevel = 0.16) {
+    if (!soundEngine.enabled || !soundEngine.ctx) return;
+    const ac = soundEngine.ctx;
+    const now = ac.currentTime;
+
+    const osc = ac.createOscillator();
+    const g = ac.createGain();
+    osc.type = "sine";
+    osc.frequency.setValueAtTime(freq, now);
+    osc.frequency.exponentialRampToValueAtTime(freq * 0.28, now + 0.028);
+
+    g.gain.setValueAtTime(gainLevel, now);
+    g.gain.exponentialRampToValueAtTime(0.0008, now + 0.032);
+
+    osc.connect(g);
+    g.connect(soundEngine.masterGain);
+    osc.start(now);
+    osc.stop(now + 0.035);
+
+    const bodyOsc = ac.createOscillator();
+    const bodyG = ac.createGain();
+    bodyOsc.type = "triangle";
+    bodyOsc.frequency.setValueAtTime(bodyFreq, now);
+    bodyOsc.frequency.exponentialRampToValueAtTime(95, now + 0.048);
+
+    bodyG.gain.setValueAtTime(gainLevel * 0.85, now);
+    bodyG.gain.exponentialRampToValueAtTime(0.0008, now + 0.052);
+
+    bodyOsc.connect(bodyG);
+    bodyG.connect(soundEngine.masterGain);
+    bodyOsc.start(now);
+    bodyOsc.stop(now + 0.056);
+  }
+
+  function playOpticalFocusPing(isHighBrake = false) {
+    if (!soundEngine.enabled || !soundEngine.ctx) return;
+    const ac = soundEngine.ctx;
+    const now = ac.currentTime;
+
+    const baseFreq = isHighBrake ? 880 : 740;
+    const osc = ac.createOscillator();
+    const g = ac.createGain();
+    osc.type = "sine";
+    osc.frequency.setValueAtTime(baseFreq, now);
+    osc.frequency.exponentialRampToValueAtTime(baseFreq * 1.22, now + 0.15);
+
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(0.052, now + 0.018);
+    g.gain.exponentialRampToValueAtTime(0.0005, now + 0.22);
+
+    osc.connect(g);
+    g.connect(soundEngine.masterGain);
+    osc.start(now);
+    osc.stop(now + 0.24);
+  }
+
+  function updateSoundEffects(state) {
+    if (!soundEngine.enabled || !soundEngine.ctx) return;
+    if (soundEngine.ctx.state === "suspended") return;
+
+    const ac = soundEngine.ctx;
+    const now = ac.currentTime;
+    const t = state.t;
+    const prevT = soundEngine.prevSimTime;
+
+    if (!paused && manualHold === null && prevT > t) {
+      soundEngine.lastDetentId = "";
+    }
+    if (typeof updateEpisodeAudio === "function") {
+      updateEpisodeAudio(state, ac, now, prevT);
+    }
+    soundEngine.prevSimTime = t;
+  }
+
+  // =========================================================================
+  // 2. OFFICIAL BRAND LOCKUP: "KINE lab | by [Isotype] KINETIA" (REGLA E)
+  // =========================================================================
+  function traceExactKinetiaTriangle(cx, cy, apothem, cornerR, rotDeg, ccw = false) {
+    const rotRad = (rotDeg * Math.PI) / 180;
+    const dc = 2 * apothem - 2 * cornerR;
+    const indices = ccw ? [0, 2, 1] : [0, 1, 2];
+
+    for (let idx = 0; idx < 3; idx++) {
+      const k = indices[idx];
+      const theta = rotRad + (k * Math.PI * 2) / 3;
+      const fcx = cx + dc * Math.cos(theta);
+      const fcy = cy + dc * Math.sin(theta);
+
+      if (!ccw) {
+        const aStart = theta - Math.PI / 3;
+        const aEnd = theta + Math.PI / 3;
+        if (idx === 0) {
+          ctx.moveTo(fcx + cornerR * Math.cos(aStart), fcy + cornerR * Math.sin(aStart));
+        }
+        ctx.arc(fcx, fcy, cornerR, aStart, aEnd, false);
+      } else {
+        const aStart = theta + Math.PI / 3;
+        const aEnd = theta - Math.PI / 3;
+        if (idx === 0) {
+          ctx.moveTo(fcx + cornerR * Math.cos(aStart), fcy + cornerR * Math.sin(aStart));
+        }
+        ctx.arc(fcx, fcy, cornerR, aStart, aEnd, true);
+      }
+    }
+    ctx.closePath();
+  }
+
+  function drawKinetiaIsotype(cx, cy, aOut, color = KINETIA_DARK) {
+    const rcOut = 0.5692 * aOut;
+    const aIn = 0.4833 * aOut;
+    const rcIn = 0.2343 * aOut;
+
+    ctx.save();
+    ctx.beginPath();
+    traceExactKinetiaTriangle(cx, cy, aOut, rcOut, -90.0, false);
+    traceExactKinetiaTriangle(cx, cy, aIn, rcIn, -49.84, true);
+    ctx.fillStyle = color;
+    ctx.fill("evenodd");
+    ctx.restore();
+  }
+
+  function renderHeaderBrandLockup(x = SAFE_LEFT, y = 214) {
+    ctx.save();
+    ctx.textAlign = "left";
+
+    ctx.fillStyle = KINETIA_DARK;
+    ctx.font = `700 26px ${BRAND_FONT}`;
+    ctx.fillText("KINE", x, y);
+    const wKine = ctx.measureText("KINE").width;
+
+    ctx.fillStyle = KINETIA_MID;
+    ctx.font = `400 26px ${BRAND_FONT}`;
+    ctx.fillText(" lab", x + wKine, y);
+    const wLab = ctx.measureText(" lab").width;
+
+    const sepX = x + wKine + wLab + 14;
+    ctx.strokeStyle = KINETIA_LIGHT;
+    ctx.lineWidth = 1.9;
+    ctx.beginPath();
+    ctx.moveTo(sepX, y - 21);
+    ctx.lineTo(sepX, y + 4);
+    ctx.stroke();
+
+    const byX = sepX + 14;
+    ctx.fillStyle = KINETIA_MID;
+    ctx.font = `400 20px ${BRAND_FONT}`;
+    ctx.fillText("by", byX, y - 1.5);
+    const wBy = ctx.measureText("by").width;
+
+    const aOut = 12.6;
+    const isoCx = byX + wBy + 12 + aOut * 1.25;
+    const isoCy = y - 8.5;
+    drawKinetiaIsotype(isoCx, isoCy, aOut, KINETIA_DARK);
+
+    const kinetiaX = isoCx + aOut * 1.25 + 9;
+    ctx.fillStyle = KINETIA_DARK;
+    ctx.font = `700 26px ${BRAND_FONT}`;
+    ctx.fillText("KINETIA", kinetiaX, y);
+
+    ctx.restore();
+  }
+
+  function renderFooterEpisodeCode(x = SAFE_LEFT, baselineY = 1898) {
+    const code = (typeof CFG !== "undefined" && CFG && CFG.episodeCode) ? CFG.episodeCode : "LAB-XXX-YY";
+    ctx.save();
+    ctx.textAlign = "left";
+    ctx.fillStyle = KINETIA_MID;
+    ctx.font = `700 13.5px ${BRAND_FONT}`;
+    ctx.fillText(code, x, baselineY);
+    ctx.restore();
+  }
+
+  function renderFooterBrandStamp(rightX = SAFE_RIGHT, baselineY = 1898) {
+    ctx.save();
+
+    ctx.font = `700 13.5px ${BRAND_FONT}`;
+    const wKinetia = ctx.measureText("KINETIA").width;
+
+    const aOut = 6.4;
+    const isoHalfW = aOut * 1.25;
+
+    ctx.font = `400 11.5px ${BRAND_FONT}`;
+    const wBy = ctx.measureText("by").width;
+
+    ctx.font = `700 13.5px ${BRAND_FONT}`;
+    const wKine = ctx.measureText("KINE").width;
+    ctx.font = `400 13.5px ${BRAND_FONT}`;
+    const wLab = ctx.measureText(" lab").width;
+
+    const kinetiaX = rightX - wKinetia;
+    const isoCx = kinetiaX - 5 - isoHalfW;
+    const byX = isoCx - isoHalfW - 6 - wBy;
+    const sepX = byX - 8;
+    const labX = sepX - 8 - wLab;
+    const kineX = labX - wKine;
+
+    ctx.textAlign = "left";
+    ctx.fillStyle = KINETIA_DARK;
+    ctx.font = `700 13.5px ${BRAND_FONT}`;
+    ctx.fillText("KINE", kineX, baselineY);
+
+    ctx.fillStyle = KINETIA_MID;
+    ctx.font = `400 13.5px ${BRAND_FONT}`;
+    ctx.fillText(" lab", labX, baselineY);
+
+    ctx.strokeStyle = KINETIA_LIGHT;
+    ctx.lineWidth = 1.3;
+    ctx.beginPath();
+    ctx.moveTo(sepX, baselineY - 11);
+    ctx.lineTo(sepX, baselineY + 2);
+    ctx.stroke();
+
+    ctx.fillStyle = KINETIA_MID;
+    ctx.font = `400 11.5px ${BRAND_FONT}`;
+    ctx.fillText("by", byX, baselineY - 0.5);
+
+    drawKinetiaIsotype(isoCx, baselineY - 4.5, aOut, KINETIA_DARK);
+
+    ctx.fillStyle = KINETIA_DARK;
+    ctx.font = `700 13.5px ${BRAND_FONT}`;
+    ctx.fillText("KINETIA", kinetiaX, baselineY);
+
+    ctx.restore();
+  }
+
+  function renderHeader() {
+    if (typeof CFG === "undefined" || !CFG) return;
+    fitCenteredText(CFG.titleLine1 || "", 74, 41, 30, INK, SAFE_W, "400");
+    fitCenteredText(CFG.titleLine2 || "", 122, 41, 30, INK, SAFE_W, "400");
+    fitCenteredText(CFG.subtitle || "", 162, 22, 17, MUTED, SAFE_W, "400");
+
+    renderHeaderBrandLockup(SAFE_LEFT, 214);
+
+    if (CFG.systemName) {
+      ctx.save();
+      let sysPx = 28;
+      ctx.textAlign = "right";
+      ctx.fillStyle = INK;
+      const maxSysW = 390;
+      while (sysPx > 18) {
+        ctx.font = `700 ${sysPx}px ${SERIF}`;
+        if (ctx.measureText(CFG.systemName).width <= maxSysW) break;
+        sysPx -= 1;
+      }
+      ctx.font = `700 ${sysPx}px ${SERIF}`;
+      ctx.fillText(CFG.systemName, SAFE_RIGHT, 214);
+      ctx.restore();
+    }
+  }
+
+  function renderFooterSummary() {
+    if (typeof CFG !== "undefined" && CFG && CFG.summaryLine) {
+      fitCenteredText(CFG.summaryLine, 1854, 22, 17, MUTED, SAFE_W, "400");
+    }
+  }
+
+  // =========================================================================
+  // 3. DETERMINISTIC FRAME DISPATCH & ANIMATION LOOP
+  // =========================================================================
+  function drawFrame(state) {
+    ctx.fillStyle = BG;
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    renderHeader(state);
+    if (typeof renderMacroView === "function") renderMacroView(state, LENS_CX, LENS_CY, LENS_R);
+    if (typeof renderDetailCutaway === "function") renderDetailCutaway(state, LENS_CX, LENS_CY, LENS_R);
+    if (typeof renderLiveEquations === "function") renderLiveEquations(state);
+    if (typeof renderTelemetryPanel === "function") renderTelemetryPanel(state);
+    renderFooterSummary(state);
+    renderFooterEpisodeCode(SAFE_LEFT, 1898);
+    renderFooterBrandStamp(SAFE_RIGHT, 1898);
+  }
+
+  function loop(ts) {
+    if (exporting) { requestAnimationFrame(loop); return; }
+    if (typeof getStateAtTime !== "function" || typeof CFG === "undefined") {
+      ctx.fillStyle = BG;
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      renderHeaderBrandLockup(SAFE_LEFT, 214);
+      fitCenteredText("Paste ZONE 3 module at [INJECT_ZONE_3_HERE]", 960, 28, 18, MUTED, SAFE_W);
+      renderFooterEpisodeCode(SAFE_LEFT, 1898);
+      renderFooterBrandStamp(SAFE_RIGHT, 1898);
+      return;
+    }
+
+    if (!lastTs) lastTs = ts;
+    const dt = (ts - lastTs) / 1000;
+    lastTs = ts;
+
+    const dur = exportDuration();
+    if (!paused && manualHold === null) {
+      simTime = (simTime + dt) % dur;
+    } else if (manualHold !== null) {
+      simTime = manualHold;
+    }
+
+    const state = getStateAtTime(simTime);
+    updateSoundEffects(state);
+    drawFrame(state);
+
+    requestAnimationFrame(loop);
+  }
+
+  window.addEventListener("pointerdown", () => {
+    initAudioEngine();
+  }, { once: false });
+
+  // Fallback real-time recorder (used only when WebCodecs H.264/AAC/Opus is unavailable)
+  function startRealtimeRecording() {
+    if (isRecording || typeof getStateAtTime !== "function") return;
+    initAudioEngine();
+
+    manualHold = null;
+    paused = false;
+    simTime = 0;
+    soundEngine.prevSimTime = 0;
+    soundEngine.lastDetentId = "";
+
+    const videoStream = canvas.captureStream(60);
+    const audioTracks = soundEngine.mediaDest ? soundEngine.mediaDest.stream.getAudioTracks() : [];
+    const combinedStream = new MediaStream([
+      ...videoStream.getVideoTracks(),
+      ...audioTracks
+    ]);
+
+    const mimeTypes = [
+      "video/mp4;codecs=avc1.42E01E,mp4a.40.2",
+      "video/mp4",
+      "video/webm;codecs=vp9,opus",
+      "video/webm;codecs=vp8,opus",
+      "video/webm"
+    ];
+    const mimeType = mimeTypes.find(m => typeof MediaRecorder !== "undefined" && MediaRecorder.isTypeSupported(m)) || "";
+    const recorder = mimeType
+      ? new MediaRecorder(combinedStream, { mimeType, videoBitsPerSecond: 14000000 })
+      : new MediaRecorder(combinedStream);
+
+    const chunks = [];
+    recorder.ondataavailable = (e) => {
+      if (e.data && e.data.size > 0) chunks.push(e.data);
+    };
+    recorder.onstop = () => {
+      const actualType = recorder.mimeType || mimeType || "video/webm";
+      const ext = actualType.includes("mp4") ? ".mp4" : ".webm";
+      const blob = new Blob(chunks, { type: actualType });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = exportFileName(document.title).replace(/\.mp4$/i, ext);
+      document.body.appendChild(a);
+      a.click();
+      setTimeout(() => { document.body.removeChild(a); URL.revokeObjectURL(url); }, 1000);
+      isRecording = false;
+    };
+
+    isRecording = true;
+    recorder.start();
+    setTimeout(() => {
+      if (recorder.state !== "inactive") recorder.stop();
+    }, exportDuration() * 1000 + 80);
+  }
+
+  // =========================================================================
+  // EXPORT MP4 FOTOGRAMA A FOTOGRAMA (WebCodecs, NO en tiempo real)
+  //   - Cada frame se dibuja en su instante exacto (i/60 s) y se codifica.
+  //   - El audio se renderiza aparte (OfflineAudioContext) con el mismo motor.
+  //   - Se escribe un MP4 normal (moov al inicio): con duración y barra de avance.
+  //   Si el navegador no soporta H.264 por WebCodecs, cae al grabador en tiempo real.
+  // =========================================================================
+  class MiniMp4Muxer {
+    constructor(o) {
+      this.w = o.width; this.h = o.height; this.fps = o.fps;
+      this.audio = o.audio || null;        // { codec: "aac"|"opus", sampleRate, channels }
+      this.v = []; this.vKey = []; this.avcC = null;
+      this.a = []; this.aDur = []; this.aDesc = null;
+    }
+    static _copyDesc(d) {
+      if (!d) return null;
+      const u = (d instanceof ArrayBuffer) ? new Uint8Array(d)
+        : new Uint8Array(d.buffer, d.byteOffset || 0, d.byteLength);
+      return new Uint8Array(u);            // copia
+    }
+    addVideo(chunk, meta) {
+      const d = new Uint8Array(chunk.byteLength); chunk.copyTo(d);
+      this.v.push(d); this.vKey.push(chunk.type === "key");
+      if (!this.avcC && meta && meta.decoderConfig && meta.decoderConfig.description) {
+        this.avcC = MiniMp4Muxer._copyDesc(meta.decoderConfig.description);
+      }
+    }
+    addAudio(chunk, meta) {
+      const d = new Uint8Array(chunk.byteLength); chunk.copyTo(d);
+      this.a.push(d);
+      const sr = this.audio.sampleRate;
+      this.aDur.push(Math.max(1, Math.round((chunk.duration || 0) * sr / 1e6)) || (this.audio.codec === "aac" ? 1024 : 960));
+      if (!this.aDesc && meta && meta.decoderConfig && meta.decoderConfig.description) {
+        this.aDesc = MiniMp4Muxer._copyDesc(meta.decoderConfig.description);
+      }
+    }
+    finalize() {
+      const cat = (arrs) => {
+        let n = 0; for (const a of arrs) n += a.length;
+        const out = new Uint8Array(n); let p = 0;
+        for (const a of arrs) { out.set(a, p); p += a.length; }
+        return out;
+      };
+      const U = (x) => (x instanceof Uint8Array ? x : Uint8Array.from(x));
+      const be32 = (n) => [(n >>> 24) & 255, (n >>> 16) & 255, (n >>> 8) & 255, n & 255];
+      const be16 = (n) => [(n >>> 8) & 255, n & 255];
+      const fcc = (s) => [...s].map(c => c.charCodeAt(0));
+      const box = (type, ...parts) => {
+        const body = cat(parts.map(U));
+        const out = new Uint8Array(8 + body.length);
+        out.set(be32(out.length), 0); out.set(fcc(type), 4); out.set(body, 8);
+        return out;
+      };
+      const full = (type, ver, flags, ...parts) =>
+        box(type, [ver, (flags >> 16) & 255, (flags >> 8) & 255, flags & 255], ...parts);
+      const MATRIX = [].concat(be32(0x00010000), be32(0), be32(0), be32(0), be32(0x00010000), be32(0), be32(0), be32(0), be32(0x40000000));
+
+      const fps = this.fps, nV = this.v.length, nA = this.a.length;
+      const hasA = !!(this.audio && nA > 0);
+      const sr = hasA ? this.audio.sampleRate : 48000;
+      const vTimescale = fps * 1000, vDelta = 1000;
+      const vDurTs = nV * vDelta;
+      const vDurMs = Math.round(nV * 1000 / fps);
+      let aTotal = 0; for (const d of this.aDur) aTotal += d;
+      const aDurMs = hasA ? Math.round(aTotal * 1000 / sr) : 0;
+      const movDurMs = Math.max(vDurMs, aDurMs);
+
+      // ---- reparto en chunks de 1 s e intercalado audio/video ----
+      const vCh = []; for (let i = 0; i < nV; i++) { const c = Math.floor(i / fps); (vCh[c] = vCh[c] || []).push(i); }
+      const aCh = []; let cum = 0;
+      for (let i = 0; i < nA; i++) { const c = Math.floor(cum / sr); (aCh[c] = aCh[c] || []).push(i); cum += this.aDur[i]; }
+      const nC = Math.max(vCh.length, hasA ? aCh.length : 0);
+      const order = []; let local = 0;
+      const vOff = [], aOff = [], vCnt = [], aCnt = [];
+      const samples = [];
+      for (let c = 0; c < nC; c++) {
+        if (vCh[c]) { vOff.push(local); vCnt.push(vCh[c].length); for (const i of vCh[c]) { samples.push(this.v[i]); local += this.v[i].length; } }
+        if (hasA && aCh[c]) { aOff.push(local); aCnt.push(aCh[c].length); for (const i of aCh[c]) { samples.push(this.a[i]); local += this.a[i].length; } }
+      }
+      const mdatSize = local;
+
+      const rle = (arr) => { const out = []; for (const x of arr) { const l = out[out.length - 1]; if (l && l[1] === x) l[0]++; else out.push([1, x]); } return out; };
+      const stscBox = (counts) => {
+        const ent = []; let prev = -1;
+        counts.forEach((n, i) => { if (n !== prev) { ent.push(be32(i + 1), be32(n), be32(1)); prev = n; } });
+        return full("stsc", 0, 0, be32(ent.length / 3), ...ent);
+      };
+      const sttsBox = (pairs) => full("stts", 0, 0, be32(pairs.length), ...pairs.map(p => [].concat(be32(p[0]), be32(p[1]))));
+      const stszBox = (arrs) => full("stsz", 0, 0, be32(0), be32(arrs.length), ...arrs.map(a => be32(a.length)));
+      const stcoBox = (offs, base) => full("stco", 0, 0, be32(offs.length), ...offs.map(o => be32(base + o)));
+
+      const dinf = box("dinf", full("dref", 0, 0, be32(1), full("url ", 0, 1)));
+
+      const buildVideoTrak = (base) => {
+        const avc1 = box("avc1", new Uint8Array(6), be16(1), be16(0), be16(0), new Uint8Array(12),
+          be16(this.w), be16(this.h), be32(0x00480000), be32(0x00480000), be32(0), be16(1),
+          new Uint8Array(32), be16(0x18), be16(0xFFFF), box("avcC", this.avcC));
+        const keys = []; this.vKey.forEach((k, i) => { if (k) keys.push(i + 1); });
+        const stbl = box("stbl",
+          full("stsd", 0, 0, be32(1), avc1),
+          sttsBox([[nV, vDelta]]),
+          full("stss", 0, 0, be32(keys.length), ...keys.map(be32)),
+          stscBox(vCnt),
+          stszBox(this.v),
+          stcoBox(vOff, base));
+        return box("trak",
+          full("tkhd", 0, 7, be32(0), be32(0), be32(1), be32(0), be32(movDurMs), be32(0), be32(0), be16(0), be16(0), be16(0), be16(0), MATRIX, be32((this.w * 65536) >>> 0), be32((this.h * 65536) >>> 0)),
+          box("mdia",
+            full("mdhd", 0, 0, be32(0), be32(0), be32(vTimescale), be32(vDurTs), be16(0x55C4), be16(0)),
+            full("hdlr", 0, 0, be32(0), fcc("vide"), be32(0), be32(0), be32(0), [...fcc("VideoHandler"), 0]),
+            box("minf", full("vmhd", 0, 1, be16(0), be16(0), be16(0), be16(0)), dinf, stbl)));
+      };
+
+      const audioEntry = () => {
+        const ch = this.audio.channels;
+        let fourcc, ext;
+        if (this.audio.codec === "aac") {
+          fourcc = "mp4a";
+          let asc = this.aDesc;
+          if (!asc) {
+            const rates = [96000, 88200, 64000, 48000, 44100, 32000, 24000, 22050, 16000, 12000, 11025, 8000, 7350];
+            const idx = Math.max(0, rates.indexOf(sr));
+            asc = Uint8Array.from([(2 << 3) | (idx >> 1), ((idx & 1) << 7) | (ch << 3)]);
+          }
+          const dsi = [0x05, asc.length, ...asc];
+          const dcd = [0x04, 13 + dsi.length, 0x40, 0x15, 0, 0, 0, ...be32(192000), ...be32(128000), ...dsi];
+          const sl = [0x06, 1, 0x02];
+          const es = [0x03, 3 + dcd.length + sl.length, 0, 0, 0, ...dcd, ...sl];
+          ext = full("esds", 0, 0, es);
+        } else {
+          fourcc = "Opus";
+          let pre = 312, chn = ch;
+          const d = this.aDesc;
+          if (d && d.length >= 19 && fcc("OpusHead").every((c, i) => d[i] === c)) { chn = d[9]; pre = d[10] | (d[11] << 8); }
+          ext = box("dOps", [0, chn], be16(pre), be32(sr), be16(0), [0]);
+        }
+        return box(fourcc, new Uint8Array(6), be16(1), be32(0), be32(0), be16(ch), be16(16), be16(0), be16(0), be32((sr * 65536) >>> 0), ext);
+      };
+
+      const buildAudioTrak = (base) => {
+        const stbl = box("stbl",
+          full("stsd", 0, 0, be32(1), audioEntry()),
+          sttsBox(rle(this.aDur)),
+          stscBox(aCnt),
+          stszBox(this.a),
+          stcoBox(aOff, base));
+        return box("trak",
+          full("tkhd", 0, 7, be32(0), be32(0), be32(2), be32(0), be32(movDurMs), be32(0), be32(0), be16(0), be16(0), be16(0x0100), be16(0), MATRIX, be32(0), be32(0)),
+          box("mdia",
+            full("mdhd", 0, 0, be32(0), be32(0), be32(sr), be32(aTotal), be16(0x55C4), be16(0)),
+            full("hdlr", 0, 0, be32(0), fcc("soun"), be32(0), be32(0), be32(0), [...fcc("SoundHandler"), 0]),
+            box("minf", full("smhd", 0, 0, be16(0), be16(0)), dinf, stbl)));
+      };
+
+      const buildMoov = (base) => box("moov",
+        full("mvhd", 0, 0, be32(0), be32(0), be32(1000), be32(movDurMs), be32(0x00010000), be16(0x0100), be16(0), be32(0), be32(0), MATRIX, new Uint8Array(24), be32(hasA ? 3 : 2)),
+        buildVideoTrak(base),
+        ...(hasA ? [buildAudioTrak(base)] : []));
+
+      const ftyp = box("ftyp", fcc("isom"), be32(512), fcc("isom"), fcc("iso2"), fcc("avc1"), fcc("mp41"));
+      const moovLen = buildMoov(0).length;
+      const base = ftyp.length + moovLen + 8;
+      const moov = buildMoov(base);
+      const mdatHdr = Uint8Array.from([...be32(mdatSize + 8), ...fcc("mdat")]);
+      return new Blob([ftyp, moov, mdatHdr, ...samples], { type: "video/mp4" });
+    }
+  }
+
+  // Duracion del ciclo: usa DURATION si existe; si no, CFG.duration (Regla B)
+  function exportDuration() {
+    if (typeof DURATION !== "undefined") return DURATION;
+    return CFG.duration;
+  }
+
+  // Audio completo (14 s) con el MISMO motor de sonido, sin tiempo real.
+  async function renderOfflineAudio(sr) {
+    const oc = new OfflineAudioContext(2, Math.ceil(exportDuration() * sr), sr);
+    let fakeNow = 0;
+    Object.defineProperty(oc, "currentTime", { get: () => fakeNow, configurable: true });
+    Object.defineProperty(oc, "state", { get: () => "running", configurable: true });
+
+    const saved = Object.assign({}, soundEngine);
+    const savedFlags = { paused, manualHold, simTime };
+    try {
+      for (const k of Object.keys(soundEngine)) soundEngine[k] = null;
+      soundEngine.enabled = false; soundEngine.prevSimTime = 0; soundEngine.lastDetentId = "";
+      initAudioEngine(oc);
+      paused = false; manualHold = null;
+      const STEP = 1 / 60;
+      for (let k = 0; k * STEP < exportDuration(); k++) {
+        fakeNow = k * STEP;
+        updateSoundEffects(getStateAtTime(fakeNow));
+      }
+    } finally {
+      Object.assign(soundEngine, saved);
+      paused = savedFlags.paused; manualHold = savedFlags.manualHold; simTime = savedFlags.simTime;
+      if (soundEngine.ctx && soundEngine.masterGain && typeof initEpisodeAudio === "function") {
+        if (soundEngine.epBus) {
+          try { soundEngine.epBus.disconnect(); } catch (_) {}
+        }
+        const liveBus = soundEngine.ctx.createGain();
+        liveBus.gain.value = 1.0;
+        liveBus.connect(soundEngine.masterGain);
+        soundEngine.epBus = liveBus;
+        try { initEpisodeAudio(soundEngine.ctx, liveBus); } catch (err) {
+          console.warn("Re-init audio live falló:", err);
+        }
+      }
+    }
+    return await oc.startRendering();
+  }
+
+  // Nombre del MP4: 1) codigo LAB-XXX-YY_<formato>_<idioma> del <title>;
+  // 2) CFG.exportFilename / downloadFilename / outputFilename (sin extension);
+  // 3) CFG.episodeCode + "_9x16_en"; 4) primer segmento del <title>.
+  function exportFileName(title) {
+    const t = String(title || "");
+    const m = t.match(/LAB-\d+-\d+_[A-Za-z0-9]+_[A-Za-z0-9]+/);
+    if (m) return m[0] + ".mp4";
+    if (typeof CFG !== "undefined" && CFG) {
+      const f = CFG.exportFilename || CFG.downloadFilename || CFG.outputFilename;
+      if (f) return String(f).replace(/\.[A-Za-z0-9]+$/, "") + ".mp4";
+      if (CFG.episodeCode) return CFG.episodeCode + "_9x16_en.mp4";
+    }
+    const code = t.split(/\s+[—–-]\s+/)[0].trim().replace(/[^\w.\-]+/g, "_");
+    return (code || "kine-lab") + ".mp4";
+  }
+
+  async function exportMp4Offline() {
+    const FPS = 60, W = canvas.width, H = canvas.height, N = Math.round(exportDuration() * FPS), SR = 48000;
+
+    // --- soporte ---
+    let vCfg = null;
+    // 1080×1920 a 60 fps exige nivel H.264 ≥ 4.2 (0x2A); 5.0/5.1 como alternativas
+    for (const codec of ["avc1.64002A", "avc1.640032", "avc1.640033", "avc1.4D002A", "avc1.42E02A"]) {
+      const cfg = { codec, width: W, height: H, bitrate: 12_000_000, framerate: FPS, latencyMode: "quality", avc: { format: "avc" } };
+      try { if ((await VideoEncoder.isConfigSupported(cfg)).supported) { vCfg = cfg; break; } } catch (_) {}
+    }
+    if (!vCfg) return false;
+    let aKind = null, aCfg = null;
+    for (const [kind, codec] of [["aac", "mp4a.40.2"], ["opus", "opus"]]) {
+      const cfg = { codec, sampleRate: SR, numberOfChannels: 2, bitrate: 128000 };
+      try { if ((await AudioEncoder.isConfigSupported(cfg)).supported) { aKind = kind; aCfg = cfg; break; } } catch (_) {}
+    }
+    if (!aKind) return false;
+
+    exporting = true;
+    const baseTitle = document.title;
+    try {
+      // --- audio ---
+      document.title = "⏳ Renderizando audio…";
+      const abuf = await renderOfflineAudio(SR);
+
+      const muxer = new MiniMp4Muxer({ width: W, height: H, fps: FPS, audio: { codec: aKind, sampleRate: SR, channels: 2 } });
+      let encError = null;
+      const venc = new VideoEncoder({ output: (c, m) => muxer.addVideo(c, m), error: (e) => { encError = e; } });
+      venc.configure(vCfg);
+      const aenc = new AudioEncoder({ output: (c, m) => muxer.addAudio(c, m), error: (e) => { encError = e; } });
+      aenc.configure(aCfg);
+
+      // --- audio al encoder ---
+      const L = abuf.getChannelData(0), R = abuf.getChannelData(abuf.numberOfChannels > 1 ? 1 : 0);
+      const CH = 4800;
+      for (let off = 0; off < abuf.length; off += CH) {
+        const n = Math.min(CH, abuf.length - off);
+        const data = new Float32Array(n * 2);
+        data.set(L.subarray(off, off + n), 0); data.set(R.subarray(off, off + n), n);
+        const ad = new AudioData({ format: "f32-planar", sampleRate: SR, numberOfFrames: n, numberOfChannels: 2, timestamp: Math.round(off * 1e6 / SR), data });
+        aenc.encode(ad); ad.close();
+      }
+
+      // --- video, frame a frame ---
+      for (let i = 0; i < N; i++) {
+        if (encError) throw encError;
+        drawFrame(getStateAtTime(i / FPS));
+        const frame = new VideoFrame(canvas, { timestamp: Math.round(i * 1e6 / FPS), duration: Math.round(1e6 / FPS) });
+        venc.encode(frame, { keyFrame: i % FPS === 0 });
+        frame.close();
+        while (venc.encodeQueueSize > 6) await new Promise(r => setTimeout(r, 2));
+        if (i % 12 === 0) {
+          document.title = `⏳ Exportando MP4… ${Math.round(100 * i / N)}%`;
+          await new Promise(r => setTimeout(r, 0));   // deja respirar a la página
+        }
+      }
+      await venc.flush(); await aenc.flush();
+      venc.close(); aenc.close();
+      if (encError) throw encError;
+
+      const blob = muxer.finalize();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.style.display = "none"; a.href = url; a.download = exportFileName(baseTitle);
+      document.body.appendChild(a); a.click();
+      setTimeout(() => { document.body.removeChild(a); URL.revokeObjectURL(url); }, 1000);
+      return true;
+    } finally {
+      exporting = false; lastTs = null; simTime = 0;
+      document.title = baseTitle;
+    }
+  }
+
+  let exportBusy = false;   // bandera propia: NO toca isRecording (la usa el grabador de respaldo y, en algunos HTML, el loop)
+  async function start14sRecording() {
+    if (isRecording || exportBusy) return;
+    exportBusy = true;
+    let done = false;
+    try {
+      if (window.VideoEncoder && window.AudioEncoder && window.VideoFrame && window.AudioData && window.OfflineAudioContext) {
+        done = await exportMp4Offline();
+      }
+    } catch (err) {
+      console.warn("Export offline falló, uso grabación en tiempo real:", err);
+    }
+    exportBusy = false;
+    if (!done) startRealtimeRecording();     // respaldo: grabador en tiempo real original
+  }
+
+  // Headless keyboard shortcuts: [R] Export 14s MP4+Audio | [M] Mute | [Space] Pause | [1/2/3/0] States
+  window.addEventListener("keydown", (e) => {
+    const key = e.key.toLowerCase();
+    const holds = (typeof CFG !== "undefined" && CFG && Array.isArray(CFG.holdTimes))
+      ? CFG.holdTimes
+      : [0.8, 5.5, 10.0];
+
+    if (key === "r") {
+      start14sRecording();
+    } else if (key === "m") {
+      if (!soundEngine.ctx) {
+        initAudioEngine();
+      } else if (soundEngine.enabled) {
+        soundEngine.enabled = false;
+        if (soundEngine.masterGain) {
+          soundEngine.masterGain.gain.setTargetAtTime(0, soundEngine.ctx.currentTime, 0.04);
+        }
+      } else {
+        initAudioEngine();
+      }
+    } else if (e.code === "Space") {
+      e.preventDefault();
+      initAudioEngine();
+      manualHold = null;
+      paused = !paused;
+    } else if (key === "1") {
+      initAudioEngine();
+      manualHold = holds[0] ?? 0.8;
+      playMechanicalDetent(760, 185, 0.14);
+    } else if (key === "2") {
+      initAudioEngine();
+      manualHold = holds[1] ?? 5.5;
+      playMechanicalDetent(820, 195, 0.14);
+    } else if (key === "3") {
+      initAudioEngine();
+      manualHold = holds[2] ?? 10.0;
+      playMechanicalDetent(720, 175, 0.17);
+    } else if (key === "0") {
+      initAudioEngine();
+      manualHold = null;
+      paused = false;
+    }
+  });
+
+  // ==================== [ZONE 2: CAD PRIMITIVES LIBRARY — REUTILIZABLE] ====================
+  function drawMovingJoint(x, y, radius = 3.2, accent = BLUE) {
+    ctx.save();
+    const grad = ctx.createRadialGradient(x - 0.9, y - 0.9, 0.5, x, y, radius);
+    grad.addColorStop(0, "#FFFFFF");
+    grad.addColorStop(1, "#C4C9D1");
+    ctx.beginPath();
+    ctx.arc(x, y, radius, 0, Math.PI * 2);
+    ctx.fillStyle = grad;
+    ctx.fill();
+    ctx.lineWidth = 1.3;
+    ctx.strokeStyle = accent;
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.arc(x, y, Math.max(1.0, radius * 0.36), 0, Math.PI * 2);
+    ctx.fillStyle = accent;
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function drawFixedGroundSupport(x, y, accent = INK) {
+    ctx.save();
+    const archR = 4.4;
+    const legDrop = 3.4;
+    const baseY = y + legDrop;
+    const baseHalfW = 6.2;
+    const baseH = 2.4;
+
+    const housingGrad = ctx.createLinearGradient(x, y - archR, x, baseY);
+    housingGrad.addColorStop(0, "#F2F4F7");
+    housingGrad.addColorStop(0.55, "#CDD3DC");
+    housingGrad.addColorStop(1, "#9EA6B2");
+
+    ctx.beginPath();
+    ctx.moveTo(x - archR, baseY);
+    ctx.lineTo(x - archR, y);
+    ctx.arc(x, y, archR, Math.PI, 0, false);
+    ctx.lineTo(x + archR, baseY);
+    ctx.closePath();
+    ctx.fillStyle = housingGrad;
+    ctx.fill();
+    ctx.lineWidth = 1.25;
+    ctx.strokeStyle = INK;
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.roundRect(x - baseHalfW, baseY, baseHalfW * 2, baseH, 0.8);
+    ctx.fillStyle = "#B8BFC9";
+    ctx.fill();
+    ctx.lineWidth = 1.2;
+    ctx.strokeStyle = INK;
+    ctx.stroke();
+
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.0;
+    [-5.1, 5.1].forEach(dx => {
+      ctx.beginPath();
+      ctx.moveTo(x + dx, baseY - 0.8);
+      ctx.lineTo(x + dx, baseY + baseH);
+      ctx.stroke();
+    });
+
+    ctx.beginPath();
+    ctx.arc(x, y, 2.75, 0, Math.PI * 2);
+    ctx.fillStyle = "#8ED1E6";
+    ctx.fill();
+    ctx.lineWidth = 1.15;
+    ctx.strokeStyle = INK;
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.arc(x, y, 1.05, 0, Math.PI * 2);
+    ctx.fillStyle = accent;
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function drawMachinedLink(ax, ay, bx, by, width = 4.2, tint = "#D9DCE2") {
+    const ang = Math.atan2(by - ay, bx - ax);
+    const len = Math.hypot(bx - ax, by - ay);
+    ctx.save();
+    ctx.translate(ax, ay);
+    ctx.rotate(ang);
+
+    const grad = ctx.createLinearGradient(0, -width / 2, 0, width / 2);
+    grad.addColorStop(0, "#F5F6F8");
+    grad.addColorStop(0.5, tint);
+    grad.addColorStop(1, "#AEB4BE");
+
+    const bossR = width * 0.96;
+    ctx.beginPath();
+    ctx.roundRect(0, -width / 2, len, width, 1.5);
+    ctx.fillStyle = grad;
+    ctx.fill();
+    ctx.lineWidth = 1.2;
+    ctx.strokeStyle = INK;
+    ctx.stroke();
+
+    [0, len].forEach(cx => {
+      ctx.beginPath();
+      ctx.arc(cx, 0, bossR, 0, Math.PI * 2);
+      ctx.fillStyle = grad;
+      ctx.fill();
+      ctx.lineWidth = 1.2;
+      ctx.strokeStyle = INK;
+      ctx.stroke();
+    });
+    ctx.restore();
+  }
+
+  function computeParallelInsetTriangle(ccwVerts, insetDist) {
+    const lines = [];
+    for (let i = 0; i < 3; i++) {
+      const a = ccwVerts[i];
+      const b = ccwVerts[(i + 1) % 3];
+      const dx = b.x - a.x;
+      const dy = b.y - a.y;
+      const len = Math.hypot(dx, dy);
+      const nx = -dy / len;
+      const ny = dx / len;
+      lines.push({ px: a.x + insetDist * nx, py: a.y + insetDist * ny, dx, dy });
+    }
+    const inner = [];
+    for (let i = 0; i < 3; i++) {
+      const l1 = lines[(i + 2) % 3];
+      const l2 = lines[i];
+      const denom = l1.dx * l2.dy - l1.dy * l2.dx;
+      const t = ((l2.px - l1.px) * l2.dy - (l2.py - l1.py) * l2.dx) / denom;
+      inner.push({ x: l1.px + t * l1.dx, y: l1.py + t * l1.dy });
+    }
+    return inner;
+  }
+
+  function drawTernaryLink(p3, p4, p6, barWidth = 4.2) {
+    const cross = (p4.x - p3.x) * (p6.y - p3.y) - (p4.y - p3.y) * (p6.x - p3.x);
+    const verts = cross > 0 ? [p3, p4, p6] : [p3, p6, p4];
+    const halfW = barWidth * 0.5;
+    const bossR = 4.0;
+    const innerVerts = computeParallelInsetTriangle(verts, halfW);
+
+    const minX = Math.min(p3.x, p4.x, p6.x) - bossR;
+    const maxX = Math.max(p3.x, p4.x, p6.x) + bossR;
+    const minY = Math.min(p3.y, p4.y, p6.y) - bossR;
+    const maxY = Math.max(p3.y, p4.y, p6.y) + bossR;
+
+    const grad = ctx.createLinearGradient(minX, minY, maxX, maxY);
+    grad.addColorStop(0, "#E7EBE9");
+    grad.addColorStop(0.5, "#C4D1CD");
+    grad.addColorStop(1, "#9CB1AB");
+
+    const traceBar = (a, b) => {
+      const ang = Math.atan2(b.y - a.y, b.x - a.x);
+      const nx = -Math.sin(ang) * halfW;
+      const ny = Math.cos(ang) * halfW;
+      ctx.moveTo(a.x + nx, a.y + ny);
+      ctx.lineTo(b.x + nx, b.y + ny);
+      ctx.lineTo(b.x - nx, b.y - ny);
+      ctx.lineTo(a.x - nx, a.y - ny);
+      ctx.closePath();
+    };
+
+    ctx.save();
+    ctx.beginPath();
+    traceBar(verts[0], verts[1]);
+    traceBar(verts[1], verts[2]);
+    traceBar(verts[2], verts[0]);
+    verts.forEach(v => {
+      ctx.moveTo(v.x + bossR, v.y);
+      ctx.arc(v.x, v.y, bossR, 0, Math.PI * 2);
+    });
+    ctx.fillStyle = grad;
+    ctx.fill();
+
+    ctx.beginPath();
+    ctx.moveTo(innerVerts[0].x, innerVerts[0].y);
+    ctx.lineTo(innerVerts[1].x, innerVerts[1].y);
+    ctx.lineTo(innerVerts[2].x, innerVerts[2].y);
+    ctx.closePath();
+    ctx.fillStyle = "#FAFAF8";
+    ctx.fill();
+
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.25;
+    for (let i = 0; i < 3; i++) {
+      const a = verts[i];
+      const b = verts[(i + 1) % 3];
+      const ang = Math.atan2(b.y - a.y, b.x - a.x);
+      const ox = Math.sin(ang) * halfW;
+      const oy = -Math.cos(ang) * halfW;
+      ctx.beginPath();
+      ctx.moveTo(a.x + ox, a.y + oy);
+      ctx.lineTo(b.x + ox, b.y + oy);
+      ctx.stroke();
+    }
+
+    verts.forEach((v, i) => {
+      const prev = verts[(i + 2) % 3];
+      const next = verts[(i + 1) % 3];
+      const angIn = Math.atan2(v.y - prev.y, v.x - prev.x);
+      const angOut = Math.atan2(next.y - v.y, next.x - v.x);
+      ctx.beginPath();
+      ctx.arc(v.x, v.y, bossR, angIn - Math.PI / 2, angOut - Math.PI / 2, false);
+      ctx.stroke();
+    });
+
+    ctx.beginPath();
+    ctx.moveTo(innerVerts[0].x, innerVerts[0].y);
+    ctx.lineTo(innerVerts[1].x, innerVerts[1].y);
+    ctx.lineTo(innerVerts[2].x, innerVerts[2].y);
+    ctx.closePath();
+    ctx.strokeStyle = KINETIA_DARK;
+    ctx.lineWidth = 1.15;
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  function drawHydraulicActuator(ax, ay, bx, by, barrelLenPx, mode = "blue") {
+    const ang = Math.atan2(by - ay, bx - ax);
+    const totalLen = Math.hypot(bx - ax, by - ay);
+    const activeCol = mode === "red" ? RED : BLUE;
+    const barrelFill = mode === "red" ? "#F3C6C2" : "#C6DCF9";
+
+    ctx.save();
+    ctx.translate(ax, ay);
+    ctx.rotate(ang);
+
+    const rodGrad = ctx.createLinearGradient(0, -1.9, 0, 1.9);
+    rodGrad.addColorStop(0, "#FFFFFF");
+    rodGrad.addColorStop(0.45, activeCol);
+    rodGrad.addColorStop(1, "#1B2838");
+
+    ctx.beginPath();
+    ctx.roundRect(barrelLenPx - 3, -1.9, Math.max(0, totalLen - barrelLenPx + 3), 3.8, 1.3);
+    ctx.fillStyle = rodGrad;
+    ctx.fill();
+    ctx.lineWidth = 1.15;
+    ctx.strokeStyle = INK;
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.arc(totalLen, 0, 4.2, 0, Math.PI * 2);
+    ctx.fillStyle = "#D8DCE2";
+    ctx.fill();
+    ctx.lineWidth = 1.2;
+    ctx.strokeStyle = INK;
+    ctx.stroke();
+
+    const barGrad = ctx.createLinearGradient(0, -4.8, 0, 4.8);
+    barGrad.addColorStop(0, "#FFFFFF");
+    barGrad.addColorStop(0.35, barrelFill);
+    barGrad.addColorStop(1, activeCol);
+
+    ctx.beginPath();
+    ctx.roundRect(8, -4.8, Math.max(2, barrelLenPx - 8), 9.6, 1.8);
+    ctx.fillStyle = barGrad;
+    ctx.fill();
+    ctx.lineWidth = 1.25;
+    ctx.strokeStyle = INK;
+    ctx.stroke();
+
+    ctx.fillStyle = "#9AA1AB";
+    ctx.fillRect(0, -2.8, 9, 5.6);
+    ctx.strokeRect(0, -2.8, 9, 5.6);
+
+    ctx.fillStyle = "#3A4048";
+    ctx.fillRect(barrelLenPx - 4.5, -5.5, 5.5, 11.0);
+    ctx.strokeRect(barrelLenPx - 4.5, -5.5, 5.5, 11.0);
+
+    [13, barrelLenPx - 11].forEach(px => {
+      if (px > 10 && px < barrelLenPx - 6) {
+        ctx.fillStyle = "#5C636E";
+        ctx.fillRect(px - 1.8, -6.8, 3.6, 2.0);
+        ctx.strokeRect(px - 1.8, -6.8, 3.6, 2.0);
+      }
+    });
+    ctx.restore();
+  }
+
+  function drawHatchPolygon(pts, bg = HATCH_BG, lineCol = HATCH_LINE, step = 16, lw = 1.5, strokeCol = INK, strokeW = 2.1) {
+    if (!pts || pts.length < 3) return;
+    let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+    for (const p of pts) {
+      if (p.x < minX) minX = p.x;
+      if (p.x > maxX) maxX = p.x;
+      if (p.y < minY) minY = p.y;
+      if (p.y > maxY) maxY = p.y;
+    }
+    ctx.save();
+    ctx.beginPath();
+    pts.forEach((p, i) => i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y));
+    ctx.closePath();
+    ctx.fillStyle = bg;
+    ctx.fill();
+    ctx.save();
+    ctx.clip();
+    ctx.strokeStyle = lineCol;
+    ctx.lineWidth = lw;
+    const span = maxY - minY;
+    for (let s = minX - span; s <= maxX + span; s += step) {
+      ctx.beginPath();
+      ctx.moveTo(s, minY);
+      ctx.lineTo(s - span, maxY);
+      ctx.stroke();
+    }
+    ctx.restore();
+    if (strokeW > 0) {
+      ctx.strokeStyle = strokeCol;
+      ctx.lineWidth = strokeW;
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  function drawSpring(ax, ay, bx, by, coils = 8, radius = 10, wireW = 2.2, coreCol = "#D9DCE2") {
+    const ang = Math.atan2(by - ay, bx - ax);
+    const len = Math.hypot(bx - ax, by - ay);
+    const lead = Math.min(10, len * 0.14);
+    const bodyLen = Math.max(4, len - lead * 2);
+    const plateH = Math.max(4, radius * 0.35);
+
+    ctx.save();
+    ctx.translate(ax, ay);
+    ctx.rotate(ang);
+
+    const traceCoils = () => {
+      ctx.beginPath();
+      ctx.moveTo(lead, 0);
+      for (let i = 0; i < coils; i++) {
+        const x1 = lead + ((i + 0.25) / coils) * bodyLen;
+        const x2 = lead + ((i + 0.75) / coils) * bodyLen;
+        ctx.lineTo(x1, -radius);
+        ctx.lineTo(x2, radius);
+      }
+      ctx.lineTo(len - lead, 0);
+    };
+
+    ctx.lineJoin = "round";
+    ctx.lineCap = "round";
+    traceCoils();
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = wireW + 1.8;
+    ctx.stroke();
+
+    traceCoils();
+    ctx.strokeStyle = coreCol;
+    ctx.lineWidth = wireW;
+    ctx.stroke();
+
+    // End spring seats / retainers
+    ctx.fillStyle = "#B8BFC9";
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.25;
+    ctx.fillRect(0, -radius * 1.15, plateH, radius * 2.3);
+    ctx.strokeRect(0, -radius * 1.15, plateH, radius * 2.3);
+    ctx.fillRect(len - plateH, -radius * 1.15, plateH, radius * 2.3);
+    ctx.strokeRect(len - plateH, -radius * 1.15, plateH, radius * 2.3);
+    ctx.restore();
+  }
+
+  function drawValveBlock(x, y, w, h, mode = "neutral", spoolShift = 0, label = "") {
+    const activeCol = mode === "red" ? RED : (mode === "blue" ? BLUE : MUTED);
+    const chFill = mode === "red" ? "rgba(200, 50, 40, 0.22)" : (mode === "blue" ? "rgba(36, 107, 206, 0.22)" : "rgba(85, 90, 96, 0.14)");
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.roundRect(x, y, w, h, 4);
+    ctx.fillStyle = "#F4F5F7";
+    ctx.fill();
+    ctx.lineWidth = 2.0;
+    ctx.strokeStyle = INK;
+    ctx.stroke();
+
+    // Internal hydraulic gallery passage
+    const cy = y + h * 0.5;
+    const chH = Math.max(8, h * 0.28);
+    ctx.fillStyle = chFill;
+    ctx.fillRect(x + 2, cy - chH / 2, w - 4, chH);
+
+    // Moving valve spool
+    const spoolW = w * 0.34;
+    const maxShift = (w - spoolW) * 0.32;
+    const sx = x + (w - spoolW) * 0.5 + Math.max(-1, Math.min(1, spoolShift)) * maxShift;
+    const spoolGrad = ctx.createLinearGradient(0, cy - chH * 0.65, 0, cy + chH * 0.65);
+    spoolGrad.addColorStop(0, "#E4E8EE");
+    spoolGrad.addColorStop(0.5, "#9AA3B0");
+    spoolGrad.addColorStop(1, "#4E5663");
+    ctx.fillStyle = spoolGrad;
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.3;
+    ctx.beginPath();
+    ctx.roundRect(sx, cy - chH * 0.65, spoolW, chH * 1.3, 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Top/bottom ports
+    ctx.fillStyle = activeCol;
+    [x + w * 0.28, x + w * 0.72].forEach(px => {
+      ctx.fillRect(px - 5, y - 4, 10, 6);
+      ctx.strokeRect(px - 5, y - 4, 10, 6);
+    });
+
+    if (label) {
+      ctx.fillStyle = INK;
+      ctx.font = `700 13px ${SERIF}`;
+      ctx.textAlign = "center";
+      ctx.fillText(label, x + w * 0.5, y + h - 6);
+    }
+    ctx.restore();
+  }
+
+  function drawGear(cx, cy, teeth, pitchR, rotRad = 0, fill = "#C9CFD8", stroke = INK, boreR = 0) {
+    const z = Math.max(6, Math.round(teeth));
+    const mod = (2 * pitchR) / z;
+    const rOut = pitchR + mod * 0.85;
+    const rRoot = Math.max(4, pitchR - mod * 1.1);
+    const step = (Math.PI * 2) / z;
+
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(rotRad);
+
+    ctx.beginPath();
+    for (let i = 0; i < z; i++) {
+      const a = i * step;
+      const a0 = a - step * 0.34;
+      const a1 = a - step * 0.20;
+      const a2 = a + step * 0.20;
+      const a3 = a + step * 0.34;
+      const p0x = rRoot * Math.cos(a0), p0y = rRoot * Math.sin(a0);
+      if (i === 0) ctx.moveTo(p0x, p0y);
+      else ctx.lineTo(p0x, p0y);
+      ctx.lineTo(rOut * Math.cos(a1), rOut * Math.sin(a1));
+      ctx.lineTo(rOut * Math.cos(a2), rOut * Math.sin(a2));
+      ctx.lineTo(rRoot * Math.cos(a3), rRoot * Math.sin(a3));
+    }
+    ctx.closePath();
+
+    const grad = ctx.createRadialGradient(-pitchR * 0.2, -pitchR * 0.2, rRoot * 0.1, 0, 0, rOut);
+    grad.addColorStop(0, "#F5F7FA");
+    grad.addColorStop(0.55, fill);
+    grad.addColorStop(1, "#8D96A3");
+    ctx.fillStyle = grad;
+    ctx.fill();
+    ctx.lineWidth = 1.4;
+    ctx.strokeStyle = stroke;
+    ctx.stroke();
+
+    // Pitch circle reference
+    ctx.save();
+    ctx.setLineDash([3, 3]);
+    ctx.strokeStyle = "rgba(22, 24, 26, 0.32)";
+    ctx.lineWidth = 1.0;
+    ctx.beginPath();
+    ctx.arc(0, 0, pitchR, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+
+    const innerBore = boreR > 0 ? boreR : rRoot * 0.32;
+    ctx.beginPath();
+    ctx.arc(0, 0, innerBore, 0, Math.PI * 2);
+    ctx.fillStyle = "#FAFAF8";
+    ctx.fill();
+    ctx.lineWidth = 1.3;
+    ctx.strokeStyle = stroke;
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  function drawArrow(x1, y1, x2, y2, color, lw = 2.8, head = 9.5) {
+    const ang = Math.atan2(y2 - y1, x2 - x1);
+    ctx.save();
+    ctx.strokeStyle = color;
+    ctx.fillStyle = color;
+    ctx.lineWidth = lw;
+    ctx.beginPath();
+    ctx.moveTo(x1, y1);
+    ctx.lineTo(x2, y2);
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.moveTo(x2, y2);
+    ctx.lineTo(x2 - head * Math.cos(ang - 0.38), y2 - head * Math.sin(ang - 0.38));
+    ctx.lineTo(x2 - head * Math.cos(ang + 0.38), y2 - head * Math.sin(ang + 0.38));
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function getExternalTangents(x1, y1, r1, x2, y2, r2) {
+    const dx = x2 - x1;
+    const dy = y2 - y1;
+    const D = Math.hypot(dx, dy);
+    const theta = Math.atan2(dy, dx);
+    const cosAlpha = Math.max(-1, Math.min(1, (r1 - r2) / D));
+    const alpha = Math.acos(cosAlpha);
+
+    const phi1 = theta + alpha;
+    const phi2 = theta - alpha;
+
+    return [
+      {
+        a: { x: x1 + r1 * Math.cos(phi1), y: y1 + r1 * Math.sin(phi1) },
+        b: { x: x2 + r2 * Math.cos(phi1), y: y2 + r2 * Math.sin(phi1) }
+      },
+      {
+        a: { x: x1 + r1 * Math.cos(phi2), y: y1 + r1 * Math.sin(phi2) },
+        b: { x: x2 + r2 * Math.cos(phi2), y: y2 + r2 * Math.sin(phi2) }
+      }
+    ];
+  }
+
+  // ==================== [ZONE 3: EPISODE MODULE — EDITABLE] ====================
+    // ==================== [ZONE 3: EPISODE MODULE — LAB-033-01] ====================
+  const CFG = {
+    // Editorial Identity (connected directly to ZONE 1 renderHeader / footer)
+    episodeCode: "LAB-033-01",
+    repoPath: "LAB-033_vibratory-screener/01_eccentric-weights-lead-angle-motion/",
+    exportFilename: "LAB-033-01_9x16_en.mp4",
+    format: "9x16",
+    lang: "en",
+    systemName: "Vibratory Screener",
+    titleLine1: "Shaking a 1.2 m sieve without cranks:",
+    titleLine2: "heavy springs, or offset motor weights?",
+    subtitle: "Ø1.2 m screen · 2×2.5 kg at 100 mm, 1,500 rpm · 25× slower (12× disp.)",
+    summaryLine: "Shifting θ from 0° to 90° trades horizontal sweep for 3.1 g vertical throw.",
+    modelingMode: "Calibrated Real-World Design (4-pole 50 Hz 1.5 kW motor at 1,500 rpm sync; ~1,450–1,470 rpm loaded; 12× CAD disp.)",
+
+    // Deterministic Cycle & Key Hold Timestamps (14.0 s @ 60 fps = 840 frames)
+    duration: 14.0,
+    fps: 60,
+    holdTimes: [2.0, 6.8, 11.2],
+    seq: {
+      p1End: 3.0,        // 0.0 - 3.0 s: stationary θ = 0° (SLIDE)
+      ramp1End: 5.4,     // 3.0 - 5.4 s: smooth ramp 0° -> 45° (crosses θ_hop ≈ 4.34 s)
+      p2End: 8.0,        // 5.4 - 8.0 s: stationary θ = 45° (SPIRAL)
+      ramp2End: 10.2,    // 8.0 - 10.2 s: smooth ramp 45° -> 90°
+      p3End: 12.6,       // 10.2 - 12.6 s: stationary θ = 90° (HIGH THROW)
+      cycleEnd: 14.0     // 12.6 - 14.0 s: smooth cosine return 90° -> 0°
+    },
+
+    // Physical Constants — Generic Circular Vibratory Screener
+    screenDiaM: 1.20,          // D = 1.20 m
+    screenRadiusM: 0.60,       // R = 0.60 m
+    meshLabel: "20-mesh",
+    apertureUm: 850,
+    deckHeightOverCgM: 0.24,   // z_d = 0.24 m above assembly CG
+
+    massKg: 280.0,             // Suspended mass M = 280 kg
+    inertiaItKgm2: 38.0,       // Transverse moment of inertia I_t = 38.0 kg·m²
+
+    springCount: 8,            // Perimeter coil-spring isolators
+    kxNm: 140000,              // Total horizontal stiffness k_x = 140 kN/m
+    kzNm: 220000,              // Total vertical stiffness k_z = 220 kN/m
+
+    motorPowerKw: 1.5,         // Vertical induction motor (4-pole / 50 Hz)
+    rpm: 1500,                 // Synchronous speed n = 1,500 rpm (25.0 Hz)
+    weightMassKg: 2.50,        // Identical eccentric counterweights U and L: m = 2.50 kg each
+    weightEccM: 0.100,         // Eccentric radius r = 100 mm
+    armDM: 0.22,               // Vertical lever arm from CG to each weight: d = 0.22 m (2d = 0.44 m)
+    g: 9.80665,                // Standard gravity (m/s²)
+
+    // Operating Angle Domain & Visual Scaling
+    thetaMinDeg: 0,
+    thetaOpMaxDeg: 90,
+    thetaMaxDeg: 180,
+    visRevPerSec: 1.0,         // 1.00 rev/s on screen vs 25.0 Hz real = 25× slower (6°/frame)
+    dispMag: 12.0,             // 12× CAD displacement magnification for legibility
+    cutawayCorePxPerM: 309.09, // Maps d = 0.22 m -> exactly 68.0 px
+
+    // Molde A + Regla E Layout Coordinates
+    macro: {
+      xMin: SAFE_LEFT,
+      xMax: SAFE_RIGHT,
+      yTop: 250,
+      floorY: 442,
+      centerX: 398,
+      retX: 398,
+      retY: 414,
+      retR: 37,
+      retW: 85,
+      retH: 41,
+      retCorner: 6.5,
+      telRightX: SAFE_RIGHT
+    },
+    lens: {
+      cx: LENS_CX,
+      cy: LENS_CY,
+      r: LENS_R,
+      safeR: 314,
+      cgDy: -28,
+      dPx: 68,                 // armDM * cutawayCorePxPerM (0.22 * 309.09 = 68 px)
+      eccPx: 50,               // Visual eccentric offset r = 100 mm
+      subLeftCx: 445,
+      subRightCx: 635,
+      subCy: 1045,
+      subR: 64
+    },
+    chart: {
+      gx: 192,
+      gy: 1380,
+      gw: 696,
+      gh: 335,
+      yLeftMaxMm: 2.0,
+      yRightMaxG: 5.0
+    },
+
+    // Deterministic Seeds
+    seeds: {
+      macroFeed: 330101,
+      lensParticles: 330207,
+      spiralDots: 330313,
+      audioNoise: 330419
+    }
+  };
+
+  // Precomputed Exact Derived Constants (Single Source of Truth)
+  const DER = (() => {
+    const areaM2 = Math.PI * CFG.screenRadiusM * CFG.screenRadiusM;
+    const freqHz = CFG.rpm / 60;
+    const TRevMs = 1000 / freqHz;
+    const omega = 2 * Math.PI * freqHz;
+    const omega2 = omega * omega;
+    const staticUnbal = CFG.weightMassKg * CFG.weightEccM;       // S = 0.250 kg·m
+    const FcN = staticUnbal * omega2;                            // F_c = 6,168.5 N
+    const fnxHz = (1 / (2 * Math.PI)) * Math.sqrt(CFG.kxNm / CFG.massKg);
+    const fnzHz = (1 / (2 * Math.PI)) * Math.sqrt(CFG.kzNm / CFG.massKg);
+    const freqRatioX = freqHz / fnxHz;                           // r = 7.02
+    const transPct = 100 / Math.abs(freqRatioX * freqRatioX - 1);// 2.07%
+    const isoPct = 100 - transPct;                               // 97.93%
+    const timeScaleSlow = Math.round(freqHz / CFG.visRevPerSec); // 25× slower
+
+    // Exact lift-off threshold (Gamma = 1.00 g)
+    const sinHalfHop = (CFG.g * CFG.inertiaItKgm2) / (2 * CFG.armDM * FcN * CFG.screenRadiusM);
+    const thetaHopDeg = (2 * Math.asin(Math.min(1, sinHalfHop))) * (180 / Math.PI);
+
+    // Exact crossover A_H = A_z
+    const tanHalfCross = CFG.inertiaItKgm2 / (CFG.massKg * CFG.screenRadiusM * CFG.armDM);
+    const thetaCrossDeg = (2 * Math.atan(tanHalfCross)) * (180 / Math.PI);
+    const crossRad = (thetaCrossDeg * Math.PI) / 180;
+    const ampCrossMm = ((2 * FcN * Math.cos(crossRad / 2)) / (CFG.massKg * omega2)) * 1000;
+
+    // Exact time during ramp 1 (3.0..5.4 s) when θ crosses θ_hop
+    const evalRamp1 = (tVal) => {
+      const u = Math.max(0, Math.min(1, (tVal - CFG.seq.p1End) / (CFG.seq.ramp1End - CFG.seq.p1End)));
+      return 45.0 * u * u * (3 - 2 * u);
+    };
+    let lo = CFG.seq.p1End, hi = CFG.seq.ramp1End;
+    for (let i = 0; i < 48; i++) {
+      const mid = 0.5 * (lo + hi);
+      if (evalRamp1(mid) < thetaHopDeg) lo = mid; else hi = mid;
+    }
+    const tHopCross = 0.5 * (lo + hi);
+
+    // Theoretical maximum rocking at θ = 180°
+    const maxMTiltKnM = (2 * CFG.armDM * FcN) / 1000;
+    const maxAzMm = (CFG.screenRadiusM * (2 * CFG.armDM * FcN) / (CFG.inertiaItKgm2 * omega2)) * 1000;
+    const maxGammaG = ((maxAzMm / 1000) * omega2) / CFG.g;
+
+    return {
+      areaM2, freqHz, TRevMs, omega, omega2, staticUnbal, FcN, FcKn: FcN / 1000,
+      fnxHz, fnzHz, freqRatioX, transPct, isoPct, timeScaleSlow,
+      thetaHopDeg, thetaCrossDeg, ampCrossMm, tHopCross,
+      maxMTiltKnM, maxAzMm, maxGammaG
+    };
+  })();
+
+  // Core Physics Evaluation for any lead angle θ (degrees)
+  function evalKinematicsForTheta(thetaDeg) {
+    const thRad = (thetaDeg * Math.PI) / 180;
+    const half = thRad * 0.5;
+    const FH_N = 2 * DER.FcN * Math.cos(half);
+    const MTilt_Nm = 2 * CFG.armDM * DER.FcN * Math.sin(half);
+    const AH_m = FH_N / (CFG.massKg * DER.omega2);
+    const alphaTiltRad = MTilt_Nm / (CFG.inertiaItKgm2 * DER.omega2);
+    const Az_m = CFG.screenRadiusM * alphaTiltRad;
+    const GH = FH_N / (CFG.massKg * CFG.g);
+    const Gamma = (Az_m * DER.omega2) / CFG.g;
+
+    // 3D rigid-body deck velocity per rad at lift-off (lower L leads U by θ, motor CCW +ω):
+    //   r_deck = u_H + tilt × (R e_r + z_d e_z)
+    //   with supercritical response u_H = -A_H e_r(φ), tilt = -α e_r(φ), φ = ψ_U + θ/2
+    let vRadNorm, vTanNorm;
+    if (Gamma < 1.0) {
+      // C⁰ limit approaching lift-off (s -> π/2): pure horizontal orbital sweep
+      vRadNorm = AH_m;
+      vTanNorm = -alphaTiltRad * CFG.deckHeightOverCgM;
+    } else {
+      const s = Math.asin(Math.min(1.0, 1.0 / Gamma));
+      const c = Math.cos(s);
+      vRadNorm = AH_m * Math.sin(s) - alphaTiltRad * CFG.deckHeightOverCgM * c;
+      vTanNorm = -AH_m * c - alphaTiltRad * CFG.deckHeightOverCgM * Math.sin(s);
+    }
+
+    return {
+      thetaDeg,
+      thetaRad: thRad,
+      FH_N,
+      FH_kN: FH_N / 1000,
+      MTilt_Nm,
+      MTilt_kNm: MTilt_Nm / 1000,
+      AH_m,
+      AH_mm: AH_m * 1000,
+      alphaTiltRad,
+      Az_m,
+      Az_mm: Az_m * 1000,
+      GH,
+      Gamma,
+      vRadNorm,
+      vTanNorm
+    };
+  }
+
+  function smoothstep01(x) {
+    const u = Math.max(0, Math.min(1, x));
+    return u * u * (3 - 2 * u);
+  }
+
+  function transitionPulse(t, tCenter, halfSpan) {
+    const d = Math.abs(t - tCenter);
+    if (d >= halfSpan) return 0;
+    return Math.cos((d / halfSpan) * Math.PI * 0.5);
+  }
+
+  function formatAngleShort(deg) {
+    return Math.abs(deg - Math.round(deg)) < 0.08 ? `${Math.round(deg)}°` : `${deg.toFixed(1)}°`;
+  }
+
+  // Deterministic Particle Populations (seeded once with mulberry32, never mutated)
+  const PARTICLES = (() => {
+    const rngL = mulberry32(CFG.seeds.lensParticles);
+    const fines = [];
+    for (let i = 0; i < 30; i++) {
+      fines.push({
+        phase0: rngL(),
+        lane: (rngL() * 2 - 1) * 0.90,
+        fallSpeed: 0.85 + rngL() * 0.45,
+        rPx: 2.3 + rngL() * 0.9
+      });
+    }
+    const coarse = [];
+    for (let i = 0; i < 24; i++) {
+      coarse.push({
+        phase0: i / 24 + (rngL() - 0.5) * 0.028,
+        side: i % 2 === 0 ? 1 : -1,
+        hopPhase: rngL(),
+        rPx: 4.1 + rngL() * 1.1,
+        sizeShade: rngL()
+      });
+    }
+
+    const rngM = mulberry32(CFG.seeds.macroFeed);
+    const macroDrops = [];
+    for (let i = 0; i < 16; i++) {
+      macroDrops.push({
+        phase0: rngM(),
+        offset: rngM() * 2 - 1,
+        speed: 0.75 + rngM() * 0.45
+      });
+    }
+
+    const rngS = mulberry32(CFG.seeds.spiralDots);
+    const spiralSeeds = [];
+    for (let i = 0; i < 4; i++) {
+      spiralSeeds.push({
+        ang0: i * Math.PI * 0.5 + 0.35,
+        phase0: rngS() * 0.25 + i * 0.25
+      });
+    }
+    return { fines, coarse, macroDrops, spiralSeeds };
+  })();
+
+  // Pure Deterministic State Function (zero Math.random / Date.now / performance.now)
+  function getStateAtTime(tRaw) {
+    const dur = CFG.duration;
+    const t = ((tRaw % dur) + dur) % dur;
+    const S = CFG.seq;
+
+    let thetaDeg = 0;
+    if (t <= S.p1End) {
+      thetaDeg = 0;
+    } else if (t < S.ramp1End) {
+      thetaDeg = 45.0 * smoothstep01((t - S.p1End) / (S.ramp1End - S.p1End));
+    } else if (t <= S.p2End) {
+      thetaDeg = 45.0;
+    } else if (t < S.ramp2End) {
+      thetaDeg = 45.0 + 45.0 * smoothstep01((t - S.p2End) / (S.ramp2End - S.p2End));
+    } else if (t <= S.p3End) {
+      thetaDeg = 90.0;
+    } else {
+      const u = Math.max(0, Math.min(1, (t - S.p3End) / (S.cycleEnd - S.p3End)));
+      thetaDeg = 90.0 * 0.5 * (1 + Math.cos(Math.PI * u));
+    }
+
+    const kin = evalKinematicsForTheta(thetaDeg);
+
+    // Visual rotation: 1.00 rev/s CCW (+2π·t) = 25× slower than real 25.0 Hz
+    const psiU = 2 * Math.PI * CFG.visRevPerSec * t;
+    const psiL = psiU + kin.thetaRad;      // Lower L leads upper U by θ
+    const phi = psiU + kin.thetaRad * 0.5; // Resultant force vector azimuth
+
+    // Supercritical response (180° out of phase with excitation force / couple)
+    const dispScalePx = CFG.dispMag * CFG.cutawayCorePxPerM;
+    const uxVisPx = -kin.AH_m * Math.cos(phi) * dispScalePx;
+    // Right-edge physical elevation (+Z up): z(+R) = +A_z * sin(φ); Canvas +Y is downward -> negate
+    const azRightVisPx = kin.Az_m * Math.sin(phi) * dispScalePx;
+    const tiltSlopeVis = Math.atan2(-azRightVisPx, CFG.screenRadiusM * CFG.cutawayCorePxPerM);
+
+    let regimeLabel = "SLIDE";
+    let regimeColor = BLUE;
+    if (thetaDeg >= 67.5) {
+      regimeLabel = "HIGH THROW";
+      regimeColor = RED;
+    } else if (thetaDeg >= DER.thetaHopDeg) {
+      regimeLabel = "SPIRAL";
+      regimeColor = AMBER;
+    }
+
+    const focusEmphasis = Math.max(
+      transitionPulse(t, DER.tHopCross, 0.72),
+      transitionPulse(t, S.ramp1End, 0.55),
+      transitionPulse(t, S.ramp2End, 0.55)
+    );
+
+    return {
+      t,
+      psiU,
+      psiL,
+      phi,
+      uxVisPx,
+      azRightVisPx,
+      tiltSlopeVis,
+      liftOffActive: kin.Gamma >= 1.0,
+      regimeLabel,
+      regimeColor,
+      focusEmphasis,
+      ...kin
+    };
+  }
+
+  // =========================================================================
+  // BANDA 2 — MACRO ELEVATION VIEW & OPTICAL RETICLE (y = 250..456, x = 135..945)
+  // =========================================================================
+    // === PATCH: reemplazar funcion renderMacroView() ===
+  // Deterministically precomputed micro-grain & texture data
+  const MACRO_TEX = (() => {
+    const rng = mulberry32(330991);
+    const steelStreaks = [];
+    for (let i = 0; i < 64; i++) {
+      steelStreaks.push({
+        yFrac: rng(),
+        xFrac: rng() * 0.72,
+        wFrac: 0.14 + rng() * 0.34,
+        light: rng() > 0.44,
+        alpha: 0.035 + rng() * 0.075
+      });
+    }
+    const concreteSpecks = [];
+    for (let i = 0; i < 165; i++) {
+      concreteSpecks.push({
+        xFrac: rng(),
+        yOff: 1.5 + rng() * 11.2,
+        r: 0.45 + rng() * 1.15,
+        tone: rng()
+      });
+    }
+    const domeRings = [];
+    for (let i = 0; i < 14; i++) {
+      domeRings.push({
+        t: 0.14 + (i / 14) * 0.80,
+        alpha: 0.03 + rng() * 0.045
+      });
+    }
+    const grainChips = [];
+    for (let i = 0; i < 26; i++) {
+      grainChips.push({
+        xFrac: rng(),
+        yFrac: rng(),
+        tone: rng()
+      });
+    }
+    return { steelStreaks, concreteSpecks, domeRings, grainChips };
+  })();
+
+  // Multi-stop brushed 304L stainless steel cylindrical shader (shared studio lighting)
+  function makeStainlessGrad(xLeft, xRight, darkened = false) {
+    const g = ctx.createLinearGradient(xLeft, 0, xRight, 0);
+    if (darkened) {
+      g.addColorStop(0.00, "#4B535E");
+      g.addColorStop(0.14, "#6E7884");
+      g.addColorStop(0.28, "#A7B1BC");
+      g.addColorStop(0.36, "#C2CBD4");
+      g.addColorStop(0.54, "#858F9B");
+      g.addColorStop(0.76, "#5C6470");
+      g.addColorStop(0.92, "#464E58");
+      g.addColorStop(1.00, "#59616C");
+      return g;
+    }
+    g.addColorStop(0.00, "#68717C");
+    g.addColorStop(0.09, "#98A2AE");
+    g.addColorStop(0.20, "#D6DEE6");
+    g.addColorStop(0.29, "#F7FAFC");
+    g.addColorStop(0.34, "#FFFFFF");
+    g.addColorStop(0.41, "#DFE6EE");
+    g.addColorStop(0.55, "#B3BDC8");
+    g.addColorStop(0.72, "#87919E");
+    g.addColorStop(0.85, "#5E6772");
+    g.addColorStop(0.94, "#828A95");
+    g.addColorStop(1.00, "#565E68");
+    return g;
+  }
+
+  // Deterministic #4 satin brushed stainless grain clipped to a rectangle
+  function drawBrushedSteelGrain(x, y, w, h, strength = 1.0) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(x, y, w, h);
+    ctx.clip();
+    for (const s of MACRO_TEX.steelStreaks) {
+      const sy = y + s.yFrac * h;
+      const sx = x + s.xFrac * w;
+      const sw = s.wFrac * w;
+      ctx.strokeStyle = s.light
+        ? `rgba(255,255,255,${(s.alpha * strength).toFixed(3)})`
+        : `rgba(24,30,38,${(s.alpha * 0.85 * strength).toFixed(3)})`;
+      ctx.lineWidth = 0.75;
+      ctx.beginPath();
+      ctx.moveTo(sx, sy);
+      ctx.lineTo(sx + sw, sy);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  // Photorealistic 3D-shaded helical compression coil spring with seating cups
+  function drawRealisticCoilSpring(bx, by, tx, ty, coils = 4, radius = 5.4, wireW = 2.55, isRear = false) {
+    const u0 = 0.09;
+    const uSpan = 0.82;
+    const pitch = uSpan / coils;
+    const cxAt = (u) => bx + (tx - bx) * u;
+    const cyAt = (u) => by + (ty - by) * u;
+
+    ctx.save();
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+
+    // Subtle internal elastomeric snubber guide pin for authentic hollow core
+    ctx.strokeStyle = isRear ? "rgba(22,26,32,0.32)" : "rgba(28,33,40,0.40)";
+    ctx.lineWidth = isRear ? 2.4 : 3.2;
+    ctx.beginPath();
+    ctx.moveTo(bx, by - 2);
+    ctx.lineTo(tx, ty + 2);
+    ctx.stroke();
+
+    // Pass 1: Rear half-coils (darkened gunmetal sloping upper-left)
+    const drawRearPath = () => {
+      ctx.beginPath();
+      for (let k = 0; k < coils; k++) {
+        const ua = u0 + k * pitch;
+        const um = ua + 0.25 * pitch;
+        const ub = ua + 0.50 * pitch;
+        ctx.moveTo(cxAt(ua) + radius, cyAt(ua));
+        ctx.quadraticCurveTo(cxAt(um), cyAt(um) - 0.9, cxAt(ub) - radius, cyAt(ub));
+      }
+    };
+    drawRearPath();
+    ctx.strokeStyle = isRear ? "#1C2127" : "#242A32";
+    ctx.lineWidth = wireW + 1.25;
+    ctx.stroke();
+    drawRearPath();
+    ctx.strokeStyle = isRear ? "#3A434D" : "#515C68";
+    ctx.lineWidth = wireW * 0.88;
+    ctx.stroke();
+
+    // Pass 2: Front half-coils (bright brushed spring steel sloping upper-right)
+    const drawFrontPath = (yShift = 0) => {
+      ctx.beginPath();
+      for (let k = 0; k < coils; k++) {
+        const ua = u0 + (k + 0.50) * pitch;
+        const um = ua + 0.25 * pitch;
+        const ub = ua + 0.50 * pitch;
+        ctx.moveTo(cxAt(ua) - radius, cyAt(ua) + yShift);
+        ctx.quadraticCurveTo(cxAt(um), cyAt(um) + 0.9 + yShift, cxAt(ub) + radius, cyAt(ub) + yShift);
+      }
+    };
+    drawFrontPath(0);
+    ctx.strokeStyle = isRear ? "#191E24" : INK;
+    ctx.lineWidth = wireW + 1.35;
+    ctx.stroke();
+    drawFrontPath(0);
+    ctx.strokeStyle = isRear ? "#6A7480" : "#A2ADB9";
+    ctx.lineWidth = wireW;
+    ctx.stroke();
+    if (!isRear) {
+      drawFrontPath(-0.62);
+      ctx.strokeStyle = "rgba(250,253,255,0.88)";
+      ctx.lineWidth = wireW * 0.36;
+      ctx.stroke();
+    }
+
+    // Bottom & top dead-end ground coil pads + machined stainless cup retainers
+    const cupW = radius * 2.45;
+    const drawCup = (cx, cy, isBottom) => {
+      ctx.fillStyle = "#1F2429";
+      ctx.fillRect(cx - cupW * 0.46, isBottom ? cy - 2.6 : cy + 0.4, cupW * 0.92, 2.2);
+      ctx.fillStyle = makeStainlessGrad(cx - cupW / 2, cx + cupW / 2, isRear);
+      ctx.strokeStyle = isRear ? "#2A3038" : INK;
+      ctx.lineWidth = 0.95;
+      const cupY = isBottom ? cy - 1.2 : cy - 2.6;
+      ctx.beginPath();
+      ctx.roundRect(cx - cupW / 2, cupY, cupW, 3.8, 0.8);
+      ctx.fill();
+      ctx.stroke();
+    };
+    drawCup(bx, by, true);
+    drawCup(tx, ty, false);
+
+    ctx.restore();
+  }
+
+  // Heavy-duty V-band clamp ring with silicone gasket lip, end ears & front T-bolt lug
+  function drawSanitaryClampBand(halfD, yCenter, lugX, earLen = 8.5) {
+    const bandH = 4.8;
+    ctx.save();
+    // Molded food-grade white silicone U-gasket peeking along mating seam
+    ctx.fillStyle = "#ECEFF2";
+    ctx.fillRect(-halfD - 1.5, yCenter - 0.7, (halfD + 1.5) * 2, 1.4);
+
+    // Subtle dark contact drop shadow onto stainless shell below band
+    ctx.fillStyle = "rgba(18, 24, 32, 0.30)";
+    ctx.fillRect(-halfD - 1, yCenter + bandH * 0.5, (halfD + 1) * 2, 2.4);
+
+    // Main curved stainless V-channel clamp ring
+    ctx.fillStyle = makeStainlessGrad(-halfD - 4, halfD + 4, false);
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.05;
+    ctx.beginPath();
+    ctx.roundRect(-halfD - 4.2, yCenter - bandH * 0.5, (halfD + 4.2) * 2, bandH, 1.1);
+    ctx.fill();
+    ctx.stroke();
+
+    // Top chamfer specular highlight & bottom dark lip
+    ctx.strokeStyle = "rgba(255,255,255,0.78)";
+    ctx.lineWidth = 0.9;
+    ctx.beginPath();
+    ctx.moveTo(-halfD - 3, yCenter - bandH * 0.5 + 1.0);
+    ctx.lineTo(halfD + 3, yCenter - bandH * 0.5 + 1.0);
+    ctx.stroke();
+    ctx.strokeStyle = "rgba(26,32,40,0.42)";
+    ctx.beginPath();
+    ctx.moveTo(-halfD - 3, yCenter + bandH * 0.5 - 0.9);
+    ctx.lineTo(halfD + 3, yCenter + bandH * 0.5 - 0.9);
+    ctx.stroke();
+
+    // Left & right forged quick-release side hinge ears / latches
+    [-1, 1].forEach(sgn => {
+      const ex = sgn > 0 ? halfD + 3.5 : -halfD - 3.5 - earLen;
+      ctx.fillStyle = sgn > 0 ? "#88929E" : "#BFC8D2";
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 0.95;
+      ctx.beginPath();
+      ctx.roundRect(ex, yCenter - 3.0, earLen, 6.0, 1.2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = "#48515C";
+      ctx.fillRect(sgn > 0 ? ex + earLen - 2.6 : ex + 1.1, yCenter - 4.1, 1.6, 8.2);
+    });
+
+    // Staggered front-facing T-bolt tensioner lug assembly
+    if (lugX !== null) {
+      ctx.fillStyle = "#2A3038";
+      ctx.fillRect(lugX - 2.5, yCenter - bandH * 0.55, 5.0, bandH * 1.1);
+
+      [-5.6, 5.6].forEach(dx => {
+        const bg = ctx.createLinearGradient(0, yCenter - 3.6, 0, yCenter + 3.6);
+        bg.addColorStop(0, "#FFFFFF");
+        bg.addColorStop(0.5, "#B2BCC7");
+        bg.addColorStop(1, "#4E5763");
+        ctx.fillStyle = bg;
+        ctx.strokeStyle = INK;
+        ctx.lineWidth = 0.85;
+        ctx.beginPath();
+        ctx.roundRect(lugX + dx - 3.0, yCenter - 3.5, 6.0, 7.0, 1.3);
+        ctx.fill();
+        ctx.stroke();
+      });
+
+      ctx.fillStyle = "#D4DCE4";
+      ctx.fillRect(lugX - 9.8, yCenter - 1.15, 19.6, 2.3);
+      ctx.strokeStyle = "#3E4650";
+      ctx.lineWidth = 0.65;
+      ctx.strokeRect(lugX - 9.8, yCenter - 1.15, 19.6, 2.3);
+
+      ctx.fillStyle = "#C5A86E";
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 0.8;
+      ctx.fillRect(lugX + 8.6, yCenter - 2.6, 3.6, 5.2);
+      ctx.strokeRect(lugX + 8.6, yCenter - 2.6, 3.6, 5.2);
+    }
+    ctx.restore();
+  }
+
+  // Real tangential cylindrical discharge spout with saddle weld, gusset & flanged hollow bore
+  function drawDischargeSpout(xBase, yTop, len, h, isOversize) {
+    ctx.save();
+    // Welded curved triangular support gusset (clears lower clamp / spring flange)
+    ctx.beginPath();
+    if (isOversize) {
+      ctx.moveTo(xBase - 2, yTop + h - 0.5);
+      ctx.lineTo(xBase + Math.min(20, len * 0.45), yTop + h - 0.5);
+      ctx.lineTo(xBase - 3, yTop + h + 7.0);
+    } else {
+      ctx.moveTo(xBase + 6, yTop - 7.0);
+      ctx.lineTo(xBase + 22, yTop + 0.5);
+      ctx.lineTo(xBase + 4, yTop + 0.5);
+    }
+    ctx.closePath();
+    ctx.fillStyle = "#8C95A1";
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 0.85;
+    ctx.fill();
+    ctx.stroke();
+
+    // Saddle weld collar shadow on cylindrical wall
+    ctx.fillStyle = "rgba(28,34,42,0.34)";
+    ctx.beginPath();
+    ctx.ellipse(xBase - 1, yTop + h * 0.5, 4.5, h * 0.58, 0, -Math.PI * 0.5, Math.PI * 0.5);
+    ctx.fill();
+
+    // 3D cylindrical stainless tube body
+    const tg = ctx.createLinearGradient(0, yTop, 0, yTop + h);
+    tg.addColorStop(0.00, "#757F8B");
+    tg.addColorStop(0.18, "#E6ECF2");
+    tg.addColorStop(0.32, "#FFFFFF");
+    tg.addColorStop(0.55, "#B8C2CE");
+    tg.addColorStop(0.84, "#68727E");
+    tg.addColorStop(1.00, "#4B545F");
+
+    ctx.fillStyle = tg;
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.15;
+    ctx.beginPath();
+    ctx.moveTo(xBase - 3, yTop);
+    ctx.lineTo(xBase + len, yTop + 1.5);
+    ctx.lineTo(xBase + len, yTop + h - 1.5);
+    ctx.lineTo(xBase - 3, yTop + h);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Subtle heat-affected weld seam near root collar
+    ctx.strokeStyle = "rgba(70,60,48,0.45)";
+    ctx.lineWidth = 1.15;
+    ctx.beginPath();
+    ctx.moveTo(xBase + 2.5, yTop + 0.5);
+    ctx.quadraticCurveTo(xBase + 5.5, yTop + h * 0.5, xBase + 2.5, yTop + h - 0.5);
+    ctx.stroke();
+
+    // Flanged exit ring + dark hollow elliptical throat
+    const flX = xBase + len;
+    const flCy = yTop + h * 0.5;
+    const flRy = h * 0.5 + 1.6;
+    ctx.fillStyle = "#CFD7E0";
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.05;
+    ctx.beginPath();
+    ctx.ellipse(flX, flCy, 4.4, flRy, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = isOversize ? "#2B251F" : "#1D2630";
+    ctx.beginPath();
+    ctx.ellipse(flX + 0.7, flCy, 2.5, h * 0.36, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    [-0.78, 0.78].forEach(f => {
+      ctx.fillStyle = "#48515C";
+      ctx.beginPath();
+      ctx.arc(flX - 1.6, flCy + f * flRy, 0.9, 0, Math.PI * 2);
+      ctx.fill();
+    });
+    ctx.restore();
+  }
+
+  // Real brushed stainless steel receiving drum with rolled rims & product mound
+  function drawReceivingDrum(x, w, topY, floorY, isOversize, fillFrac) {
+    const h = floorY - topY;
+    const cx = x + w * 0.5;
+    ctx.save();
+
+    // Floor contact AO shadow + directional cast shadow
+    const shGrad = ctx.createRadialGradient(cx + 4, floorY + 0.5, 4, cx + 6, floorY + 0.5, w * 0.72);
+    shGrad.addColorStop(0, "rgba(18,22,28,0.34)");
+    shGrad.addColorStop(1, "rgba(18,22,28,0)");
+    ctx.fillStyle = shGrad;
+    ctx.beginPath();
+    ctx.ellipse(cx + 5, floorY, w * 0.72, 3.8, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Drum cylindrical body
+    ctx.fillStyle = makeStainlessGrad(x, x + w, false);
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.1;
+    ctx.fillRect(x, topY, w, h);
+    ctx.strokeRect(x, topY, w, h);
+    drawBrushedSteelGrain(x, topY, w, h, 0.75);
+
+    // Rolled reinforcing stiffening bead rib
+    const ribY = topY + h * 0.42;
+    ctx.fillStyle = "rgba(255,255,255,0.45)";
+    ctx.fillRect(x + 1, ribY - 1.5, w - 2, 1.5);
+    ctx.fillStyle = "rgba(20,26,34,0.28)";
+    ctx.fillRect(x + 1, ribY, w - 2, 1.8);
+
+    // Bottom chime rim
+    ctx.fillStyle = "#6F7883";
+    ctx.fillRect(x - 1, floorY - 3, w + 2, 3);
+    ctx.strokeRect(x - 1, floorY - 3, w + 2, 3);
+
+    // Dark recessed interior top mouth
+    ctx.fillStyle = "#2A3038";
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.0;
+    ctx.beginPath();
+    ctx.ellipse(cx, topY, w * 0.5, 4.2, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Mound of graded material collecting inside mouth
+    const moundH = 4.2 + 3.2 * fillFrac;
+    const mg = ctx.createLinearGradient(cx - w * 0.38, topY - moundH, cx + w * 0.38, topY + 2);
+    if (isOversize) {
+      mg.addColorStop(0, "#EAB844");
+      mg.addColorStop(0.55, AMBER);
+      mg.addColorStop(1, "#8D610B");
+    } else {
+      mg.addColorStop(0, "#6BA3EB");
+      mg.addColorStop(0.55, BLUE);
+      mg.addColorStop(1, "#184688");
+    }
+    ctx.save();
+    ctx.beginPath();
+    ctx.ellipse(cx, topY, w * 0.46, 3.6, 0, 0, Math.PI);
+    ctx.lineTo(cx - w * 0.46, topY - moundH);
+    ctx.quadraticCurveTo(cx, topY - moundH - 2.6, cx + w * 0.46, topY - moundH);
+    ctx.closePath();
+    ctx.clip();
+
+    ctx.fillStyle = mg;
+    ctx.beginPath();
+    ctx.moveTo(cx - w * 0.46, topY + 2);
+    ctx.quadraticCurveTo(cx - 2, topY - moundH - 2.2, cx + w * 0.46, topY + 2);
+    ctx.closePath();
+    ctx.fill();
+
+    for (const chip of MACRO_TEX.grainChips) {
+      const gx = x + 4 + chip.xFrac * (w - 8);
+      const gy = topY - 1.5 - chip.yFrac * (moundH * 0.72);
+      ctx.fillStyle = chip.tone > 0.5 ? "rgba(255,255,255,0.28)" : "rgba(22,24,26,0.26)";
+      ctx.fillRect(gx, gy, 1.3, 1.1);
+    }
+    ctx.restore();
+
+    // Specular front rim lip & identification stripe
+    ctx.strokeStyle = "rgba(255,255,255,0.75)";
+    ctx.lineWidth = 1.0;
+    ctx.beginPath();
+    ctx.ellipse(cx, topY, w * 0.5, 4.2, 0, 0.12, Math.PI - 0.12);
+    ctx.stroke();
+
+    ctx.fillStyle = isOversize ? "rgba(217,155,22,0.88)" : "rgba(36,107,206,0.88)";
+    ctx.fillRect(x + w * 0.24, topY + h * 0.62, w * 0.52, 3.0);
+
+    ctx.restore();
+  }
+
+  // =========================================================================
+  // BANDA 2 — HYPER-REALISTIC MACRO ELEVATION VIEW & OPTICAL RETICLE
+  //           (y = 250..456, x = 135..945 — Regla E & Freeze/Delta)
+  // =========================================================================
+  function renderMacroView(state, lensCx, lensCy, lensR) {
+    const { xMin, xMax, yTop, floorY, centerX: sx, retX, retY, retR } = CFG.macro;
+    const w = xMax - xMin;
+    const halfD = 144;
+    const dxM = state.uxVisPx * 0.42;
+    const rockM = state.azRightVisPx * 0.42;
+    const tiltRad = Math.atan2(-rockM, halfD);
+    const skirtW = 248;
+    const skirtTop = 394;
+    const upperCy = 330;
+
+    ctx.save();
+
+    // -----------------------------------------------------------------------
+    // 1. ARCHITECTURAL CLEANROOM / INDUSTRIAL PROCESS HALL BACKDROP
+    // -----------------------------------------------------------------------
+    const wallGrad = ctx.createLinearGradient(0, yTop, 0, floorY);
+    wallGrad.addColorStop(0.00, "#E7EDF2");
+    wallGrad.addColorStop(0.32, "#F5F8FA");
+    wallGrad.addColorStop(0.80, "#EEF2F6");
+    wallGrad.addColorStop(1.00, "#DDE3E9");
+    ctx.fillStyle = wallGrad;
+    ctx.fillRect(xMin, yTop, w, floorY - yTop);
+
+    // Soft overhead diffused studio high-bay light wash behind screener
+    const lightWash = ctx.createRadialGradient(sx - 28, yTop + 4, 24, sx, yTop + 72, 340);
+    lightWash.addColorStop(0.0, "rgba(255,255,255,0.78)");
+    lightWash.addColorStop(0.55, "rgba(255,255,255,0.22)");
+    lightWash.addColorStop(1.0, "rgba(255,255,255,0.0)");
+    ctx.fillStyle = lightWash;
+    ctx.fillRect(xMin, yTop, w, floorY - yTop);
+
+    // Insulated architectural wall panel vertical seams
+    ctx.save();
+    for (let px = xMin + 92; px < xMax; px += 112) {
+      ctx.strokeStyle = "rgba(155,166,178,0.28)";
+      ctx.lineWidth = 0.85;
+      ctx.beginPath();
+      ctx.moveTo(px, yTop);
+      ctx.lineTo(px, floorY - 16);
+      ctx.stroke();
+      ctx.strokeStyle = "rgba(255,255,255,0.48)";
+      ctx.beginPath();
+      ctx.moveTo(px + 1, yTop);
+      ctx.lineTo(px + 1, floorY - 16);
+      ctx.stroke();
+    }
+
+    // Low-contrast distant steel columns & overhead utility duct (zero telemetry clutter)
+    ctx.fillStyle = "rgba(130,142,156,0.10)";
+    ctx.fillRect(190, yTop, 11, floorY - 16 - yTop);
+    ctx.fillRect(682, yTop, 11, floorY - 16 - yTop);
+    ctx.fillStyle = "rgba(115,126,140,0.08)";
+    ctx.fillRect(xMin, yTop + 8, 560, 7);
+    ctx.restore();
+
+    // Sanitary lower concrete/epoxy wainscot dado band
+    const dadoY = floorY - 16;
+    const dadoGrad = ctx.createLinearGradient(0, dadoY, 0, floorY);
+    dadoGrad.addColorStop(0, "#CFD6DE");
+    dadoGrad.addColorStop(1, "#BAC3CD");
+    ctx.fillStyle = dadoGrad;
+    ctx.fillRect(xMin, dadoY, w, 16);
+    ctx.strokeStyle = "rgba(95,106,118,0.34)";
+    ctx.lineWidth = 0.9;
+    ctx.beginPath();
+    ctx.moveTo(xMin, dadoY);
+    ctx.lineTo(xMax, dadoY);
+    ctx.stroke();
+
+    // Crisp hairline gallery frame around viewport
+    ctx.strokeStyle = "rgba(22,24,26,0.14)";
+    ctx.lineWidth = 1.0;
+    ctx.strokeRect(xMin + 0.5, yTop + 0.5, w - 1, floorY - yTop - 1);
+
+    // -----------------------------------------------------------------------
+    // 2. TROWELED INDUSTRIAL CONCRETE FLOOR SLAB (y = 442 .. 456)
+    // -----------------------------------------------------------------------
+    const slabH = 14;
+    const slabGrad = ctx.createLinearGradient(0, floorY, 0, floorY + slabH);
+    slabGrad.addColorStop(0.00, "#C7CCD2");
+    slabGrad.addColorStop(0.16, "#9AA0A6");
+    slabGrad.addColorStop(0.70, "#7E8388");
+    slabGrad.addColorStop(1.00, "#666A6E");
+    ctx.fillStyle = slabGrad;
+    ctx.fillRect(xMin, floorY, w, slabH);
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(xMin, floorY, w, slabH);
+    ctx.clip();
+    for (const sp of MACRO_TEX.concreteSpecks) {
+      ctx.fillStyle = sp.tone > 0.52
+        ? "rgba(235,238,242,0.36)"
+        : "rgba(38,42,46,0.38)";
+      ctx.beginPath();
+      ctx.arc(xMin + sp.xFrac * w, floorY + sp.yOff, sp.r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    [238, 694].forEach(jx => {
+      ctx.fillStyle = "rgba(34,38,42,0.58)";
+      ctx.fillRect(jx - 1, floorY, 2, slabH);
+    });
+    ctx.strokeStyle = "rgba(255,255,255,0.12)";
+    ctx.lineWidth = 0.85;
+    for (let hx = xMin - 16; hx < xMax + 16; hx += 22) {
+      ctx.beginPath();
+      ctx.moveTo(hx, floorY);
+      ctx.lineTo(hx - 12, floorY + slabH);
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 2.0;
+    ctx.beginPath();
+    ctx.moveTo(xMin, floorY);
+    ctx.lineTo(xMax, floorY);
+    ctx.stroke();
+    ctx.strokeStyle = "rgba(22,24,26,0.45)";
+    ctx.lineWidth = 1.0;
+    ctx.beginPath();
+    ctx.moveTo(xMin, floorY + slabH);
+    ctx.lineTo(xMax, floorY + slabH);
+    ctx.stroke();
+
+    // Soft ambient occlusion + directional cast shadow under screener base
+    const baseShadow = ctx.createRadialGradient(sx + 10, floorY + 0.5, 22, sx + 14, floorY + 0.5, 178);
+    baseShadow.addColorStop(0.00, "rgba(16,20,26,0.44)");
+    baseShadow.addColorStop(0.65, "rgba(16,20,26,0.20)");
+    baseShadow.addColorStop(1.00, "rgba(16,20,26,0.00)");
+    ctx.fillStyle = baseShadow;
+    ctx.beginPath();
+    ctx.ellipse(sx + 14, floorY, 178, 5.2, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // -----------------------------------------------------------------------
+    // 3. FIXED OVERHEAD STAINLESS FEED STUB & DYNAMIC FLEXIBLE BELLOWS
+    // -----------------------------------------------------------------------
+    const collarLocalTop = -69;
+    const collarWorldTopX = sx + dxM - collarLocalTop * Math.sin(tiltRad);
+    const collarWorldTopY = upperCy + collarLocalTop * Math.cos(tiltRad);
+    const fixedFlangeBot = yTop + 3.6;
+
+    ctx.save();
+    const bTopL = sx - 19, bTopR = sx + 19;
+    const bBotL = collarWorldTopX - 18.5, bBotR = collarWorldTopX + 18.5;
+    const bMidY = (fixedFlangeBot + collarWorldTopY) * 0.5;
+    const bGrad = ctx.createLinearGradient(sx - 20, 0, sx + 20, 0);
+    bGrad.addColorStop(0.00, "#24282E");
+    bGrad.addColorStop(0.28, "#4E555E");
+    bGrad.addColorStop(0.55, "#363C44");
+    bGrad.addColorStop(1.00, "#1C2025");
+    ctx.fillStyle = bGrad;
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 0.85;
+    ctx.beginPath();
+    ctx.moveTo(bTopL, fixedFlangeBot);
+    ctx.quadraticCurveTo((bTopL + bBotL) * 0.5 - 2.6, bMidY, bBotL, collarWorldTopY + 1);
+    ctx.lineTo(bBotR, collarWorldTopY + 1);
+    ctx.quadraticCurveTo((bTopR + bBotR) * 0.5 + 2.6, bMidY, bTopR, fixedFlangeBot);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.strokeStyle = "rgba(180,190,202,0.34)";
+    ctx.lineWidth = 0.9;
+    ctx.beginPath();
+    ctx.moveTo((bTopL + bBotL) * 0.5 - 1.5, bMidY);
+    ctx.lineTo((bTopR + bBotR) * 0.5 + 1.5, bMidY);
+    ctx.stroke();
+
+    [
+      { x: sx, y: fixedFlangeBot + 0.5, w: 39.5 },
+      { x: collarWorldTopX, y: collarWorldTopY - 0.5, w: 38.5 }
+    ].forEach(cl => {
+      ctx.fillStyle = makeStainlessGrad(cl.x - cl.w / 2, cl.x + cl.w / 2, false);
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 0.7;
+      ctx.fillRect(cl.x - cl.w / 2, cl.y - 1.1, cl.w, 2.2);
+      ctx.strokeRect(cl.x - cl.w / 2, cl.y - 1.1, cl.w, 2.2);
+      ctx.fillStyle = "#B4BDC7";
+      ctx.fillRect(cl.x + cl.w * 0.22, cl.y - 1.8, 4.6, 3.6);
+      ctx.strokeRect(cl.x + cl.w * 0.22, cl.y - 1.8, 4.6, 3.6);
+    });
+
+    ctx.fillStyle = makeStainlessGrad(sx - 21, sx + 21, false);
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.05;
+    ctx.fillRect(sx - 20, yTop, 40, 3.6);
+    ctx.strokeRect(sx - 20, yTop, 40, 3.6);
+    ctx.restore();
+
+    // -----------------------------------------------------------------------
+    // 4. DOWNSTREAM STAINLESS COLLECTION DRUMS (GROUNDED AT floorY = 442)
+    // -----------------------------------------------------------------------
+    const fillOversize = Math.max(0.28, Math.min(0.95, 0.35 + (state.t / CFG.duration) * 0.55));
+    const fillFines = Math.max(0.32, Math.min(0.95, 0.40 + (state.t / CFG.duration) * 0.50));
+    drawReceivingDrum(614, 54, 396, floorY, true, fillOversize);
+    drawReceivingDrum(562, 44, 408, floorY, false, fillFines);
+
+    // -----------------------------------------------------------------------
+    // 5. STATIONARY BASE PEDESTAL, FLANGE, ANCHOR BOLTS, J-BOX & MOTOR CAVITY
+    // -----------------------------------------------------------------------
+    const flHalf = skirtW / 2 + 14; // 138 px -> [260 .. 536]
+
+    ctx.fillStyle = "#20252A";
+    ctx.fillRect(sx - flHalf + 1, floorY - 3.0, (flHalf - 1) * 2, 3.0);
+    ctx.strokeStyle = "rgba(255,255,255,0.16)";
+    ctx.lineWidth = 0.6;
+    ctx.beginPath();
+    ctx.moveTo(sx - flHalf + 2, floorY - 1.5);
+    ctx.lineTo(sx + flHalf - 2, floorY - 1.5);
+    ctx.stroke();
+
+    ctx.fillStyle = makeStainlessGrad(sx - flHalf, sx + flHalf, false);
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.25;
+    ctx.fillRect(sx - flHalf, floorY - 8.2, flHalf * 2, 5.2);
+    ctx.strokeRect(sx - flHalf, floorY - 8.2, flHalf * 2, 5.2);
+
+    const skirtLeft = sx - skirtW / 2;
+    const skirtH = (floorY - 8.2) - skirtTop;
+    ctx.fillStyle = makeStainlessGrad(skirtLeft, skirtLeft + skirtW, false);
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.3;
+    ctx.fillRect(skirtLeft, skirtTop, skirtW, skirtH);
+    ctx.strokeRect(skirtLeft, skirtTop, skirtW, skirtH);
+    drawBrushedSteelGrain(skirtLeft, skirtTop, skirtW, skirtH, 1.0);
+
+    // Subtle vertical TIG seam weld bead
+    ctx.strokeStyle = "rgba(92,82,70,0.32)";
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(sx - 62, skirtTop + 1);
+    ctx.lineTo(sx - 62, floorY - 8.5);
+    ctx.stroke();
+
+    // Vertical stiffening gusset fins & M16 hex anchor bolts
+    [-124, -102, 102, 124].forEach(gx => {
+      ctx.beginPath();
+      ctx.moveTo(sx + gx, floorY - 8.2);
+      ctx.lineTo(sx + gx, floorY - 18.5);
+      ctx.lineTo(sx + gx + (gx < 0 ? -9 : 9), floorY - 8.2);
+      ctx.closePath();
+      ctx.fillStyle = gx < 0 ? "#B8C2CC" : "#7A8490";
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 0.8;
+      ctx.fill();
+      ctx.stroke();
+    });
+    [-132, -114, 114, 132].forEach(bx => {
+      ctx.fillStyle = "#CFD6DF";
+      ctx.fillRect(sx + bx - 3.6, floorY - 9.4, 7.2, 1.4);
+      ctx.fillStyle = "#626C78";
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 0.7;
+      ctx.fillRect(sx + bx - 2.6, floorY - 12.6, 5.2, 3.3);
+      ctx.strokeRect(sx + bx - 2.6, floorY - 12.6, 5.2, 3.3);
+      ctx.fillStyle = "#9BA5B1";
+      ctx.fillRect(sx + bx - 1.2, floorY - 14.3, 2.4, 1.7);
+    });
+
+    // Stamped cooling air-intake louver vents
+    [-86, 86].forEach(lx => {
+      for (let row = 0; row < 3; row++) {
+        const ly = skirtTop + 17 + row * 4.6;
+        ctx.fillStyle = "#1E242B";
+        ctx.fillRect(sx + lx - 14, ly, 28, 2.1);
+        ctx.fillStyle = lx < 0 ? "rgba(255,255,255,0.58)" : "rgba(220,228,236,0.34)";
+        ctx.fillRect(sx + lx - 14, ly - 0.9, 28, 1.0);
+      }
+    });
+
+    // Top flange drop shadow onto pedestal cylinder
+    ctx.fillStyle = "rgba(18,22,28,0.34)";
+    ctx.fillRect(skirtLeft + 1, skirtTop, skirtW - 2, 3.0);
+
+    // Rolled upper spring seat deck ring (y = 388.8 .. 394.4)
+    ctx.fillStyle = makeStainlessGrad(sx - halfD + 4, sx + halfD - 4, false);
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.roundRect(sx - halfD + 4, skirtTop - 5.2, (halfD - 4) * 2, 5.6, 1.1);
+    ctx.fill();
+    ctx.stroke();
+
+    // Side-mounted IP66 electrical junction box & armored cable loop into floor boot
+    const jx = skirtLeft - 14, jy = 401;
+    ctx.fillStyle = "#48515C";
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 0.85;
+    ctx.beginPath();
+    ctx.roundRect(jx, jy, 14, 19, 1.6);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = "#798491";
+    ctx.fillRect(jx + 2, jy + 2, 10, 15);
+    [[2, 2], [11, 2], [2, 16], [11, 16]].forEach(([dx, dy]) => {
+      ctx.fillStyle = "#2A3038";
+      ctx.beginPath();
+      ctx.arc(jx + dx + 0.5, jy + dy + 0.5, 0.8, 0, Math.PI * 2);
+      ctx.fill();
+    });
+    ctx.fillStyle = "#C3A05E";
+    ctx.fillRect(jx + 4.8, jy + 19, 4.4, 3.2);
+    ctx.strokeRect(jx + 4.8, jy + 19, 4.4, 3.2);
+    ctx.strokeStyle = "#1D2228";
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.moveTo(jx + 7, jy + 22);
+    ctx.bezierCurveTo(jx + 7, 434, jx - 7, 432, jx - 3, floorY - 2);
+    ctx.stroke();
+    ctx.strokeStyle = "rgba(180,190,202,0.32)";
+    ctx.lineWidth = 0.7;
+    ctx.stroke();
+    ctx.fillStyle = "#2A3038";
+    ctx.fillRect(jx - 6.2, floorY - 3.2, 6.4, 3.2);
+    // Copper earth lug on right lower skirt
+    ctx.fillStyle = "#B87333";
+    ctx.beginPath();
+    ctx.arc(sx + 104, floorY - 12.5, 2.1, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Pedestal cutaway inspection window (y = 396.0 .. 432.0, cleanly inside skirt)
+    const winW = 78, winH = 36;
+    const winX = sx - winW / 2, winY = skirtTop + 2.0;
+
+    ctx.fillStyle = "#5B6470";
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.05;
+    ctx.beginPath();
+    ctx.roundRect(winX - 2.4, winY - 1.8, winW + 4.8, winH + 3.6, 5.0);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = "#1E2226";
+    ctx.beginPath();
+    ctx.roundRect(winX - 1.0, winY - 0.9, winW + 2.0, winH + 1.8, 4.2);
+    ctx.fill();
+
+    const cavGrad = ctx.createLinearGradient(winX, 0, winX + winW, 0);
+    cavGrad.addColorStop(0.00, "#AEB8C4");
+    cavGrad.addColorStop(0.11, "#DCE3EB");
+    cavGrad.addColorStop(0.32, "#F2F5F8");
+    cavGrad.addColorStop(0.56, "#E7ECF2");
+    cavGrad.addColorStop(0.80, "#C9D3DE");
+    cavGrad.addColorStop(1.00, "#97A2AF");
+    ctx.save();
+    ctx.beginPath();
+    ctx.roundRect(winX, winY, winW, winH, 3.6);
+    ctx.fillStyle = cavGrad;
+    ctx.fill();
+    ctx.clip();
+
+    drawBrushedSteelGrain(winX, winY, winW, winH, 0.72);
+
+    ctx.strokeStyle = "rgba(86, 98, 112, 0.14)";
+    ctx.lineWidth = 1.1;
+    [-27, -15, 15, 27].forEach(rx => {
+      ctx.beginPath();
+      ctx.moveTo(sx + rx, winY);
+      ctx.lineTo(sx + rx, winY + winH);
+      ctx.stroke();
+    });
+
+    const cavAO = ctx.createRadialGradient(sx + dxM * 0.4, winY + winH * 0.5, 4, sx, winY + winH * 0.5, 25);
+    cavAO.addColorStop(0.00, "rgba(18, 26, 36, 0.24)");
+    cavAO.addColorStop(0.58, "rgba(18, 26, 36, 0.10)");
+    cavAO.addColorStop(1.00, "rgba(18, 26, 36, 0.00)");
+    ctx.fillStyle = cavAO;
+    ctx.fillRect(winX, winY, winW, winH);
+
+    const cavTopSh = ctx.createLinearGradient(0, winY, 0, winY + 5);
+    cavTopSh.addColorStop(0, "rgba(18, 24, 32, 0.22)");
+    cavTopSh.addColorStop(1, "rgba(18, 24, 32, 0.00)");
+    ctx.fillStyle = cavTopSh;
+    ctx.fillRect(winX, winY, winW, 5);
+
+    // Live vertical 1.5 kW induction motor & 3D-sorted U / L counterweights
+    const mCx = sx + dxM * 0.72;
+    const mCy = winY + winH * 0.5;
+
+    const drawMiniWeight = (wy, psi, col, hi, lo, isFront) => {
+      const sinP = Math.sin(psi);
+      if ((sinP >= 0) !== isFront) return;
+      const cosP = Math.cos(psi);
+      const wx = mCx + 15.5 * cosP;
+      const df = 0.84 + 0.16 * sinP;
+      const bw = 13.5 * (0.72 + 0.28 * Math.abs(cosP));
+      const bh = 6.0 * df;
+      ctx.fillStyle = isFront ? "#9EA8B4" : "#5D6672";
+      ctx.fillRect(Math.min(mCx, wx), wy - 1.4 * df, Math.abs(wx - mCx), 2.8 * df);
+      const wg = ctx.createLinearGradient(wx - bw / 2, wy - bh / 2, wx + bw / 2, wy + bh / 2);
+      wg.addColorStop(0, hi);
+      wg.addColorStop(0.55, col);
+      wg.addColorStop(1, lo);
+      ctx.fillStyle = wg;
+      ctx.strokeStyle = "#101418";
+      ctx.lineWidth = 0.7;
+      ctx.beginPath();
+      ctx.roundRect(wx - bw / 2, wy - bh / 2, bw, bh, 1.4);
+      ctx.fill();
+      ctx.stroke();
+    };
+
+    drawMiniWeight(mCy - 12.2, state.psiU, BLUE, "#66A1EE", "#18468B", false);
+    drawMiniWeight(mCy + 12.2, state.psiL, RED, "#EC746A", "#861B15", false);
+
+    ctx.fillStyle = makeStainlessGrad(mCx - 2.6, mCx + 2.6, false);
+    ctx.fillRect(mCx - 2.6, mCy - 16.5, 5.2, 33.0);
+    ctx.strokeStyle = "#14181D";
+    ctx.lineWidth = 0.6;
+    ctx.strokeRect(mCx - 2.6, mCy - 16.5, 5.2, 33.0);
+
+    const mGrad = ctx.createLinearGradient(mCx - 14, 0, mCx + 14, 0);
+    mGrad.addColorStop(0.0, "#242D38");
+    mGrad.addColorStop(0.32, "#59687A");
+    mGrad.addColorStop(0.68, "#3B4755");
+    mGrad.addColorStop(1.0, "#1C232B");
+    ctx.fillStyle = mGrad;
+    ctx.fillRect(mCx - 14, mCy - 8.4, 28, 16.8);
+    ctx.strokeRect(mCx - 14, mCy - 8.4, 28, 16.8);
+
+    for (let fx = -10; fx <= 10; fx += 4) {
+      ctx.fillStyle = fx < 0 ? "rgba(210,224,240,0.28)" : "rgba(12,16,20,0.42)";
+      ctx.fillRect(mCx + fx - 0.6, mCy - 7.6, 1.2, 15.2);
+    }
+    ctx.fillStyle = "#8C97A4";
+    ctx.fillRect(mCx - 14.8, mCy - 9.8, 29.6, 2.0);
+    ctx.fillRect(mCx - 14.8, mCy + 7.8, 29.6, 2.0);
+    ctx.fillStyle = "#C5A049";
+    ctx.fillRect(mCx - 4.5, mCy + 0.5, 9.0, 4.2);
+
+    drawMiniWeight(mCy - 12.2, state.psiU, BLUE, "#66A1EE", "#18468B", true);
+    drawMiniWeight(mCy + 12.2, state.psiL, RED, "#EC746A", "#861B15", true);
+
+    ctx.fillStyle = "rgba(255,255,255,0.065)";
+    ctx.beginPath();
+    ctx.moveTo(winX, winY);
+    ctx.lineTo(winX + 34, winY);
+    ctx.lineTo(winX + 10, winY + winH);
+    ctx.lineTo(winX, winY + winH);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+
+    // Door barrel hinges (left) & tiny hazard decal (right)
+    [winY + 5.5, winY + winH - 11.5].forEach(hy => {
+      ctx.fillStyle = "#C8D1DB";
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 0.7;
+      ctx.fillRect(winX - 4.6, hy, 2.6, 6.0);
+      ctx.strokeRect(winX - 4.6, hy, 2.6, 6.0);
+    });
+    ctx.save();
+    const dxW = winX + winW + 10, dyW = winY + 4.5;
+    ctx.fillStyle = AMBER;
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 0.6;
+    ctx.beginPath();
+    ctx.moveTo(dxW, dyW);
+    ctx.lineTo(dxW + 4.2, dyW + 7.2);
+    ctx.lineTo(dxW - 4.2, dyW + 7.2);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = INK;
+    ctx.fillRect(dxW - 0.5, dyW + 2.5, 1.0, 2.6);
+    ctx.fillRect(dxW - 0.5, dyW + 5.7, 1.0, 0.9);
+    ctx.restore();
+
+    // -----------------------------------------------------------------------
+    // 6. PERIMETER 8-SPRING RING (2 RECESSED REAR + 4 FRONT 3D HELICAL COILS)
+    // -----------------------------------------------------------------------
+    const springBaseY = skirtTop - 5.2;
+    const springLocalTopY = 31;
+    const mapTop = (spX, localY) => ({
+      x: sx + dxM + spX * Math.cos(tiltRad) - localY * Math.sin(tiltRad),
+      y: upperCy + spX * Math.sin(tiltRad) + localY * Math.cos(tiltRad)
+    });
+
+    [-100, 100].forEach(spX => {
+      const pTop = mapTop(spX, springLocalTopY - 0.6);
+      drawRealisticCoilSpring(sx + spX, springBaseY - 1.5, pTop.x, pTop.y, 4, 4.4, 2.0, true);
+    });
+    [-122, -78, 78, 122].forEach(spX => {
+      const pTop = mapTop(spX, springLocalTopY);
+      drawRealisticCoilSpring(sx + spX, springBaseY, pTop.x, pTop.y, 4, 5.5, 2.55, false);
+    });
+
+    // -----------------------------------------------------------------------
+    // 7. MOVING MULTI-TIER STAINLESS UPPER SCREENER ASSEMBLY (RIGID BODY)
+    // -----------------------------------------------------------------------
+    ctx.save();
+    ctx.translate(sx + dxM, upperCy);
+    ctx.rotate(tiltRad);
+
+    // 7A. Upper Spring Mounting Table Ring Plate (yLocal = +26.8 .. +31.6)
+    ctx.fillStyle = makeStainlessGrad(-halfD + 4, halfD - 4, false);
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.roundRect(-halfD + 4, 26.8, (halfD - 4) * 2, 4.8, 1.0);
+    ctx.fill();
+    ctx.stroke();
+
+    // 7B. Dished Lower Fines Pan / Conical Bottom Hopper (yLocal = +2 .. +27)
+    ctx.beginPath();
+    ctx.moveTo(-halfD + 2, 2);
+    ctx.lineTo(halfD - 2, 2);
+    ctx.lineTo(halfD - 12, 22);
+    ctx.quadraticCurveTo(halfD - 14, 27, halfD - 22, 27);
+    ctx.lineTo(-halfD + 22, 27);
+    ctx.quadraticCurveTo(-halfD + 14, 27, -halfD + 12, 22);
+    ctx.closePath();
+    ctx.fillStyle = makeStainlessGrad(-halfD + 2, halfD - 2, false);
+    ctx.fill();
+    ctx.save();
+    ctx.clip();
+    drawBrushedSteelGrain(-halfD, 2, halfD * 2, 26, 0.9);
+    const panSh = ctx.createLinearGradient(0, 14, 0, 27);
+    panSh.addColorStop(0, "rgba(22,28,36,0.0)");
+    panSh.addColorStop(1, "rgba(22,28,36,0.34)");
+    ctx.fillStyle = panSh;
+    ctx.fillRect(-halfD, 14, halfD * 2, 14);
+    ctx.restore();
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.25;
+    ctx.stroke();
+
+    // Left sanitary Tri-clamp cleanout / sample port ferrule + blind cap (flush to conical pan)
+    const tcG = ctx.createLinearGradient(0, 13.5, 0, 22.5);
+    tcG.addColorStop(0.00, "#757F8B");
+    tcG.addColorStop(0.32, "#E6ECF2");
+    tcG.addColorStop(0.68, "#A9B3BF");
+    tcG.addColorStop(1.00, "#5B6470");
+    ctx.beginPath();
+    ctx.moveTo(-halfD - 10, 13.5);
+    ctx.lineTo(-halfD + 7.85, 13.5);   // exact wall at y=13.5 is +7.75
+    ctx.lineTo(-halfD + 12.10, 22.0);  // exact kink at y=22.0 is +12.00
+    ctx.lineTo(-halfD + 12.30, 22.5);  // exact curve at y=22.5 is +12.22
+    ctx.lineTo(-halfD - 10, 22.5);
+    ctx.closePath();
+    ctx.fillStyle = tcG;
+    ctx.fill();
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 0.95;
+    ctx.stroke();
+
+    // Subtle TIG saddle weld tint along the conical joint
+    ctx.strokeStyle = "rgba(86, 78, 66, 0.42)";
+    ctx.lineWidth = 1.1;
+    ctx.beginPath();
+    ctx.moveTo(-halfD + 7.75, 13.5);
+    ctx.lineTo(-halfD + 12.0, 22.0);
+    ctx.lineTo(-halfD + 12.22, 22.5);
+    ctx.stroke();
+
+    ctx.fillStyle = "#CFD7E0";
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 0.95;
+    ctx.fillRect(-halfD - 12.2, 11.8, 3.0, 12.4);
+    ctx.strokeRect(-halfD - 12.2, 11.8, 3.0, 12.4);
+
+    // Lower fines tangential discharge spout (clears upper spring plate at +26.8)
+    drawDischargeSpout(halfD - 13, 11.5, 47, 14.5, false);
+
+    // 7C. Middle Stacked Screening Frame Rings (yLocal = -34 .. +2)
+    ctx.fillStyle = makeStainlessGrad(-halfD, halfD, false);
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.3;
+    ctx.fillRect(-halfD, -34, halfD * 2, 36);
+    ctx.strokeRect(-halfD, -34, halfD * 2, 36);
+    drawBrushedSteelGrain(-halfD, -34, halfD * 2, 36, 1.0);
+
+    // Vertical seam weld slightly off-center
+    ctx.strokeStyle = "rgba(86,78,66,0.28)";
+    ctx.lineWidth = 1.1;
+    ctx.beginPath();
+    ctx.moveTo(22, -33);
+    ctx.lineTo(22, 1);
+    ctx.stroke();
+
+    // Oval Sanitary Sight-Glass Inspection Viewport (20-mesh & bouncing granules)
+    ctx.save();
+    const sgX = -72, sgY = -24.5, sgRx = 23, sgRy = 4.6;
+    ctx.fillStyle = "#8C97A4";
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 0.95;
+    ctx.beginPath();
+    ctx.ellipse(sgX, sgY, sgRx + 2.4, sgRy + 1.8, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = "#202730";
+    ctx.beginPath();
+    ctx.ellipse(sgX, sgY, sgRx, sgRy, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.save();
+    ctx.clip();
+    ctx.strokeStyle = "rgba(182,194,208,0.48)";
+    ctx.lineWidth = 0.6;
+    for (let mx = sgX - sgRx; mx <= sgX + sgRx; mx += 3.2) {
+      ctx.beginPath();
+      ctx.moveTo(mx, sgY + 1.0);
+      ctx.lineTo(mx, sgY + sgRy);
+      ctx.stroke();
+    }
+    ctx.beginPath();
+    ctx.moveTo(sgX - sgRx, sgY + 2.1);
+    ctx.lineTo(sgX + sgRx, sgY + 2.1);
+    ctx.moveTo(sgX - sgRx, sgY + 3.4);
+    ctx.lineTo(sgX + sgRx, sgY + 3.4);
+    ctx.stroke();
+    const hopLift = state.liftOffActive ? Math.min(3.6, (state.Gamma - 1.0) * 1.6) : 0.2;
+    for (let i = 0; i < 9; i++) {
+      const ph = (state.t * 3.2 + i * 0.71) % 1;
+      const gx = sgX - 16 + i * 4.0 + Math.sin(state.psiU + i) * 1.1;
+      const gy = sgY + 0.8 - hopLift * 4 * ph * (1 - ph);
+      ctx.fillStyle = i % 3 === 0 ? BLUE : AMBER;
+      ctx.beginPath();
+      ctx.arc(gx, gy, i % 3 === 0 ? 0.95 : 1.25, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.fillStyle = "rgba(255,255,255,0.22)";
+    ctx.beginPath();
+    ctx.moveTo(sgX - 14, sgY - sgRy);
+    ctx.lineTo(sgX - 4, sgY - sgRy);
+    ctx.lineTo(sgX - 12, sgY + sgRy);
+    ctx.lineTo(sgX - 20, sgY + sgRy);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+    ctx.strokeStyle = "rgba(18,22,28,0.85)";
+    ctx.lineWidth = 0.8;
+    ctx.beginPath();
+    ctx.ellipse(sgX, sgY, sgRx, sgRy, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    [[-1, -0.55], [1, -0.55], [-1, 0.55], [1, 0.55]].forEach(([sxF, syF]) => {
+      ctx.fillStyle = "#2E353E";
+      ctx.beginPath();
+      ctx.arc(sgX + sxF * (sgRx + 1.0), sgY + syF * (sgRy + 0.9), 0.7, 0, Math.PI * 2);
+      ctx.fill();
+    });
+    ctx.restore();
+
+    // Small riveted brushed flow-direction badge plate on right front panel
+    ctx.fillStyle = "#D4DCE4";
+    ctx.strokeStyle = "#48515C";
+    ctx.lineWidth = 0.65;
+    ctx.fillRect(54, -27.5, 34, 7.5);
+    ctx.strokeRect(54, -27.5, 34, 7.5);
+    ctx.strokeStyle = "#2E353E";
+    ctx.lineWidth = 0.85;
+    ctx.beginPath();
+    ctx.moveTo(64, -23.8); ctx.lineTo(78, -23.8);
+    ctx.moveTo(75, -25.8); ctx.lineTo(78, -23.8); ctx.lineTo(75, -21.8);
+    ctx.stroke();
+
+    // Upper oversize tangential discharge spout
+    drawDischargeSpout(halfD - 2, -27, 50, 17, true);
+
+    // Three staggered heavy-duty sanitary V-band clamp rings
+    drawSanitaryClampBand(halfD, -34, 56, 9.0);
+    drawSanitaryClampBand(halfD, -15, -14, 7.8);
+    drawSanitaryClampBand(halfD, 0, 72, 9.0);
+
+    // 7D. Spun Torispherical Stainless Top Cover Dome (yLocal = -64 .. -36.4)
+    const domePath = () => {
+      ctx.beginPath();
+      ctx.moveTo(-halfD, -36.4);
+      ctx.bezierCurveTo(-halfD, -56, -78, -64, 0, -64);
+      ctx.bezierCurveTo(78, -64, halfD, -56, halfD, -36.4);
+      ctx.closePath();
+    };
+    domePath();
+    ctx.fillStyle = makeStainlessGrad(-halfD, halfD, false);
+    ctx.fill();
+
+    ctx.save();
+    domePath();
+    ctx.clip();
+    const domeV = ctx.createLinearGradient(0, -64, 0, -36);
+    domeV.addColorStop(0.00, "rgba(255,255,255,0.44)");
+    domeV.addColorStop(0.45, "rgba(255,255,255,0.00)");
+    domeV.addColorStop(0.78, "rgba(32,42,54,0.14)");
+    domeV.addColorStop(1.00, "rgba(20,26,34,0.34)");
+    ctx.fillStyle = domeV;
+    ctx.fillRect(-halfD, -64, halfD * 2, 29);
+
+    ctx.strokeStyle = "rgba(255,255,255,0.62)";
+    ctx.lineWidth = 7.5;
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.moveTo(-98, -42);
+    ctx.quadraticCurveTo(-68, -56, -24, -58.5);
+    ctx.stroke();
+
+    for (const rInfo of MACRO_TEX.domeRings) {
+      const yy = -64 + rInfo.t * 27.6;
+      ctx.strokeStyle = `rgba(255,255,255,${rInfo.alpha.toFixed(3)})`;
+      ctx.lineWidth = 0.65;
+      ctx.beginPath();
+      ctx.moveTo(-halfD, yy);
+      ctx.lineTo(halfD, yy);
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    domePath();
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.3;
+    ctx.stroke();
+
+    // Sanitary hinged inspection hatch door on left shoulder of dome
+    ctx.save();
+    ctx.translate(-68, -49.5);
+    ctx.rotate(-0.24);
+    ctx.fillStyle = "#CFD7E0";
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 0.9;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 19, 4.8, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = "#22262B";
+    ctx.beginPath();
+    ctx.ellipse(0, -1.6, 17.5, 3.6, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = makeStainlessGrad(-18, 18, false);
+    ctx.beginPath();
+    ctx.ellipse(0, -3.2, 18, 3.9, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = "#48515C";
+    ctx.fillRect(-16.5, -5.0, 4.2, 3.0);
+    ctx.fillStyle = "#E8EEF4";
+    ctx.fillRect(11, -7.2, 6.0, 2.2);
+    ctx.strokeRect(11, -7.2, 6.0, 2.2);
+    ctx.restore();
+
+    // Twin tubular welded lifting handles on dome shoulders
+    [-112, 112].forEach(hx => {
+      ctx.save();
+      ctx.strokeStyle = "rgba(18,22,28,0.32)";
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.moveTo(hx - 7, -42.5);
+      ctx.quadraticCurveTo(hx, -49.5, hx + 7, -42.5);
+      ctx.stroke();
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 3.2;
+      ctx.beginPath();
+      ctx.moveTo(hx - 7, -44);
+      ctx.quadraticCurveTo(hx, -51, hx + 7, -44);
+      ctx.stroke();
+      ctx.strokeStyle = "#DCE3EB";
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+      ctx.restore();
+    });
+
+    // Central spun feed inlet collar (yLocal = -69 .. -61.5)
+    ctx.fillStyle = makeStainlessGrad(-20, 20, false);
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.1;
+    ctx.fillRect(-18.5, -69, 37, 7.5);
+    ctx.strokeRect(-18.5, -69, 37, 7.5);
+    ctx.fillStyle = "#B4BDC8";
+    ctx.beginPath();
+    ctx.roundRect(-22.5, -64.8, 45, 3.0, 1.0);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.restore(); // Exit rigid-body moving screener transform
+
+    // -----------------------------------------------------------------------
+    // 8. DETERMINISTIC REALISTIC GRANULAR DISCHARGE STREAMS INTO DRUMS
+    // -----------------------------------------------------------------------
+    const evacFactor = Math.max(0.18, Math.min(1.0, (state.vRadNorm / Math.max(1e-6, state.AH_m)) * 0.95 + 0.15));
+    const overSrcX = 590 + dxM;
+    const overSrcY = 313 - rockM;
+    const fineSrcX = 576 + dxM;
+    const fineSrcY = 349 - rockM;
+    for (let i = 0; i < PARTICLES.macroDrops.length; i++) {
+      const d = PARTICLES.macroDrops[i];
+      const pO = (d.phase0 + state.t * 0.85 * evacFactor) % 1;
+      const ox = overSrcX + pO * (640 - overSrcX) + d.offset * (2.6 + pO * 4.2);
+      const oy = overSrcY + pO * pO * (397 - overSrcY) + d.offset * 1.4;
+      ctx.save();
+      ctx.translate(ox, oy);
+      ctx.rotate(i * 0.8 + pO * 4.2);
+      ctx.fillStyle = i % 2 === 0 ? AMBER : "#E8B63E";
+      ctx.strokeStyle = "rgba(80,52,8,0.55)";
+      ctx.lineWidth = 0.45;
+      ctx.globalAlpha = 0.95 - Math.max(0, pO - 0.85) * 3.0;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 2.35, 1.65, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+
+      const pF = (d.phase0 + state.t * 0.95 * d.speed) % 1;
+      const fx = fineSrcX + pF * (584 - fineSrcX) + d.offset * (2.2 + pF * 3.6);
+      const fy = fineSrcY + pF * pF * (409 - fineSrcY) + d.offset * 1.2;
+      ctx.fillStyle = i % 3 === 0 ? "#5292EA" : BLUE;
+      ctx.globalAlpha = 0.90 - Math.max(0, pF - 0.85) * 3.0;
+      ctx.beginPath();
+      ctx.arc(fx, fy, 1.65, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1.0;
+
+    // -----------------------------------------------------------------------
+    // 9. LEFT-SIDE EDITORIAL CAD DIMENSIONS & SPECS (x = 135 .. 252)
+    // -----------------------------------------------------------------------
+    ctx.save();
+    const dimY = 266;
+    ctx.strokeStyle = "rgba(75,82,90,0.72)";
+    ctx.lineWidth = 1.0;
+    ctx.beginPath();
+    ctx.moveTo(sx - halfD, dimY); ctx.lineTo(sx - 34, dimY);
+    ctx.moveTo(sx + 34, dimY); ctx.lineTo(sx + halfD, dimY);
+    ctx.moveTo(sx - halfD, dimY - 4.5); ctx.lineTo(sx - halfD, dimY + 4.5);
+    ctx.moveTo(sx + halfD, dimY - 4.5); ctx.lineTo(sx + halfD, dimY + 4.5);
+    ctx.stroke();
+
+    ctx.fillStyle = INK;
+    ctx.font = `600 13.5px ${SERIF}`;
+    ctx.textAlign = "left";
+    ctx.fillText("Ø1.20 m", sx - halfD + 4, dimY - 4.5);
+
+    ctx.strokeStyle = "rgba(85,90,96,0.45)";
+    ctx.lineWidth = 0.85;
+    ctx.beginPath();
+    ctx.moveTo(198, 314); ctx.lineTo(249, 314);
+    ctx.moveTo(199, 375); ctx.lineTo(268, 375);
+    ctx.stroke();
+
+    ctx.fillStyle = MUTED;
+    ctx.font = `400 12.5px ${SERIF}`;
+    ctx.fillText("20-mesh", xMin + 13, 318);
+    ctx.fillText("8 springs", xMin + 13, 379);
+    drawRichMathText("f_{nx} = 3.56 Hz", xMin + 13, 432, 12.5, MUTED, "400", "normal", "left");
+    ctx.restore();
+
+    // -----------------------------------------------------------------------
+    // 10. RIGHT-SIDE LIVE TELEMETRY READOUT (20 px inner pad + width guard)
+    // -----------------------------------------------------------------------
+    const tx = Math.min(CFG.macro.telRightX, xMax - 20);
+    const maxTelW = tx - 700; // libre de tambores (668) y columna lejana (693)
+
+    const drawFittedRight = (text, y, startPx, color, weight = "400", minPx = 12) => {
+      let px = startPx;
+      while (px > minPx && measureRichText(text, px, weight, "normal") > maxTelW) {
+        px -= 0.5;
+      }
+      drawRichMathText(text, tx, y, px, color, weight, "normal", "right");
+    };
+
+    ctx.save();
+    drawFittedRight("Lead Angle θ", 270, 14.5, MUTED, "400");
+    drawFittedRight(formatAngleShort(state.thetaDeg), 305, 38, INK, "700");
+    drawFittedRight(state.regimeLabel, 337, 22, state.regimeColor, "700");
+    drawFittedRight(
+      `A_{H} ${state.AH_mm.toFixed(2)} · A_{z} ${state.Az_mm.toFixed(2)} mm`,
+      367, 18.5, INK, "400"
+    );
+    drawFittedRight(
+      `Γ = ${state.Gamma.toFixed(2)} g`,
+      395, 20, state.liftOffActive ? state.regimeColor : MUTED, "600"
+    );
+    drawFittedRight(
+      `Iso: ${DER.isoPct.toFixed(1)}% · r = ${DER.freqRatioX.toFixed(2)}`,
+      420, 14.5, MUTED, "400"
+    );
+    ctx.restore();
+
+    // === PATCH: dentro de renderMacroView(), reemplazar bloque // 11. OPTICAL RETICLE ===
+    // -----------------------------------------------------------------------
+    // 11. OPTICAL RETICLE (DRIVE-CORE WINDOW) & EXACT TANGENTS TO BIG LENS
+    // -----------------------------------------------------------------------
+    ctx.save();
+    const { retW = 85, retH = 41, retCorner = 6.5 } = CFG.macro;
+    const rLeft = retX - retW * 0.5;
+    const rRight = retX + retW * 0.5;
+    const rTop = retY - retH * 0.5;
+    const rBot = retY + retH * 0.5;
+
+    const tangentOnLens = (px, py, side) => {
+      const dx = px - lensCx;
+      const dy = py - lensCy;
+      const dist = Math.hypot(dx, dy);
+      const base = Math.atan2(dy, dx);
+      const alpha = Math.acos(Math.max(-1, Math.min(1, lensR / dist)));
+      const a1 = base + alpha;
+      const a2 = base - alpha;
+      const p1 = { x: lensCx + lensR * Math.cos(a1), y: lensCy + lensR * Math.sin(a1) };
+      const p2 = { x: lensCx + lensR * Math.cos(a2), y: lensCy + lensR * Math.sin(a2) };
+      return side === "left" ? (p1.x < p2.x ? p1 : p2) : (p1.x > p2.x ? p1 : p2);
+    };
+
+    const pL0 = { x: rLeft + 2.0, y: rBot - 2.0 };
+    const pR0 = { x: rRight - 2.0, y: rBot - 2.0 };
+    const pL1 = tangentOnLens(pL0.x, pL0.y, "left");
+    const pR1 = tangentOnLens(pR0.x, pR0.y, "right");
+
+    ctx.setLineDash([6, 6]);
+    ctx.strokeStyle = "rgba(22, 24, 26, 0.38)";
+    ctx.lineWidth = 1.45;
+    ctx.beginPath();
+    ctx.moveTo(pL0.x, pL0.y); ctx.lineTo(pL1.x, pL1.y);
+    ctx.moveTo(pR0.x, pR0.y); ctx.lineTo(pR1.x, pR1.y);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    const activeCol = state.regimeColor;
+    ctx.beginPath();
+    ctx.roundRect(rLeft, rTop, retW, retH, retCorner);
+    ctx.strokeStyle = "rgba(255,255,255,0.82)";
+    ctx.lineWidth = 4.2;
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.roundRect(rLeft, rTop, retW, retH, retCorner);
+    ctx.strokeStyle = activeCol;
+    ctx.lineWidth = 2.2;
+    ctx.stroke();
+
+    const tk = 7.5;
+    ctx.lineWidth = 2.8;
+    ctx.lineCap = "round";
+    ctx.strokeStyle = activeCol;
+    [
+      [rLeft, rTop + tk, rLeft, rTop, rLeft + tk, rTop],
+      [rRight - tk, rTop, rRight, rTop, rRight, rTop + tk],
+      [rLeft, rBot - tk, rLeft, rBot, rLeft + tk, rBot],
+      [rRight - tk, rBot, rRight, rBot, rRight, rBot - tk]
+    ].forEach(([x1, y1, x2, y2, x3, y3]) => {
+      ctx.beginPath();
+      ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.lineTo(x3, y3);
+      ctx.stroke();
+    });
+
+    if (state.focusEmphasis > 0.02) {
+      const pad = 5.5 * (1 - state.focusEmphasis * 0.4);
+      ctx.beginPath();
+      ctx.roundRect(rLeft - pad, rTop - pad, retW + pad * 2, retH + pad * 2, retCorner + pad * 0.6);
+      ctx.strokeStyle = activeCol;
+      ctx.lineWidth = 1.6;
+      ctx.globalAlpha = 0.58 * state.focusEmphasis;
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+
+  // =========================================================================
+  // HELPER — 3D-Projected Axial Eccentric Counterweight (painter's pass)
+  // =========================================================================
+  // === PATCH: reemplazar drawEccentricWeightAxial, renderPolarDialSubLens, renderSpiralPathSubLens y renderDetailCutaway ===
+
+  // Concave interior brushed 304L stainless shader (matches studio key light from upper-left)
+  function makeConcaveSteelGrad(xLeft, xRight, darken = 0) {
+    const g = ctx.createLinearGradient(xLeft, 0, xRight, 0);
+    if (darken > 0) {
+      g.addColorStop(0.00, "#4B5460");
+      g.addColorStop(0.18, "#6E7885");
+      g.addColorStop(0.46, "#9AA4B1");
+      g.addColorStop(0.68, "#B4BEC8");
+      g.addColorStop(0.86, "#6A7380");
+      g.addColorStop(1.00, "#3D454F");
+      return g;
+    }
+    g.addColorStop(0.00, "#6E7885");
+    g.addColorStop(0.14, "#9BA5B2");
+    g.addColorStop(0.36, "#CCD5DF");
+    g.addColorStop(0.62, "#EFF3F7");
+    g.addColorStop(0.79, "#CBD4DE");
+    g.addColorStop(0.92, "#8792A0");
+    g.addColorStop(1.00, "#5B6572");
+    return g;
+  }
+
+  // Exact cutaway stainless wall polygon with brushed metallic face, ultra-fine CNC section lines & chamfer ink
+  function drawCutawayWallPoly(pts) {
+    if (!pts || pts.length < 3) return;
+    let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+    for (const p of pts) {
+      if (p.x < minX) minX = p.x;
+      if (p.x > maxX) maxX = p.x;
+      if (p.y < minY) minY = p.y;
+      if (p.y > maxY) maxY = p.y;
+    }
+    ctx.save();
+    ctx.beginPath();
+    pts.forEach((p, i) => (i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
+    ctx.closePath();
+
+    const grad = ctx.createLinearGradient(minX, minY, maxX, maxY);
+    grad.addColorStop(0.00, "#8B96A3");
+    grad.addColorStop(0.35, "#E4EBF2");
+    grad.addColorStop(0.55, "#B6C0CC");
+    grad.addColorStop(0.85, "#D3DBE4");
+    grad.addColorStop(1.00, "#757F8C");
+    ctx.fillStyle = grad;
+    ctx.fill();
+
+    ctx.save();
+    ctx.clip();
+    ctx.strokeStyle = "rgba(26, 32, 40, 0.22)";
+    ctx.lineWidth = 0.85;
+    const span = maxY - minY;
+    for (let s = minX - span; s <= maxX + span; s += 5.5) {
+      ctx.beginPath();
+      ctx.moveTo(s, minY);
+      ctx.lineTo(s - span, maxY);
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    ctx.strokeStyle = "#1E242B";
+    ctx.lineWidth = 1.25;
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // Hyper-realistic 3D helical compression coil spring at cutaway zoom (matches renderMacroView)
+  function drawCutawayCoilSpring(bx, by, tx, ty, coils = 4, radius = 9.2, wireW = 4.1, isRear = false) {
+    const u0 = 0.11;
+    const uSpan = 0.78;
+    const pitch = uSpan / coils;
+    const cxAt = (u) => bx + (tx - bx) * u;
+    const cyAt = (u) => by + (ty - by) * u;
+
+    ctx.save();
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+
+    // Grounded contact ambient occlusion shadow beneath lower cup seat
+    const aoG = ctx.createRadialGradient(bx, by + 1.5, 2, bx, by + 1.5, radius * 1.9);
+    aoG.addColorStop(0, isRear ? "rgba(12,16,20,0.28)" : "rgba(12,16,20,0.44)");
+    aoG.addColorStop(1, "rgba(12,16,20,0)");
+    ctx.fillStyle = aoG;
+    ctx.beginPath();
+    ctx.ellipse(bx, by + 1.2, radius * 1.9, 3.6, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Internal dark elastomeric snubber guide pin
+    ctx.strokeStyle = isRear ? "rgba(22,26,32,0.46)" : "#2A313A";
+    ctx.lineWidth = isRear ? 4.2 : 5.6;
+    ctx.beginPath();
+    ctx.moveTo(bx, by - 2);
+    ctx.lineTo(tx, ty + 2);
+    ctx.stroke();
+    if (!isRear) {
+      ctx.strokeStyle = "rgba(155,168,184,0.26)";
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(bx - 1.2, by - 3);
+      ctx.lineTo(tx - 1.2, ty + 3);
+      ctx.stroke();
+    }
+
+    // Pass 1: Rear half-coils (dark gunmetal spring steel)
+    const traceRear = () => {
+      ctx.beginPath();
+      for (let k = 0; k < Math.floor(coils); k++) {
+        const ua = u0 + k * pitch;
+        const um = ua + 0.25 * pitch;
+        const ub = ua + 0.50 * pitch;
+        ctx.moveTo(cxAt(ua) + radius, cyAt(ua));
+        ctx.quadraticCurveTo(cxAt(um), cyAt(um) - 1.4, cxAt(ub) - radius, cyAt(ub));
+      }
+    };
+    traceRear();
+    ctx.strokeStyle = isRear ? "#171B20" : "#1F252C";
+    ctx.lineWidth = wireW + 1.8;
+    ctx.stroke();
+    traceRear();
+    ctx.strokeStyle = isRear ? "#3D4652" : "#566270";
+    ctx.lineWidth = wireW * 0.85;
+    ctx.stroke();
+
+    // Pass 2: Front half-coils (bright brushed cylindrical steel + specular highlight ribbon)
+    const traceFront = (yOff = 0) => {
+      ctx.beginPath();
+      for (let k = 0; k < Math.floor(coils); k++) {
+        const ua = u0 + (k + 0.50) * pitch;
+        const um = ua + 0.25 * pitch;
+        const ub = ua + 0.50 * pitch;
+        ctx.moveTo(cxAt(ua) - radius, cyAt(ua) + yOff);
+        ctx.quadraticCurveTo(cxAt(um), cyAt(um) + 1.5 + yOff, cxAt(ub) + radius, cyAt(ub) + yOff);
+      }
+    };
+    traceFront(0);
+    ctx.strokeStyle = isRear ? "#161B21" : INK;
+    ctx.lineWidth = wireW + 2.0;
+    ctx.stroke();
+    traceFront(0);
+    ctx.strokeStyle = isRear ? "#727D8A" : "#9FAAB7";
+    ctx.lineWidth = wireW;
+    ctx.stroke();
+    if (!isRear) {
+      traceFront(-0.55);
+      ctx.strokeStyle = "#DCE3EC";
+      ctx.lineWidth = wireW * 0.56;
+      ctx.stroke();
+      traceFront(-1.05);
+      ctx.strokeStyle = "rgba(255,255,255,0.92)";
+      ctx.lineWidth = wireW * 0.24;
+      ctx.stroke();
+    }
+
+    // Bottom & top dead-end ground coil seats + machined 304L cup retainers
+    const cupW = radius * 2.55;
+    const drawSeatCup = (cx, cy, isBottom) => {
+      ctx.fillStyle = "#1E242A";
+      ctx.fillRect(cx - cupW * 0.44, isBottom ? cy - 4.4 : cy + 0.4, cupW * 0.88, 3.8);
+      ctx.fillStyle = makeStainlessGrad(cx - cupW / 2, cx + cupW / 2, isRear);
+      ctx.strokeStyle = isRear ? "#262C34" : INK;
+      ctx.lineWidth = 1.15;
+      const cupY = isBottom ? cy - 1.8 : cy - 3.6;
+      ctx.beginPath();
+      ctx.roundRect(cx - cupW / 2, cupY, cupW, 5.4, 1.2);
+      ctx.fill();
+      ctx.stroke();
+      if (!isRear) {
+        ctx.strokeStyle = "rgba(255,255,255,0.68)";
+        ctx.lineWidth = 0.85;
+        ctx.beginPath();
+        ctx.moveTo(cx - cupW * 0.42, cupY + 1.1);
+        ctx.lineTo(cx + cupW * 0.42, cupY + 1.1);
+        ctx.stroke();
+      }
+    };
+    drawSeatCup(bx, by, true);
+    drawSeatCup(tx, ty, false);
+    ctx.restore();
+  }
+
+  // Heavy-duty sanitary V-band clamp cross-section (matching Overview's white silicone gasket + forged ears)
+  function drawCutawayVClampEdge(xEdge, yCenter, sideSign, earLen = 10.5) {
+    ctx.save();
+    const fx = sideSign < 0 ? xEdge - 6.0 : xEdge;
+    ctx.fillStyle = makeStainlessGrad(fx, fx + 6.0, false);
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 0.95;
+    ctx.fillRect(fx, yCenter - 3.4, 6.0, 2.5);
+    ctx.strokeRect(fx, yCenter - 3.4, 6.0, 2.5);
+    ctx.fillRect(fx, yCenter + 0.9, 6.0, 2.5);
+    ctx.strokeRect(fx, yCenter + 0.9, 6.0, 2.5);
+
+    // Molded food-grade white silicone U-gasket seated inside flange seam
+    ctx.fillStyle = "#F3F6F9";
+    ctx.strokeStyle = "#8C97A4";
+    ctx.lineWidth = 0.65;
+    ctx.fillRect(sideSign < 0 ? xEdge - 6.2 : xEdge - 0.5, yCenter - 1.2, 6.7, 2.4);
+    ctx.strokeRect(sideSign < 0 ? xEdge - 6.2 : xEdge - 0.5, yCenter - 1.2, 6.7, 2.4);
+
+    // Outer V-channel steel band profile gripping flanges
+    const vx = sideSign < 0 ? xEdge - 8.8 : xEdge + 5.0;
+    ctx.fillStyle = sideSign < 0 ? "#D6DFE8" : "#8E98A4";
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.05;
+    ctx.beginPath();
+    if (sideSign < 0) {
+      ctx.moveTo(xEdge - 5.2, yCenter - 4.6);
+      ctx.lineTo(vx, yCenter - 3.1);
+      ctx.lineTo(vx, yCenter + 3.1);
+      ctx.lineTo(xEdge - 5.2, yCenter + 4.6);
+      ctx.lineTo(xEdge - 5.2, yCenter + 2.8);
+      ctx.lineTo(vx + 1.8, yCenter + 1.8);
+      ctx.lineTo(vx + 1.8, yCenter - 1.8);
+      ctx.lineTo(xEdge - 5.2, yCenter - 2.8);
+    } else {
+      ctx.moveTo(xEdge + 5.2, yCenter - 4.6);
+      ctx.lineTo(vx + 3.8, yCenter - 3.1);
+      ctx.lineTo(vx + 3.8, yCenter + 3.1);
+      ctx.lineTo(xEdge + 5.2, yCenter + 4.6);
+      ctx.lineTo(xEdge + 5.2, yCenter + 2.8);
+      ctx.lineTo(vx + 2.0, yCenter + 1.8);
+      ctx.lineTo(vx + 2.0, yCenter - 1.8);
+      ctx.lineTo(xEdge + 5.2, yCenter - 2.8);
+    }
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Forged quick-release hinge ear / latch pin assembly
+    const ex = sideSign < 0 ? xEdge - 8.6 - earLen : xEdge + 8.6;
+    ctx.fillStyle = sideSign < 0 ? "#C3CCD6" : "#858F9C";
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 0.9;
+    ctx.beginPath();
+    ctx.roundRect(ex, yCenter - 3.2, earLen, 6.4, 1.3);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = "#3E4650";
+    ctx.fillRect(sideSign < 0 ? ex + 1.8 : ex + earLen - 3.6, yCenter - 4.7, 1.9, 9.4);
+    ctx.restore();
+  }
+
+  // Right-side tangential discharge spout in hyper-realistic axial cutaway (matches Overview 1:1)
+  function drawCutawayDischargeSpout(xBase, yTop, len, h, isOversize) {
+    ctx.save();
+
+    // Welded curved triangular support gusset
+    ctx.beginPath();
+    if (isOversize) {
+      ctx.moveTo(xBase + 5, yTop + h - 0.5);
+      ctx.lineTo(xBase + Math.min(20, len * 0.50), yTop + h - 0.5);
+      ctx.lineTo(xBase + 5, yTop + h + 4.2);
+    } else {
+      ctx.moveTo(xBase + 4, yTop - 6.0);
+      ctx.lineTo(xBase + 21, yTop + 0.5);
+      ctx.lineTo(xBase + 2, yTop + 0.5);
+    }
+    ctx.closePath();
+    ctx.fillStyle = "#8C95A1";
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 0.95;
+    ctx.fill();
+    ctx.stroke();
+
+    // Hollow concave brushed stainless interior throat
+    const inG = ctx.createLinearGradient(0, yTop + 2.5, 0, yTop + h - 2.5);
+    inG.addColorStop(0.00, "#4B545F");
+    inG.addColorStop(0.28, "#7D8793");
+    inG.addColorStop(0.58, "#C6CFD9");
+    inG.addColorStop(0.86, "#88929E");
+    inG.addColorStop(1.00, "#4E5763");
+    ctx.fillStyle = inG;
+    ctx.beginPath();
+    ctx.moveTo(xBase - 3, yTop + 2.4);
+    ctx.lineTo(xBase + len, yTop + 3.4);
+    ctx.lineTo(xBase + len, yTop + h - 3.4);
+    ctx.lineTo(xBase - 3, yTop + h - 2.4);
+    ctx.closePath();
+    ctx.fill();
+
+    // Thick cut upper & lower stainless spout tube walls
+    drawCutawayWallPoly([
+      { x: xBase - 2, y: yTop },
+      { x: xBase + len, y: yTop + 1.2 },
+      { x: xBase + len, y: yTop + 3.6 },
+      { x: xBase - 2, y: yTop + 2.8 }
+    ]);
+    drawCutawayWallPoly([
+      { x: xBase - 2, y: yTop + h - 2.8 },
+      { x: xBase + len, y: yTop + h - 3.6 },
+      { x: xBase + len, y: yTop + h - 1.2 },
+      { x: xBase - 2, y: yTop + h }
+    ]);
+
+    // Heat-affected TIG weld seam tint near root collar
+    ctx.strokeStyle = "rgba(110, 84, 62, 0.48)";
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(xBase + 2.4, yTop + 0.5);
+    ctx.quadraticCurveTo(xBase + 5.2, yTop + h * 0.5, xBase + 2.4, yTop + h - 0.5);
+    ctx.stroke();
+
+    // Flanged exit ring + dark elliptical hollow discharge throat + bolts
+    const flX = xBase + len;
+    const flCy = yTop + h * 0.5;
+    const flRy = h * 0.5 + 2.2;
+    ctx.fillStyle = "#D4DCE4";
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.1;
+    ctx.beginPath();
+    ctx.ellipse(flX, flCy, 4.8, flRy, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = isOversize ? "#2B251F" : "#1B242E";
+    ctx.beginPath();
+    ctx.ellipse(flX + 0.8, flCy, 2.8, h * 0.36, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    [-0.78, 0.78].forEach(f => {
+      ctx.fillStyle = "#48515C";
+      ctx.beginPath();
+      ctx.arc(flX - 1.8, flCy + f * flRy, 1.0, 0, Math.PI * 2);
+      ctx.fill();
+    });
+    ctx.restore();
+  }
+
+  // Left-side sanitary Tri-clamp cleanout/sample port ferrule + blind cap (matches Overview 1:1)
+  function drawCutawayTriClampPort(xWall, yCenter) {
+    ctx.save();
+    const stubG = ctx.createLinearGradient(0, yCenter - 6.5, 0, yCenter + 6.5);
+    stubG.addColorStop(0.00, "#757F8B");
+    stubG.addColorStop(0.28, "#F2F6FA");
+    stubG.addColorStop(0.65, "#A9B3BF");
+    stubG.addColorStop(1.00, "#505964");
+    ctx.fillStyle = stubG;
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.05;
+    ctx.fillRect(xWall - 12, yCenter - 5.5, 13, 11);
+    ctx.strokeRect(xWall - 12, yCenter - 5.5, 13, 11);
+
+    // Flared Tri-clamp flange + white silicone gasket + domed blind cap
+    ctx.fillStyle = "#F4F6F9";
+    ctx.fillRect(xWall - 14.0, yCenter - 8.2, 1.8, 16.4);
+    ctx.fillStyle = "#CFD7E0";
+    ctx.beginPath();
+    ctx.roundRect(xWall - 16.2, yCenter - 8.8, 2.8, 17.6, 0.8);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = "#AEB7C2";
+    ctx.beginPath();
+    ctx.roundRect(xWall - 12.2, yCenter - 8.8, 2.4, 17.6, 0.8);
+    ctx.fill();
+    ctx.stroke();
+
+    // Clamp top/bottom hinge ear pins
+    ctx.fillStyle = "#48515C";
+    ctx.fillRect(xWall - 15.6, yCenter - 11.2, 4.8, 2.6);
+    ctx.fillRect(xWall - 15.6, yCenter + 8.6, 4.8, 2.6);
+    ctx.restore();
+  }
+
+  // Hyper-realistic cutaway deep-groove ball bearing (races, chrome balls, brass cage dots, lip seals)
+  function drawCutawayBallBearing(by) {
+    ctx.save();
+    [-17, 17].forEach(bxSide => {
+      const w = 13.5, h = 11.5;
+      const x0 = bxSide - w / 2, y0 = by - h / 2;
+
+      ctx.fillStyle = "#22272D";
+      ctx.fillRect(x0 + 1.2, y0 - 1.2, w - 2.4, 1.6);
+      ctx.fillRect(x0 + 1.2, y0 + h - 0.4, w - 2.4, 1.6);
+
+      const raceG = ctx.createLinearGradient(0, y0, 0, y0 + h);
+      raceG.addColorStop(0.0, "#7D8793");
+      raceG.addColorStop(0.3, "#E7ECF2");
+      raceG.addColorStop(0.65, "#9BA5B2");
+      raceG.addColorStop(1.0, "#59626D");
+      ctx.fillStyle = raceG;
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 1.05;
+      ctx.fillRect(x0, y0, w, h);
+      ctx.strokeRect(x0, y0, w, h);
+
+      ctx.fillStyle = "#313840";
+      ctx.fillRect(x0 + 2.2, y0 + 2.2, w - 4.4, h - 4.4);
+
+      const bG = ctx.createRadialGradient(bxSide - 1.3, by - 1.4, 0.5, bxSide, by, 3.8);
+      bG.addColorStop(0.00, "#FFFFFF");
+      bG.addColorStop(0.35, "#DFE6EE");
+      bG.addColorStop(0.75, "#747E8B");
+      bG.addColorStop(1.00, "#353C45");
+      ctx.fillStyle = bG;
+      ctx.strokeStyle = "#1E2329";
+      ctx.lineWidth = 0.7;
+      ctx.beginPath();
+      ctx.arc(bxSide, by, 3.6, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = "#FFFFFF";
+      ctx.beginPath();
+      ctx.arc(bxSide - 1.1, by - 1.2, 0.9, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "#D4A94E";
+      ctx.fillRect(bxSide - 4.8, by - 0.8, 1.4, 1.6);
+      ctx.fillRect(bxSide + 3.4, by - 0.8, 1.4, 1.6);
+    });
+    ctx.restore();
+  }
+
+  // =========================================================================
+  // HELPER — Hyper-Realistic 3D-Cast Anodized Eccentric Counterweight (painter's pass)
+  // =========================================================================
+  function drawEccentricWeightAxial(cx, cy, psi, colorHex, lightHex, darkHex, labelText, rPx, isFrontPass) {
+    const sinP = Math.sin(psi);
+    const inFront = sinP >= 0;
+    if (inFront !== isFrontPass) return;
+
+    const cosP = Math.cos(psi);
+    const massX = cx + rPx * cosP;
+    const depthFactor = 0.86 + 0.14 * sinP;
+
+    ctx.save();
+    // Forged steel offset arm with lightening pocket
+    const armLeft = Math.min(cx, massX);
+    const armW = Math.abs(massX - cx);
+    const armH = 11.2 * depthFactor;
+    if (armW > 2) {
+      const armG = ctx.createLinearGradient(0, cy - armH / 2, 0, cy + armH / 2);
+      armG.addColorStop(0.00, inFront ? "#DCE3EB" : "#8A94A0");
+      armG.addColorStop(0.45, inFront ? "#9FA9B5" : "#67707B");
+      armG.addColorStop(1.00, inFront ? "#5E6772" : "#404750");
+      ctx.fillStyle = armG;
+      ctx.strokeStyle = inFront ? INK : "#30363D";
+      ctx.lineWidth = 1.15;
+      ctx.beginPath();
+      ctx.roundRect(armLeft, cy - armH / 2, armW, armH, 2.0);
+      ctx.fill();
+      ctx.stroke();
+
+      if (armW > 18) {
+        ctx.fillStyle = inFront ? "rgba(38,44,52,0.28)" : "rgba(18,22,28,0.34)";
+        ctx.beginPath();
+        ctx.roundRect(armLeft + 7, cy - armH * 0.24, armW - 14, armH * 0.48, 1.4);
+        ctx.fill();
+      }
+    }
+
+    // Machined brushed steel split clamping hub collar + ear bolt around shaft
+    const collarW = 19, collarH = 15.5 * depthFactor;
+    ctx.fillStyle = makeStainlessGrad(cx - collarW / 2, cx + collarW / 2, !inFront);
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.15;
+    ctx.beginPath();
+    ctx.roundRect(cx - collarW / 2, cy - collarH / 2, collarW, collarH, 2.2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = "#3E4650";
+    ctx.fillRect(cx - collarW * 0.36, cy - 1.1, collarW * 0.72, 2.2);
+    if (inFront) {
+      ctx.fillStyle = "#C9D2DC";
+      ctx.beginPath();
+      ctx.arc(cx - 5.2, cy - collarH * 0.28, 1.4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+
+    // 3D beveled cast/anodized counterweight sector mass
+    const blockW = 32 * (0.72 + 0.28 * Math.abs(cosP));
+    const blockH = 26.5 * depthFactor;
+    const bx = massX - blockW / 2;
+    const by = cy - blockH / 2;
+
+    const sideShift = -Math.sign(cosP || 1) * 2.8 * (0.3 + 0.7 * Math.abs(sinP));
+    ctx.fillStyle = darkHex;
+    ctx.strokeStyle = "#14181D";
+    ctx.lineWidth = 1.0;
+    ctx.beginPath();
+    ctx.roundRect(bx + sideShift, by + 1.5, blockW, blockH, 5.2);
+    ctx.fill();
+    ctx.stroke();
+
+    const grad = ctx.createLinearGradient(bx, by, bx + blockW, by + blockH);
+    grad.addColorStop(0.00, lightHex);
+    grad.addColorStop(0.28, colorHex);
+    grad.addColorStop(0.75, colorHex);
+    grad.addColorStop(1.00, darkHex);
+    ctx.beginPath();
+    ctx.roundRect(bx, by, blockW, blockH, 5.2);
+    ctx.fillStyle = grad;
+    ctx.fill();
+    ctx.lineWidth = inFront ? 1.65 : 1.25;
+    ctx.strokeStyle = inFront ? INK : "#2E343C";
+    ctx.stroke();
+
+    ctx.strokeStyle = inFront ? "rgba(255,255,255,0.48)" : "rgba(255,255,255,0.20)";
+    ctx.lineWidth = 1.1;
+    ctx.beginPath();
+    ctx.moveTo(bx + 5, by + 1.8);
+    ctx.lineTo(bx + blockW - 5, by + 1.8);
+    ctx.stroke();
+
+    if (blockW > 20) {
+      ctx.fillStyle = inFront ? "#DCE3EB" : "#8E98A4";
+      ctx.strokeStyle = "#1C2127";
+      ctx.lineWidth = 0.75;
+      ctx.beginPath();
+      ctx.arc(massX, by + 5.2, 2.0 * depthFactor, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+
+    if (blockW > 18) {
+      ctx.fillStyle = "rgba(16,20,26,0.42)";
+      ctx.font = `700 ${Math.round(12.5 * depthFactor)}px ${SERIF}`;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(labelText, massX + 0.6, cy + 2.2);
+      ctx.fillStyle = "#FFFFFF";
+      ctx.fillText(labelText, massX, cy + 1.6);
+    }
+    ctx.restore();
+  }
+
+  // Machined 304L brushed stainless optical bezel ring shared by sub-lenses
+  function drawMachinedSubLensBezel(cx, cy, r) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(cx, cy + 2.2, r + 4.8, 0, Math.PI * 2);
+    ctx.fillStyle = "rgba(18, 22, 28, 0.14)";
+    ctx.fill();
+
+    const ringG = ctx.createLinearGradient(cx - r, cy - r, cx + r, cy + r);
+    ringG.addColorStop(0.00, "#F7FAFC");
+    ringG.addColorStop(0.28, "#C6D0DA");
+    ringG.addColorStop(0.58, "#7D8794");
+    ringG.addColorStop(0.84, "#BFC8D3");
+    ringG.addColorStop(1.00, "#505964");
+    ctx.beginPath();
+    ctx.arc(cx, cy, r + 4.6, 0, Math.PI * 2);
+    ctx.arc(cx, cy, r, 0, Math.PI * 2, true);
+    ctx.fillStyle = ringG;
+    ctx.fill("evenodd");
+
+    ctx.beginPath();
+    ctx.arc(cx, cy, r + 4.6, 0, Math.PI * 2);
+    ctx.strokeStyle = "#2A3038";
+    ctx.lineWidth = 1.25;
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.strokeStyle = "#1E242B";
+    ctx.lineWidth = 1.3;
+    ctx.stroke();
+
+    ctx.strokeStyle = "rgba(255,255,255,0.52)";
+    ctx.lineWidth = 2.6;
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.arc(cx, cy, r - 4.5, Math.PI * 1.08, Math.PI * 1.44);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // =========================================================================
+  // HELPER — Sub-Lens Left: Optical Plan Polar Dial (U, L, θ, F_H)
+  // =========================================================================
+  function renderPolarDialSubLens(state, cx, cy, r) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    const bgG = ctx.createRadialGradient(cx - 18, cy - 20, 6, cx, cy, r);
+    bgG.addColorStop(0.0, "#FFFFFF");
+    bgG.addColorStop(0.75, "#F6F8FA");
+    bgG.addColorStop(1.0, "#E3E8EE");
+    ctx.fillStyle = bgG;
+    ctx.fill();
+    ctx.clip();
+
+    ctx.strokeStyle = "rgba(65,72,82,0.16)";
+    ctx.lineWidth = 0.85;
+    [r * 0.42, r * 0.72].forEach(gr => {
+      ctx.beginPath();
+      ctx.arc(cx, cy, gr, 0, Math.PI * 2);
+      ctx.stroke();
+    });
+    ctx.beginPath();
+    ctx.moveTo(cx - r, cy); ctx.lineTo(cx + r, cy);
+    ctx.moveTo(cx, cy - r); ctx.lineTo(cx, cy + r);
+    ctx.stroke();
+
+    for (let deg = 0; deg < 360; deg += 15) {
+      const a = (deg * Math.PI) / 180;
+      const major = deg % 90 === 0;
+      const inner = r - (major ? 7.5 : 4.2);
+      ctx.strokeStyle = major ? "rgba(22,24,26,0.52)" : "rgba(85,90,96,0.32)";
+      ctx.lineWidth = major ? 1.25 : 0.8;
+      ctx.beginPath();
+      ctx.moveTo(cx + inner * Math.cos(a), cy - inner * Math.sin(a));
+      ctx.lineTo(cx + r * Math.cos(a), cy - r * Math.sin(a));
+      ctx.stroke();
+    }
+
+    const psiU = state.psiU;
+    const psiL = state.psiL;
+    const phi = state.phi;
+
+    if (state.thetaRad > 0.01) {
+      ctx.beginPath();
+      ctx.moveTo(cx, cy);
+      ctx.arc(cx, cy, 29, -psiU, -psiL, true);
+      ctx.closePath();
+      ctx.fillStyle = state.liftOffActive ? "rgba(217, 155, 22, 0.25)" : "rgba(36, 107, 206, 0.16)";
+      ctx.fill();
+      ctx.strokeStyle = state.regimeColor;
+      ctx.lineWidth = 1.45;
+      ctx.beginPath();
+      ctx.arc(cx, cy, 29, -psiU, -psiL, true);
+      ctx.stroke();
+    }
+
+    const drawSector3D = (ang, col, hi, lo, outerR) => {
+      const g = ctx.createRadialGradient(
+        cx + 12 * Math.cos(ang), cy - 12 * Math.sin(ang), 6,
+        cx + 26 * Math.cos(ang), cy - 26 * Math.sin(ang), outerR
+      );
+      g.addColorStop(0, hi);
+      g.addColorStop(0.55, col);
+      g.addColorStop(1, lo);
+      ctx.beginPath();
+      ctx.moveTo(cx + 9 * Math.cos(ang), cy - 9 * Math.sin(ang));
+      ctx.arc(cx, cy, outerR, -(ang + 0.34), -(ang - 0.34), false);
+      ctx.closePath();
+      ctx.fillStyle = g;
+      ctx.globalAlpha = 0.92;
+      ctx.fill();
+      ctx.globalAlpha = 1.0;
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 1.15;
+      ctx.stroke();
+      ctx.fillStyle = "#E6ECF2";
+      ctx.beginPath();
+      ctx.arc(cx + (outerR - 7) * Math.cos(ang), cy - (outerR - 7) * Math.sin(ang), 1.6, 0, Math.PI * 2);
+      ctx.fill();
+    };
+    drawSector3D(psiL, RED, "#EF7B72", "#7C1A13", 45);
+    drawSector3D(psiU, BLUE, "#6AA6F2", "#174285", 37);
+
+    const fhFrac = Math.cos(state.thetaRad * 0.5);
+    const arrowLen = 14 + 39 * fhFrac;
+    drawArrow(
+      cx, cy,
+      cx + arrowLen * Math.cos(phi),
+      cy - arrowLen * Math.sin(phi),
+      INK, 2.3, 7.2
+    );
+
+    const hubG = ctx.createRadialGradient(cx - 2, cy - 2, 1, cx, cy, 7.2);
+    hubG.addColorStop(0, "#FFFFFF");
+    hubG.addColorStop(1, "#798491");
+    ctx.fillStyle = hubG;
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.25;
+    ctx.beginPath();
+    ctx.arc(cx, cy, 6.8, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = "#2E353E";
+    ctx.fillRect(cx - 1.3, cy - 7.0, 2.6, 2.8);
+
+    ctx.font = `700 10.5px ${SERIF}`;
+    ctx.fillStyle = BLUE;
+    ctx.textAlign = "left";
+    ctx.fillText("U", cx - 44, cy - 31);
+    ctx.fillStyle = RED;
+    ctx.textAlign = "right";
+    ctx.fillText("L", cx + 44, cy - 31);
+
+    drawRichMathText(
+      `θ=${formatAngleShort(state.thetaDeg)}`,
+      cx, cy + 50, 11.5, state.regimeColor, "700", "normal", "center"
+    );
+    ctx.restore();
+
+    drawMachinedSubLensBezel(cx, cy, r);
+
+    ctx.fillStyle = INK;
+    ctx.font = `600 13.5px ${SERIF}`;
+    ctx.textAlign = "center";
+    ctx.fillText("Plan: U, L & θ", cx, cy - r - 11);
+  }
+
+  // =========================================================================
+  // HELPER — Sub-Lens Right: Top-Down 20-Mesh Screen & Spiral Path (3D Exact Vec)
+  // =========================================================================
+  function renderSpiralPathSubLens(state, cx, cy, r) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    const meshBg = ctx.createRadialGradient(cx - 16, cy - 18, 6, cx, cy, r);
+    meshBg.addColorStop(0.0, "#F9F8F4");
+    meshBg.addColorStop(0.75, "#ECEAE3");
+    meshBg.addColorStop(1.0, "#D3D1C9");
+    ctx.fillStyle = meshBg;
+    ctx.fill();
+    ctx.clip();
+
+    // Woven 20-mesh stainless wire cloth micro-grid texture
+    for (let d = -r; d <= r; d += 5.5) {
+      ctx.strokeStyle = "rgba(80,88,98,0.16)";
+      ctx.lineWidth = 0.7;
+      ctx.beginPath();
+      ctx.moveTo(cx + d, cy - r); ctx.lineTo(cx + d, cy + r);
+      ctx.moveTo(cx - r, cy + d); ctx.lineTo(cx + r, cy + d);
+      ctx.stroke();
+      ctx.strokeStyle = "rgba(255,255,255,0.22)";
+      ctx.lineWidth = 0.45;
+      ctx.beginPath();
+      ctx.moveTo(cx + d + 0.8, cy - r); ctx.lineTo(cx + d + 0.8, cy + r);
+      ctx.stroke();
+    }
+
+    ctx.strokeStyle = "rgba(70,76,84,0.26)";
+    ctx.lineWidth = 0.9;
+    [r * 0.35, r * 0.70, r * 0.94].forEach(gr => {
+      ctx.beginPath();
+      ctx.arc(cx, cy, gr, 0, Math.PI * 2);
+      ctx.stroke();
+    });
+
+    // Flanged right oversize tangential discharge spout notch (matches Overview!)
+    ctx.fillStyle = "rgba(217,155,22,0.26)";
+    ctx.fillRect(cx + r - 12, cy - 11, 14, 22);
+    ctx.strokeStyle = AMBER;
+    ctx.lineWidth = 1.4;
+    ctx.strokeRect(cx + r - 12, cy - 11, 14, 22);
+    ctx.fillStyle = "#5B6470";
+    ctx.fillRect(cx + r - 3, cy - 13, 3.5, 2.5);
+    ctx.fillRect(cx + r - 3, cy + 10.5, 3.5, 2.5);
+
+    const vr = state.vRadNorm;
+    const vt = state.vTanNorm;
+    const vMag = Math.max(1e-6, Math.hypot(vr, vt));
+    const dirR = vr / vMag;
+    const dirT = vt / vMag;
+
+    const pathCol = state.regimeColor;
+    const stepLen = 0.045;
+    const nSteps = 56;
+    const rStartNorm = dirR < 0.05 ? 0.62 : 0.10;
+
+    for (let k = 0; k < 2; k++) {
+      let rn = rStartNorm;
+      let ang = k * Math.PI + state.psiU * 0.12;
+      ctx.beginPath();
+      for (let i = 0; i <= nSteps; i++) {
+        const px = cx + rn * (r - 6) * Math.cos(ang);
+        const py = cy - rn * (r - 6) * Math.sin(ang);
+        if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+        rn = Math.max(0.18, Math.min(0.95, rn + dirR * stepLen * 0.56));
+        ang += (dirT * stepLen * 1.15) / Math.max(0.28, rn);
+      }
+      ctx.strokeStyle = pathCol;
+      ctx.lineWidth = k === 0 ? 2.15 : 1.3;
+      ctx.globalAlpha = k === 0 ? 0.90 : 0.45;
+      ctx.stroke();
+    }
+    ctx.globalAlpha = 1.0;
+
+    for (const s of PARTICLES.spiralSeeds) {
+      const p = (s.phase0 + state.t * 0.45) % 1;
+      const whole = Math.floor(p * nSteps);
+      let rn = rStartNorm;
+      let ang = s.ang0 + state.psiU * 0.12;
+      for (let i = 0; i < whole; i++) {
+        rn = Math.max(0.18, Math.min(0.95, rn + dirR * stepLen * 0.56));
+        ang += (dirT * stepLen * 1.15) / Math.max(0.28, rn);
+      }
+      const px = cx + rn * (r - 6) * Math.cos(ang);
+      const py = cy - rn * (r - 6) * Math.sin(ang);
+      const pg = ctx.createRadialGradient(px - 1, py - 1, 0.4, px, py, 3.6);
+      pg.addColorStop(0, "#FFE088");
+      pg.addColorStop(0.55, AMBER);
+      pg.addColorStop(1, "#7F5406");
+      ctx.fillStyle = pg;
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 0.85;
+      ctx.beginPath();
+      ctx.arc(px, py, 3.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+
+    const nutG = ctx.createRadialGradient(cx - 1.5, cy - 1.5, 0.8, cx, cy, 5.8);
+    nutG.addColorStop(0, "#FFFFFF");
+    nutG.addColorStop(0.65, "#9BA5B2");
+    nutG.addColorStop(1, "#4C5560");
+    ctx.fillStyle = nutG;
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.05;
+    ctx.beginPath();
+    ctx.arc(cx, cy, 5.6, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    const modeTag = state.vRadNorm > 0.00018
+      ? (state.liftOffActive ? "Outward spiral" : "Fast sweep")
+      : (state.vRadNorm > 0 ? "Closing spiral" : "Retention stall");
+    ctx.fillStyle = state.regimeColor;
+    ctx.font = `700 10.5px ${SERIF}`;
+    ctx.textAlign = "center";
+    ctx.fillText(modeTag, cx, cy + 50);
+
+    ctx.restore();
+
+    drawMachinedSubLensBezel(cx, cy, r);
+
+    ctx.fillStyle = INK;
+    ctx.font = `600 13.5px ${SERIF}`;
+    ctx.textAlign = "center";
+    // === PATCH: en renderSpiralPathSubLens(), cambiar el titulo ===
+    ctx.fillText("Deck: Spiral Path", cx, cy - r - 11);
+  }
+
+  // Clean floating CAD label (no white background box; subtle glyph-contour halo only)
+  function drawCrispCutawayLabel(text, x, y, px, color, weight = "700", align = "left") {
+    const tokens = parseRichTokens(text);
+    const baseFont = `normal ${weight} ${px}px ${SERIF}`;
+    const scriptFont = `normal ${weight} ${Math.round(px * 0.68)}px ${SERIF}`;
+    let cx = x;
+    if (align !== "left") {
+      const w = measureRichText(text, px, weight, "normal");
+      cx = align === "center" ? x - w * 0.5 : x - w;
+    }
+    ctx.save();
+    ctx.textAlign = "left";
+    ctx.lineJoin = "round";
+    ctx.miterLimit = 2;
+    ctx.strokeStyle = "rgba(235, 240, 245, 0.82)";
+    ctx.lineWidth = 2.6;
+    let hx = cx;
+    for (const tk of tokens) {
+      const isText = tk.type === "text";
+      const dy = isText ? 0 : (tk.type === "sub" ? px * 0.22 : -px * 0.34);
+      ctx.font = isText ? baseFont : scriptFont;
+      ctx.strokeText(tk.val, hx, y + dy);
+      hx += ctx.measureText(tk.val).width;
+    }
+    ctx.restore();
+    drawRichMathText(text, x, y, px, color, weight, "normal", align);
+  }
+
+  // Exact inner dome ceiling Y (cubic bezier fit) so hopping pellets never clip through dome steel
+  function evalInnerDomeCeilingY(xAbs) {
+    const t = Math.max(0, Math.min(1, xAbs / 150));
+    return -226 + 26 * Math.pow(t, 2.35);
+  }
+
+  // Exact inner lower dished fines pan floor Y so falling blue fines funnel smoothly into spout
+  function evalInnerPanFloorY(xAbs) {
+    if (xAbs <= 74) return -107;
+    if (xAbs <= 136) return -107 - 11 * Math.pow((xAbs - 74) / 62, 1.35);
+    return -118 - 24 * Math.pow(Math.min(1, (xAbs - 136) / 14), 1.5);
+  }
+
+  // =========================================================================
+  // BANDA 3 — HYPER-REALISTIC AXIAL CUTAWAY LENS (1:1 MATCH WITH OVERVIEW)
+  // =========================================================================
+  // === PATCH: reemplazar funcion renderDetailCutaway() (+ 3 helpers exclusivos del núcleo motriz) ===
+  function drawDriveCoreRollerBearing(by) {
+    ctx.save();
+    [-25.5, 25.5].forEach(bxSide => {
+      const w = 22.0;
+      const h = 19.0;
+      const x0 = bxSide - w * 0.5;
+      const y0 = by - h * 0.5;
+      const dir = Math.sign(bxSide);
+
+      ctx.fillStyle = "#181D23";
+      ctx.fillRect(x0 - 1.2, y0 - 1.8, w + 2.4, h + 3.6);
+
+      const raceG = ctx.createLinearGradient(0, y0, 0, y0 + h);
+      raceG.addColorStop(0.00, "#6E7884");
+      raceG.addColorStop(0.24, "#E7EDF3");
+      raceG.addColorStop(0.50, "#FFFFFF");
+      raceG.addColorStop(0.76, "#9AA5B2");
+      raceG.addColorStop(1.00, "#4F5863");
+      ctx.fillStyle = raceG;
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 1.15;
+      ctx.fillRect(x0, y0, w, 4.2);
+      ctx.strokeRect(x0, y0, w, 4.2);
+      ctx.fillRect(x0, y0 + h - 4.2, w, 4.2);
+      ctx.strokeRect(x0, y0 + h - 4.2, w, 4.2);
+
+      ctx.fillStyle = "#2A313A";
+      ctx.fillRect(x0 + 0.8, y0 + 4.2, w - 1.6, h - 8.4);
+
+      ctx.fillStyle = "#D4A843";
+      ctx.strokeStyle = "#5B410B";
+      ctx.lineWidth = 0.7;
+      ctx.fillRect(x0 + 2.2, by - 4.4, 2.2, 8.8);
+      ctx.fillRect(x0 + w - 4.4, by - 4.4, 2.2, 8.8);
+
+      const rW = 8.4;
+      const rH = h - 9.0;
+      const rX = bxSide - rW * 0.5;
+      const rY = by - rH * 0.5;
+      const rolG = ctx.createLinearGradient(rX, rY, rX + rW, rY);
+      rolG.addColorStop(0.00, "#505A66");
+      rolG.addColorStop(0.28, "#F1F6FA");
+      rolG.addColorStop(0.46, "#FFFFFF");
+      rolG.addColorStop(0.78, "#8A94A0");
+      rolG.addColorStop(1.00, "#3D454F");
+      ctx.fillStyle = rolG;
+      ctx.strokeStyle = "#1A2026";
+      ctx.lineWidth = 0.9;
+      ctx.beginPath();
+      ctx.roundRect(rX, rY, rW, rH, 2.6);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = "#E6BF5E";
+      ctx.beginPath();
+      ctx.arc(bxSide, by, 1.35, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "rgba(255,255,255,0.92)";
+      ctx.fillRect(rX + 1.8, rY + 1.5, 1.4, rH - 3.0);
+
+      const sealX = dir > 0 ? x0 + w - 1.5 : x0 - 3.2;
+      ctx.fillStyle = "#1D2228";
+      ctx.strokeStyle = "#0F1216";
+      ctx.lineWidth = 0.7;
+      ctx.fillRect(sealX, y0 + 2.5, 4.7, h - 5.0);
+      ctx.strokeRect(sealX, y0 + 2.5, 4.7, h - 5.0);
+      ctx.fillStyle = "#C3CBD5";
+      ctx.beginPath();
+      ctx.arc(sealX + 2.3, by, 0.9, 0, Math.PI * 2);
+      ctx.fill();
+    });
+    ctx.restore();
+  }
+
+  function drawSplitEccentricWeight(cx, cy, psi, colorHex, lightHex, darkHex, plateShade, labelText, rPx, isFrontPass) {
+    const sinP = Math.sin(psi);
+    const inFront = sinP >= 0;
+    if (inFront !== isFrontPass) return;
+
+    const cosP = Math.cos(psi);
+    const massX = cx + rPx * cosP;
+    const depth = 0.86 + 0.14 * sinP;
+    const sgnSide = cosP >= 0 ? 1 : -1;
+
+    ctx.save();
+
+    // 1. Forged offset bracket arm + CNC lightening pocket
+    const armLeft = Math.min(cx, massX);
+    const armW = Math.abs(massX - cx);
+    const armH = 18.0 * depth;
+    if (armW > 4) {
+      const armG = ctx.createLinearGradient(0, cy - armH * 0.5, 0, cy + armH * 0.5);
+      armG.addColorStop(0.00, inFront ? "#EBF0F5" : "#97A1AE");
+      armG.addColorStop(0.32, inFront ? "#B8C2CD" : "#77818D");
+      armG.addColorStop(0.75, inFront ? "#808A96" : "#565F6A");
+      armG.addColorStop(1.00, inFront ? "#565F6A" : "#3A414A");
+      ctx.fillStyle = armG;
+      ctx.strokeStyle = inFront ? INK : "#2C333B";
+      ctx.lineWidth = 1.35;
+      ctx.beginPath();
+      ctx.roundRect(armLeft, cy - armH * 0.5, armW, armH, 3.0);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.strokeStyle = inFront ? "rgba(255,255,255,0.72)" : "rgba(255,255,255,0.24)";
+      ctx.lineWidth = 1.1;
+      ctx.beginPath();
+      ctx.moveTo(armLeft + 4, cy - armH * 0.5 + 1.5);
+      ctx.lineTo(armLeft + armW - 4, cy - armH * 0.5 + 1.5);
+      ctx.stroke();
+
+      if (armW > 26) {
+        const pH = armH * 0.44;
+        ctx.fillStyle = inFront ? "rgba(32,38,46,0.34)" : "rgba(16,20,26,0.44)";
+        ctx.strokeStyle = inFront ? "rgba(255,255,255,0.32)" : "rgba(255,255,255,0.10)";
+        ctx.lineWidth = 0.85;
+        ctx.beginPath();
+        ctx.roundRect(armLeft + 11, cy - pH * 0.5, armW - 22, pH, 2.2);
+        ctx.fill();
+        ctx.stroke();
+      }
+    }
+
+    // 2. Two-piece split clamping hub collar + pinch slit + M12 socket cap screws
+    const collarW = 30.0;
+    const collarH = 26.0 * depth;
+    ctx.fillStyle = makeStainlessGrad(cx - collarW * 0.5, cx + collarW * 0.5, !inFront);
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.35;
+    ctx.beginPath();
+    ctx.roundRect(cx - collarW * 0.5, cy - collarH * 0.5, collarW, collarH, 3.2);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = "#2A3038";
+    ctx.fillRect(cx - collarW * 0.42, cy - 1.3, collarW * 0.84, 2.6);
+    if (inFront) {
+      [-9.0, 9.0].forEach(ex => {
+        const boltG = ctx.createRadialGradient(cx + ex - 0.8, cy - collarH * 0.28 - 0.8, 0.4, cx + ex, cy - collarH * 0.28, 3.2);
+        boltG.addColorStop(0, "#FFFFFF");
+        boltG.addColorStop(0.55, "#B0BAC6");
+        boltG.addColorStop(1, "#4E5763");
+        ctx.fillStyle = boltG;
+        ctx.strokeStyle = INK;
+        ctx.lineWidth = 0.8;
+        ctx.beginPath();
+        ctx.arc(cx + ex, cy - collarH * 0.28, 2.8, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = "#262C34";
+        ctx.fillRect(cx + ex - 1.1, cy - collarH * 0.28 - 1.1, 2.2, 2.2);
+      });
+      ctx.strokeStyle = "rgba(255,255,255,0.58)";
+      ctx.lineWidth = 1.0;
+      ctx.beginPath();
+      ctx.moveTo(cx - collarW * 0.42, cy - collarH * 0.5 + 1.4);
+      ctx.lineTo(cx + collarW * 0.42, cy - collarH * 0.5 + 1.4);
+      ctx.stroke();
+    }
+
+    // 3. Stacked dual-plate cast eccentric sector mass (fixed block + bolt-on trim plate)
+    const blockW = 48.0 * (0.72 + 0.28 * Math.abs(cosP));
+    const blockH = 42.0 * depth;
+    const bx = massX - blockW * 0.5;
+    const by = cy - blockH * 0.5;
+    const sideShift = -sgnSide * 4.8 * (0.28 + 0.72 * Math.abs(sinP));
+
+    if (inFront) {
+      ctx.fillStyle = "rgba(14,18,24,0.22)";
+      ctx.beginPath();
+      ctx.roundRect(bx + 3.0, by + 4.0, blockW, blockH, 7.0);
+      ctx.fill();
+    }
+
+    ctx.fillStyle = darkHex;
+    ctx.strokeStyle = "#14181D";
+    ctx.lineWidth = 1.15;
+    ctx.beginPath();
+    ctx.roundRect(bx + sideShift, by + 2.2, blockW, blockH, 7.0);
+    ctx.fill();
+    ctx.stroke();
+
+    const bGrad = ctx.createLinearGradient(bx, by, bx + blockW, by + blockH);
+    bGrad.addColorStop(0.00, lightHex);
+    bGrad.addColorStop(0.24, colorHex);
+    bGrad.addColorStop(0.76, colorHex);
+    bGrad.addColorStop(1.00, darkHex);
+    ctx.fillStyle = bGrad;
+    ctx.strokeStyle = inFront ? INK : "#2A3038";
+    ctx.lineWidth = inFront ? 1.85 : 1.35;
+    ctx.beginPath();
+    ctx.roundRect(bx, by, blockW, blockH, 7.0);
+    ctx.fill();
+    ctx.stroke();
+
+    const seamY = cy + blockH * 0.14;
+    ctx.fillStyle = plateShade;
+    ctx.save();
+    ctx.beginPath();
+    ctx.roundRect(bx + 1.0, by + 1.0, blockW - 2.0, blockH - 2.0, 6.2);
+    ctx.clip();
+    ctx.fillRect(bx, seamY, blockW, blockH * 0.5);
+    ctx.fillStyle = "rgba(14,18,24,0.34)";
+    ctx.fillRect(bx, seamY - 1.0, blockW, 1.9);
+    ctx.fillStyle = "rgba(255,255,255,0.28)";
+    ctx.fillRect(bx, seamY + 0.9, blockW, 1.0);
+    ctx.restore();
+
+    ctx.strokeStyle = inFront ? "rgba(255,255,255,0.56)" : "rgba(255,255,255,0.22)";
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(bx + 7, by + 2.4);
+    ctx.lineTo(bx + blockW - 7, by + 2.4);
+    ctx.stroke();
+
+    if (blockW > 26) {
+      [-blockW * 0.25, blockW * 0.25].forEach(dxB => {
+        const bxP = massX + dxB;
+        const byP = by + blockH * 0.78;
+        ctx.fillStyle = inFront ? "#E3E9F0" : "#8F99A6";
+        ctx.strokeStyle = "#181C22";
+        ctx.lineWidth = 0.85;
+        ctx.beginPath();
+        ctx.arc(bxP, byP, 2.9 * depth, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = "#2A3038";
+        ctx.beginPath();
+        ctx.arc(bxP, byP, 1.15 * depth, 0, Math.PI * 2);
+        ctx.fill();
+      });
+    }
+
+    if (blockW > 22) {
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.font = `700 ${Math.round(18.5 * depth)}px ${SERIF}`;
+      ctx.fillStyle = "rgba(14,18,24,0.44)";
+      ctx.fillText(labelText, massX + 0.8, cy - 4.0);
+      ctx.fillStyle = "#FFFFFF";
+      ctx.fillText(labelText, massX, cy - 4.8);
+    }
+
+    ctx.restore();
+  }
+
+  function drawLeadAngleProtractor(cy, rx, ry, psiU, psiL, thetaDeg, regimeColor, isFrontPass) {
+    const startAng = isFrontPass ? 0 : Math.PI;
+    const endAng = isFrontPass ? Math.PI : Math.PI * 2;
+    const bandH = 10.0;
+
+    ctx.save();
+    const rimG = ctx.createLinearGradient(-rx, 0, rx, 0);
+    if (isFrontPass) {
+      rimG.addColorStop(0.00, "#7E6733");
+      rimG.addColorStop(0.24, "#E6CA7A");
+      rimG.addColorStop(0.45, "#F9E6A8");
+      rimG.addColorStop(0.76, "#B99546");
+      rimG.addColorStop(1.00, "#6E582B");
+    } else {
+      rimG.addColorStop(0.00, "#4F4020");
+      rimG.addColorStop(0.50, "#8B7137");
+      rimG.addColorStop(1.00, "#42341A");
+    }
+
+    ctx.fillStyle = rimG;
+    ctx.strokeStyle = "#3E2F10";
+    ctx.lineWidth = 1.15;
+    ctx.beginPath();
+    ctx.ellipse(0, cy, rx, ry, 0, startAng, endAng, false);
+    ctx.ellipse(0, cy + bandH, rx, ry, 0, endAng, startAng, true);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // 0° datum rotates rigidly with U; ticks span 0°..180°
+    for (let deg = 0; deg <= 180; deg += 15) {
+      const a = psiU + (deg * Math.PI) / 180;
+      const sinA = Math.sin(a);
+      if ((sinA >= 0) !== isFrontPass) continue;
+      const tx = rx * Math.cos(a);
+      const ty = cy + ry * sinA;
+      const major = deg % 45 === 0;
+      ctx.strokeStyle = deg === 0 ? BLUE : (isFrontPass ? "#2E230B" : "rgba(40,30,10,0.45)");
+      ctx.lineWidth = major ? 1.85 : 0.95;
+      ctx.beginPath();
+      ctx.moveTo(tx, ty);
+      ctx.lineTo(tx, ty + (major ? bandH * 0.85 : bandH * 0.50));
+      ctx.stroke();
+
+      if (isFrontPass && major && deg <= 90) {
+        ctx.fillStyle = deg === 0 ? "#123A78" : "#2E230B";
+        ctx.font = `700 8.5px ${SERIF}`;
+        ctx.textAlign = "center";
+        ctx.fillText(`${deg}°`, tx, ty + bandH + 7.5);
+      }
+    }
+
+    if (isFrontPass && thetaDeg > 0.5) {
+      const steps = 20;
+      ctx.strokeStyle = regimeColor;
+      ctx.lineWidth = 3.2;
+      ctx.globalAlpha = 0.85;
+      let drawing = false;
+      ctx.beginPath();
+      for (let i = 0; i <= steps; i++) {
+        const a = psiU + ((psiL - psiU) * i) / steps;
+        if (Math.sin(a) >= 0) {
+          const px = rx * Math.cos(a);
+          const py = cy + ry * Math.sin(a) + 2.2;
+          if (!drawing) { ctx.moveTo(px, py); drawing = true; }
+          else ctx.lineTo(px, py);
+        } else {
+          drawing = false;
+        }
+      }
+      ctx.stroke();
+      ctx.globalAlpha = 1.0;
+    }
+
+    const sinL = Math.sin(psiL);
+    if ((sinL >= 0) === isFrontPass) {
+      const lx = rx * Math.cos(psiL);
+      const ly = cy + ry * sinL;
+      ctx.fillStyle = RED;
+      ctx.strokeStyle = "#FFFFFF";
+      ctx.lineWidth = 1.0;
+      ctx.beginPath();
+      ctx.moveTo(lx, ly - 1.5);
+      ctx.lineTo(lx - 5.2, ly + 8.5);
+      ctx.lineTo(lx + 5.2, ly + 8.5);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    }
+
+    ctx.restore();
+  }
+
+  function renderDetailCutaway(state, lensCx, lensCy, lensR) {
+    const L = CFG.lens;
+    const cgY = 772;
+    const dPx = 110;
+    const eccPx = 92;
+    const motorZoom = dPx / L.dPx;
+    const oscX = state.uxVisPx * motorZoom;
+    const oscTilt = state.tiltSlopeVis;
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(lensCx, lensCy + 7, lensR + 2, 0, Math.PI * 2);
+    ctx.fillStyle = "rgba(18, 22, 28, 0.095)";
+    ctx.fill();
+    ctx.restore();
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(lensCx, lensCy, lensR, 0, Math.PI * 2);
+    const lensBg = ctx.createRadialGradient(lensCx - 70, lensCy - 120, 40, lensCx, lensCy, lensR);
+    lensBg.addColorStop(0.00, "#FFFFFF");
+    lensBg.addColorStop(0.55, "#F6F8FB");
+    lensBg.addColorStop(0.88, "#EBEEF3");
+    lensBg.addColorStop(1.00, "#E0E5EC");
+    ctx.fillStyle = lensBg;
+    ctx.fill();
+    ctx.clip();
+
+    ctx.save();
+    ctx.globalAlpha = 0.022;
+    drawKinetiaIsotype(lensCx, cgY, 118, KINETIA_DARK);
+    ctx.restore();
+
+    ctx.fillStyle = MUTED;
+    ctx.font = `italic 600 15.5px ${SERIF}`;
+    ctx.textAlign = "center";
+    ctx.fillText("Drive Core Cutaway · 12× disp.", lensCx, lensCy - 288);
+
+    // 1. Stationary 304L stainless pedestal cutaway bay (matches overview window)
+    const bayHalfW = 286;
+    const bayTop = cgY - 196;
+    const bayBot = cgY + 178;
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.roundRect(lensCx - bayHalfW, bayTop, bayHalfW * 2, bayBot - bayTop, 30);
+    const bayWallG = ctx.createLinearGradient(lensCx - bayHalfW, 0, lensCx + bayHalfW, 0);
+    bayWallG.addColorStop(0.00, "#AEB8C4");
+    bayWallG.addColorStop(0.11, "#DCE3EB");
+    bayWallG.addColorStop(0.32, "#F2F5F8");
+    bayWallG.addColorStop(0.56, "#E7ECF2");
+    bayWallG.addColorStop(0.80, "#C9D3DE");
+    bayWallG.addColorStop(1.00, "#97A2AF");
+    ctx.fillStyle = bayWallG;
+    ctx.fill();
+    ctx.clip();
+
+    drawBrushedSteelGrain(lensCx - bayHalfW, bayTop, bayHalfW * 2, bayBot - bayTop, 0.72);
+
+    ctx.strokeStyle = "rgba(86, 98, 112, 0.14)";
+    ctx.lineWidth = 4.5;
+    [-198, -110, 110, 198].forEach(rx => {
+      ctx.beginPath();
+      ctx.moveTo(lensCx + rx, bayTop);
+      ctx.lineTo(lensCx + rx, bayBot);
+      ctx.stroke();
+    });
+
+    const bayAO = ctx.createRadialGradient(lensCx + oscX * 0.5, cgY, 32, lensCx, cgY, 178);
+    bayAO.addColorStop(0.00, "rgba(18, 26, 36, 0.24)");
+    bayAO.addColorStop(0.58, "rgba(18, 26, 36, 0.10)");
+    bayAO.addColorStop(1.00, "rgba(18, 26, 36, 0.00)");
+    ctx.fillStyle = bayAO;
+    ctx.fillRect(lensCx - bayHalfW, bayTop, bayHalfW * 2, bayBot - bayTop);
+
+    const topSh = ctx.createLinearGradient(0, bayTop, 0, bayTop + 46);
+    topSh.addColorStop(0, "rgba(18, 24, 32, 0.22)");
+    topSh.addColorStop(1, "rgba(18, 24, 32, 0.00)");
+    ctx.fillStyle = topSh;
+    ctx.fillRect(lensCx - bayHalfW, bayTop, bayHalfW * 2, 46);
+    ctx.restore();
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.roundRect(lensCx - bayHalfW, bayTop, bayHalfW * 2, bayBot - bayTop, 30);
+    ctx.strokeStyle = "#2A313A";
+    ctx.lineWidth = 5.0;
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.roundRect(lensCx - bayHalfW - 3.0, bayTop - 3.0, bayHalfW * 2 + 6.0, bayBot - bayTop + 6.0, 32);
+    ctx.strokeStyle = "#7D8794";
+    ctx.lineWidth = 2.4;
+    ctx.stroke();
+
+    [cgY - 92, cgY + 72].forEach(hy => {
+      ctx.fillStyle = makeStainlessGrad(lensCx - bayHalfW - 14, lensCx - bayHalfW - 2, false);
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 1.05;
+      ctx.beginPath();
+      ctx.roundRect(lensCx - bayHalfW - 13, hy - 14, 11, 28, 2.5);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = "#3E4650";
+      ctx.fillRect(lensCx - bayHalfW - 9.2, hy - 16, 3.2, 32);
+    });
+    ctx.restore();
+
+    // 2. Stationary IP66 terminal box & live flexing armored conduit (right flank)
+    const jx = lensCx + 232;
+    const jy = cgY + 22;
+    const jW = 36, jH = 52;
+    const mStubX = lensCx + oscX + 123 * Math.cos(oscTilt) - 34 * Math.sin(oscTilt);
+    const mStubY = cgY + 123 * Math.sin(oscTilt) + 34 * Math.cos(oscTilt);
+
+    ctx.save();
+    const cP0x = mStubX, cP0y = mStubY;
+    const cP1x = mStubX + 54, cP1y = mStubY + 22;
+    const cP2x = jx - 40, cP2y = jy + jH + 14;
+    const cP3x = jx + jW * 0.5, cP3y = jy + jH + 2;
+    ctx.lineCap = "round";
+    ctx.strokeStyle = "#181C22";
+    ctx.lineWidth = 11.5;
+    ctx.beginPath();
+    ctx.moveTo(cP0x, cP0y);
+    ctx.bezierCurveTo(cP1x, cP1y, cP2x, cP2y, cP3x, cP3y);
+    ctx.stroke();
+    ctx.strokeStyle = "#5D6773";
+    ctx.lineWidth = 8.2;
+    ctx.stroke();
+    ctx.setLineDash([2.8, 3.6]);
+    ctx.strokeStyle = "#B8C2CE";
+    ctx.lineWidth = 7.4;
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.strokeStyle = "rgba(255,255,255,0.28)";
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
+    ctx.restore();
+
+    ctx.save();
+    ctx.fillStyle = "rgba(18,22,28,0.20)";
+    ctx.beginPath();
+    ctx.roundRect(jx + 3, jy + 3, jW, jH, 4.0);
+    ctx.fill();
+
+    const jG = ctx.createLinearGradient(jx, jy, jx + jW, jy + jH);
+    jG.addColorStop(0.0, "#75808E");
+    jG.addColorStop(0.45, "#55606D");
+    jG.addColorStop(1.0, "#373F49");
+    ctx.fillStyle = jG;
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.25;
+    ctx.beginPath();
+    ctx.roundRect(jx, jy, jW, jH, 4.0);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = "#8C97A4";
+    ctx.beginPath();
+    ctx.roundRect(jx + 5, jy + 5, jW - 10, jH - 10, 2.2);
+    ctx.fill();
+    [[7, 7], [jW - 7, 7], [7, jH - 7], [jW - 7, jH - 7]].forEach(([dx, dy]) => {
+      ctx.fillStyle = "#242A32";
+      ctx.beginPath();
+      ctx.arc(jx + dx, jy + dy, 1.8, 0, Math.PI * 2);
+      ctx.fill();
+    });
+    ctx.fillStyle = "#D4A843";
+    ctx.strokeStyle = "#4A3509";
+    ctx.lineWidth = 1.0;
+    ctx.fillRect(jx + jW * 0.5 - 5.5, jy + jH, 11, 7.5);
+    ctx.strokeRect(jx + jW * 0.5 - 5.5, jy + jH, 11, 7.5);
+    ctx.fillStyle = "#1E242B";
+    ctx.font = `700 8.5px ${SERIF}`;
+    ctx.textAlign = "center";
+    ctx.fillText("IP66", jx + jW * 0.5, jy + jH * 0.5 + 3);
+    ctx.restore();
+
+    // 3. Oscillating rigid-body drive-core assembly
+    ctx.save();
+    ctx.translate(lensCx + oscX, cgY);
+    ctx.rotate(oscTilt);
+
+    // 3A. Upper bolted mounting flange (underside of suspended fines pan)
+    const flY = -168;
+    const flH = 15;
+    const flHalf = 186;
+
+    ctx.beginPath();
+    ctx.moveTo(-148, flY - 12);
+    ctx.lineTo(148, flY - 12);
+    ctx.lineTo(flHalf - 10, flY);
+    ctx.lineTo(-flHalf + 10, flY);
+    ctx.closePath();
+    ctx.fillStyle = makeStainlessGrad(-156, 156, false);
+    ctx.fill();
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.25;
+    ctx.stroke();
+
+    ctx.fillStyle = makeStainlessGrad(-flHalf, flHalf, false);
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.35;
+    ctx.beginPath();
+    ctx.roundRect(-flHalf, flY, flHalf * 2, flH, 2.2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.strokeStyle = "rgba(255,255,255,0.68)";
+    ctx.lineWidth = 1.0;
+    ctx.beginPath();
+    ctx.moveTo(-flHalf + 4, flY + 1.8);
+    ctx.lineTo(flHalf - 4, flY + 1.8);
+    ctx.stroke();
+
+    ctx.fillStyle = "#22272E";
+    ctx.fillRect(-142, flY + flH, 284, 3.0);
+    [-162, -124, -84, -44, 44, 84, 124, 162].forEach(bx => {
+      ctx.fillStyle = "#5C6570";
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 0.85;
+      ctx.fillRect(bx - 5.2, flY + flH - 4.0, 10.4, 5.2);
+      ctx.strokeRect(bx - 5.2, flY + flH - 4.0, 10.4, 5.2);
+      ctx.fillStyle = "#D4DCE4";
+      ctx.fillRect(bx - 6.6, flY + flH + 1.2, 13.2, 2.2);
+    });
+
+    [-1, 1].forEach(sgn => {
+      ctx.beginPath();
+      ctx.moveTo(sgn * 136, flY + flH + 2.5);
+      ctx.lineTo(sgn * 104, flY + flH + 2.5);
+      ctx.lineTo(sgn * 94, -82);
+      ctx.lineTo(sgn * 108, -82);
+      ctx.closePath();
+      ctx.fillStyle = sgn < 0 ? "#BFC9D4" : "#7D8794";
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 1.15;
+      ctx.fill();
+      ctx.stroke();
+    });
+
+    // 3B. Brass protractor collar — BACK half
+    drawLeadAngleProtractor(146, 88, 12, state.psiU, state.psiL, state.thetaDeg, state.regimeColor, false);
+
+    // 3C. Eccentric counterweights U & L — BACK pass
+    drawSplitEccentricWeight(0, -dPx, state.psiU, BLUE, "#6BA8F7", "#123871", "rgba(14,42,88,0.34)", "U", eccPx, false);
+    drawSplitEccentricWeight(0, dPx, state.psiL, RED, "#F1776E", "#78150F", "rgba(96,16,12,0.34)", "L", eccPx, false);
+
+    // 3D. 1.5 kW 4-pole vertical vibratory motor cutaway
+    const mTop = -72;
+    const mBot = 72;
+    const mHalfW = 108;
+
+    for (let fy = mTop + 9; fy <= mBot - 9; fy += 10.5) {
+      [-1, 1].forEach(sgn => {
+        const fx0 = sgn < 0 ? -mHalfW - 17 : mHalfW - 1;
+        const finG = ctx.createLinearGradient(0, fy - 3.2, 0, fy + 3.2);
+        finG.addColorStop(0.00, sgn < 0 ? "#7E8FA2" : "#566373");
+        finG.addColorStop(0.45, sgn < 0 ? "#4C5C6E" : "#34404F");
+        finG.addColorStop(1.00, "#192028");
+        ctx.fillStyle = finG;
+        ctx.strokeStyle = "#14191F";
+        ctx.lineWidth = 0.95;
+        ctx.beginPath();
+        ctx.roundRect(fx0, fy - 2.8, 18, 5.6, 1.4);
+        ctx.fill();
+        ctx.stroke();
+        ctx.strokeStyle = sgn < 0 ? "rgba(235,244,252,0.46)" : "rgba(200,214,228,0.22)";
+        ctx.lineWidth = 0.85;
+        ctx.beginPath();
+        ctx.moveTo(fx0 + 2, fy - 1.6);
+        ctx.lineTo(fx0 + 16, fy - 1.6);
+        ctx.stroke();
+      });
+    }
+
+    const mBodyG = ctx.createLinearGradient(-mHalfW, 0, mHalfW, 0);
+    mBodyG.addColorStop(0.00, "#212A35");
+    mBodyG.addColorStop(0.20, "#5B6C80");
+    mBodyG.addColorStop(0.36, "#6A7C92");
+    mBodyG.addColorStop(0.68, "#3B4959");
+    mBodyG.addColorStop(1.00, "#1B222A");
+    ctx.fillStyle = mBodyG;
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.roundRect(-mHalfW, mTop, mHalfW * 2, mBot - mTop, 3.0);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = "#485463";
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.1;
+    ctx.fillRect(mHalfW - 1, 24, 15, 20);
+    ctx.strokeRect(mHalfW - 1, 24, 15, 20);
+    ctx.fillStyle = "#D4A843";
+    ctx.fillRect(mHalfW + 10, 29, 7, 10);
+    ctx.strokeRect(mHalfW + 10, 29, 7, 10);
+
+    ctx.fillStyle = "#161B21";
+    ctx.fillRect(-mHalfW + 10, mTop + 8, (mHalfW - 10) * 2, mBot - mTop - 16);
+
+    const drawStatorStack = (sx0, sw, isRight) => {
+      const sY = mTop + 26;
+      const sH = mBot - mTop - 52;
+      const sG = ctx.createLinearGradient(sx0, 0, sx0 + sw, 0);
+      sG.addColorStop(0.0, "#757F8B");
+      sG.addColorStop(0.45, "#D2DAE3");
+      sG.addColorStop(1.0, "#5E6772");
+      ctx.fillStyle = sG;
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 1.25;
+      ctx.fillRect(sx0, sY, sw, sH);
+      ctx.strokeRect(sx0, sY, sw, sH);
+
+      ctx.strokeStyle = "rgba(26,32,40,0.34)";
+      ctx.lineWidth = 0.8;
+      for (let ly = sY + 3.2; ly <= sY + sH - 2.5; ly += 3.2) {
+        ctx.beginPath();
+        ctx.moveTo(sx0 + 1, ly);
+        ctx.lineTo(sx0 + sw - 1, ly);
+        ctx.stroke();
+      }
+      const gapX = isRight ? sx0 : sx0 + sw - 6.5;
+      ctx.fillStyle = "#F0E5C8";
+      ctx.fillRect(gapX, sY + 1, 6.5, sH - 2);
+      ctx.fillStyle = "#2E353E";
+      ctx.fillRect(isRight ? sx0 + 2.5 : sx0 + sw - 5.2, sY + 1, 2.7, sH - 2);
+    };
+    drawStatorStack(-mHalfW + 14, 48, false);
+    drawStatorStack(mHalfW - 62, 48, true);
+
+    const drawCopperEndTurn = (wx, wy, w, h) => {
+      const cuG = ctx.createLinearGradient(wx, wy, wx, wy + h);
+      cuG.addColorStop(0.00, "#FCE0B4");
+      cuG.addColorStop(0.28, "#DF833D");
+      cuG.addColorStop(0.66, "#A64A18");
+      cuG.addColorStop(1.00, "#5B250B");
+      ctx.fillStyle = cuG;
+      ctx.strokeStyle = "#421B08";
+      ctx.lineWidth = 1.0;
+      ctx.beginPath();
+      ctx.roundRect(wx, wy, w, h, h * 0.48);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.save();
+      ctx.beginPath();
+      ctx.roundRect(wx, wy, w, h, h * 0.48);
+      ctx.clip();
+      for (let i = 0; i < 6; i++) {
+        const sxOff = wx + 5 + i * ((w - 10) / 5);
+        ctx.strokeStyle = i % 2 === 0 ? "rgba(255,228,188,0.68)" : "rgba(74,28,8,0.48)";
+        ctx.lineWidth = 1.25;
+        ctx.beginPath();
+        ctx.moveTo(sxOff - 3, wy);
+        ctx.quadraticCurveTo(sxOff + 3, wy + h * 0.5, sxOff - 1, wy + h);
+        ctx.stroke();
+      }
+      ctx.fillStyle = "rgba(244, 240, 228, 0.85)";
+      ctx.fillRect(wx + w * 0.28, wy, 2.2, h);
+      ctx.fillRect(wx + w * 0.68, wy, 2.2, h);
+      ctx.restore();
+    };
+    drawCopperEndTurn(-86, mTop + 10, 38, 17);
+    drawCopperEndTurn(48, mTop + 10, 38, 17);
+    drawCopperEndTurn(-86, mBot - 27, 38, 17);
+    drawCopperEndTurn(48, mBot - 27, 38, 17);
+
+    // Squirrel-cage rotor core + skewed copper/bronze bars + cast cooling fan vanes
+    const rHalf = 39;
+    const rTop = mTop + 26;
+    const rH = mBot - mTop - 52;
+    const rotG = ctx.createLinearGradient(-rHalf, 0, rHalf, 0);
+    rotG.addColorStop(0.00, "#59636F");
+    rotG.addColorStop(0.28, "#DFE6EE");
+    rotG.addColorStop(0.45, "#FFFFFF");
+    rotG.addColorStop(0.76, "#8D97A3");
+    rotG.addColorStop(1.00, "#47505A");
+    ctx.fillStyle = rotG;
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.3;
+    ctx.fillRect(-rHalf, rTop, rHalf * 2, rH);
+    ctx.strokeRect(-rHalf, rTop, rHalf * 2, rH);
+
+    ctx.strokeStyle = "rgba(28,34,42,0.22)";
+    ctx.lineWidth = 0.7;
+    for (let ly = rTop + 3.5; ly < rTop + rH; ly += 3.5) {
+      ctx.beginPath();
+      ctx.moveTo(-rHalf + 1, ly);
+      ctx.lineTo(rHalf - 1, ly);
+      ctx.stroke();
+    }
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(-rHalf + 1, rTop + 1, rHalf * 2 - 2, rH - 2);
+    ctx.clip();
+    const nBars = 12;
+    for (let i = 0; i < nBars; i++) {
+      const barAng = state.psiU + (i * Math.PI * 2) / nBars;
+      const cosB = Math.cos(barAng);
+      if (cosB <= 0) continue;
+      const xTop = Math.sin(barAng) * (rHalf - 2);
+      const xBot = Math.sin(barAng + 0.16) * (rHalf - 2);
+      ctx.strokeStyle = cosB > 0.65 ? "#D98A42" : "#9E5E26";
+      ctx.lineWidth = 3.2 * (0.45 + 0.55 * cosB);
+      ctx.beginPath();
+      ctx.moveTo(xTop, rTop);
+      ctx.lineTo(xBot, rTop + rH);
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    [-1, 1].forEach(sgn => {
+      const ry = sgn < 0 ? rTop - 7.5 : rTop + rH;
+      ctx.fillStyle = makeStainlessGrad(-rHalf, rHalf, false);
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 1.1;
+      ctx.fillRect(-rHalf, ry, rHalf * 2, 7.5);
+      ctx.strokeRect(-rHalf, ry, rHalf * 2, 7.5);
+      for (let i = 0; i < 8; i++) {
+        const va = state.psiU + (i * Math.PI * 2) / 8;
+        if (Math.cos(va) <= 0) continue;
+        const vx = Math.sin(va) * (rHalf - 5);
+        ctx.fillStyle = "#5F6975";
+        ctx.strokeStyle = INK;
+        ctx.lineWidth = 0.7;
+        ctx.fillRect(vx - 2.2, sgn < 0 ? ry - 6.0 : ry + 7.5, 4.4, 6.0);
+        ctx.strokeRect(vx - 2.2, sgn < 0 ? ry - 6.0 : ry + 7.5, 4.4, 6.0);
+      }
+    });
+
+    // Stepped 4140 alloy shaft + rotating keyways + circlips + retainer bolts
+    const shHalf = 11.2;
+    const shG = ctx.createLinearGradient(-shHalf, 0, shHalf, 0);
+    shG.addColorStop(0.00, "#626C78");
+    shG.addColorStop(0.28, "#F2F6FA");
+    shG.addColorStop(0.42, "#FFFFFF");
+    shG.addColorStop(0.72, "#97A1AE");
+    shG.addColorStop(1.00, "#464F5A");
+    ctx.fillStyle = shG;
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.45;
+    ctx.fillRect(-shHalf, -140, shHalf * 2, 280);
+    ctx.strokeRect(-shHalf, -140, shHalf * 2, 280);
+
+    [-86, 82].forEach(sy => {
+      ctx.fillStyle = "#8C97A4";
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 1.0;
+      ctx.fillRect(-shHalf - 2.2, sy, (shHalf + 2.2) * 2, 4.0);
+      ctx.strokeRect(-shHalf - 2.2, sy, (shHalf + 2.2) * 2, 4.0);
+    });
+
+    const kwX = Math.sin(state.psiU) * 6.5;
+    if (Math.cos(state.psiU) > -0.15) {
+      ctx.fillStyle = "#3E4650";
+      ctx.fillRect(kwX - 1.9, -131, 3.8, 12);
+      ctx.fillRect(kwX - 1.9, 119, 3.8, 12);
+    }
+
+    ctx.fillStyle = "#242A32";
+    [-91, 89].forEach(cyClip => ctx.fillRect(-shHalf - 3.2, cyClip, (shHalf + 3.2) * 2, 2.8));
+    [[-143, -148], [140, 143]].forEach(([wyWash, wyBolt]) => {
+      ctx.fillStyle = "#CFD7E0";
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 0.9;
+      ctx.fillRect(-13.5, wyWash, 27, 3.2);
+      ctx.strokeRect(-13.5, wyWash, 27, 3.2);
+      ctx.fillStyle = makeStainlessGrad(-8, 8, false);
+      ctx.fillRect(-7.5, wyBolt, 15, 5.2);
+      ctx.strokeRect(-7.5, wyBolt, 15, 5.2);
+    });
+
+    [[mTop - 10, 12], [mBot - 2, 12]].forEach(([ey, eh]) => {
+      ctx.fillStyle = makeStainlessGrad(-mHalfW - 2, mHalfW + 2, false);
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 1.45;
+      ctx.beginPath();
+      ctx.roundRect(-mHalfW - 2, ey, (mHalfW + 2) * 2, eh, 2.5);
+      ctx.fill();
+      ctx.stroke();
+
+      [-94, 94].forEach(tx => {
+        ctx.fillStyle = "#525C68";
+        ctx.strokeStyle = INK;
+        ctx.lineWidth = 0.9;
+        ctx.fillRect(tx - 4.2, ey + 2.5, 8.4, 7.0);
+        ctx.strokeRect(tx - 4.2, ey + 2.5, 8.4, 7.0);
+      });
+    });
+
+    [[-85, 13], [72, 13]].forEach(([sy, sh]) => {
+      ctx.fillStyle = makeStainlessGrad(-41, 41, false);
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 1.25;
+      ctx.fillRect(-41, sy, 82, sh);
+      ctx.strokeRect(-41, sy, 82, sh);
+      ctx.fillStyle = "#D4A843";
+      ctx.strokeStyle = "#4A3509";
+      ctx.lineWidth = 0.8;
+      ctx.fillRect(-48, sy + 4.0, 7.0, 4.4);
+      ctx.strokeRect(-48, sy + 4.0, 7.0, 4.4);
+    });
+
+    drawDriveCoreRollerBearing(mTop + 1.5);
+    drawDriveCoreRollerBearing(mBot - 1.5);
+
+    [-94, 94].forEach(tx => {
+      ctx.fillStyle = "rgba(180,192,204,0.65)";
+      ctx.strokeStyle = "#2E353E";
+      ctx.lineWidth = 0.8;
+      ctx.fillRect(tx - 2.0, mTop - 10, 4.0, mBot - mTop + 20);
+      ctx.strokeRect(tx - 2.0, mTop - 10, 4.0, mBot - mTop + 20);
+    });
+
+    // Brushed brass motor nameplate
+    ctx.save();
+    ctx.fillStyle = "#D9B04C";
+    ctx.strokeStyle = "#4E380B";
+    ctx.lineWidth = 1.0;
+    ctx.beginPath();
+    ctx.roundRect(-48, 32, 96, 22, 1.8);
+    ctx.fill();
+    ctx.stroke();
+    [[-43, 36.5], [43, 36.5], [-43, 49.5], [43, 49.5]].forEach(([rx, ry]) => {
+      ctx.fillStyle = "#5B410B";
+      ctx.beginPath();
+      ctx.arc(rx, ry, 1.25, 0, Math.PI * 2);
+      ctx.fill();
+    });
+    ctx.fillStyle = "#2B1E04";
+    ctx.font = `700 9.5px ${SERIF}`;
+    ctx.textAlign = "center";
+    ctx.fillText("1.5 kW · 4P · 50 Hz", 0, 42.2);
+    ctx.font = `600 8.0px ${SERIF}`;
+    ctx.fillText("1,500 rpm · 2×2.50 kg", 0, 50.8);
+    ctx.restore();
+
+    // CG datum crosshair
+    ctx.save();
+    ctx.fillStyle = "#FFFFFF";
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.arc(0, 0, 7.6, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = INK;
+    ctx.beginPath();
+    ctx.moveTo(0, 0); ctx.arc(0, 0, 7.6, 0, Math.PI / 2); ctx.closePath(); ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(0, 0); ctx.arc(0, 0, 7.6, Math.PI, Math.PI * 1.5); ctx.closePath(); ctx.fill();
+    ctx.restore();
+
+    // 3E. Eccentric counterweights U & L — FRONT pass
+    drawSplitEccentricWeight(0, -dPx, state.psiU, BLUE, "#6BA8F7", "#123871", "rgba(14,42,88,0.34)", "U", eccPx, true);
+    drawSplitEccentricWeight(0, dPx, state.psiL, RED, "#F1776E", "#78150F", "rgba(96,16,12,0.34)", "L", eccPx, true);
+
+    // 3F. Brass protractor collar — FRONT half + ticks + live crimson pointer
+    drawLeadAngleProtractor(146, 88, 12, state.psiU, state.psiL, state.thetaDeg, state.regimeColor, true);
+
+    // 4. Rotating force vectors & rocking couple
+    const drawHalodArrow = (x1, y1, x2, y2, color, lw, head) => {
+      ctx.save();
+      ctx.strokeStyle = "rgba(255,255,255,0.78)";
+      ctx.lineWidth = lw + 2.8;
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.moveTo(x1, y1);
+      ctx.lineTo(x2, y2);
+      ctx.stroke();
+      ctx.restore();
+      drawArrow(x1, y1, x2, y2, color, lw, head);
+    };
+
+    const vecBase = 166;
+    const fuX = vecBase * Math.cos(state.psiU);
+    if (Math.abs(fuX) > 14) {
+      drawHalodArrow(0, -dPx, fuX, -dPx, BLUE, 3.0, 9.6);
+      drawCrispCutawayLabel("F_{U}", fuX + (fuX > 0 ? 10 : -10), -dPx - 10, 14.5, BLUE, "700", fuX > 0 ? "left" : "right");
+    }
+
+    const flX = vecBase * Math.cos(state.psiL);
+    if (Math.abs(flX) > 14) {
+      drawHalodArrow(0, dPx, flX, dPx, RED, 3.0, 9.6);
+      drawCrispCutawayLabel("F_{L}", flX + (flX > 0 ? 10 : -10), dPx + 20, 14.5, RED, "700", flX > 0 ? "left" : "right");
+    }
+
+    const fhX = 178 * Math.cos(state.thetaRad * 0.5) * Math.cos(state.phi);
+    if (Math.abs(fhX) > 14) {
+      drawHalodArrow(0, 0, fhX, 0, INK, 3.4, 10.4);
+      drawCrispCutawayLabel("F_{H}", fhX + (fhX > 0 ? 10 : -10), 5, 15, INK, "700", fhX > 0 ? "left" : "right");
+    }
+
+    const tiltFrac = Math.sin(state.thetaRad * 0.5);
+    if (tiltFrac > 0.04) {
+      const mDir = Math.cos(state.phi) >= 0 ? 1 : -1;
+      ctx.save();
+      ctx.strokeStyle = RED;
+      ctx.fillStyle = RED;
+      ctx.lineWidth = 2.0 + 2.0 * tiltFrac;
+      ctx.globalAlpha = 0.28 + 0.70 * tiltFrac;
+      const rxArc = 148;
+      const aSpan = 0.36;
+
+      ctx.beginPath();
+      ctx.arc(0, 0, rxArc, -aSpan, aSpan, false);
+      ctx.stroke();
+      const headAngR = mDir > 0 ? aSpan : -aSpan;
+      const hxR = rxArc * Math.cos(headAngR), hyR = rxArc * Math.sin(headAngR);
+      const tangR = headAngR + (mDir > 0 ? Math.PI / 2 : -Math.PI / 2);
+      ctx.beginPath();
+      ctx.moveTo(hxR, hyR);
+      ctx.lineTo(hxR - 9.5 * Math.cos(tangR - 0.45), hyR - 9.5 * Math.sin(tangR - 0.45));
+      ctx.lineTo(hxR - 9.5 * Math.cos(tangR + 0.45), hyR - 9.5 * Math.sin(tangR + 0.45));
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.beginPath();
+      ctx.arc(0, 0, rxArc, Math.PI - aSpan, Math.PI + aSpan, false);
+      ctx.stroke();
+      const headAngL = mDir > 0 ? Math.PI + aSpan : Math.PI - aSpan;
+      const hxL = rxArc * Math.cos(headAngL), hyL = rxArc * Math.sin(headAngL);
+      const tangL = headAngL + (mDir > 0 ? Math.PI / 2 : -Math.PI / 2);
+      ctx.beginPath();
+      ctx.moveTo(hxL, hyL);
+      ctx.lineTo(hxL - 9.5 * Math.cos(tangL - 0.45), hyL - 9.5 * Math.sin(tangL - 0.45));
+      ctx.lineTo(hxL - 9.5 * Math.cos(tangL + 0.45), hyL - 9.5 * Math.sin(tangL + 0.45));
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.globalAlpha = 1.0;
+      drawCrispCutawayLabel("M_{tilt}", 156, -42, 13.5, RED, "700", "left");
+      ctx.restore();
+    }
+
+    // 5. CAD dimensions
+    ctx.save();
+    const dimX = -172;
+    ctx.strokeStyle = "rgba(48,54,62,0.72)";
+    ctx.lineWidth = 1.15;
+    ctx.beginPath();
+    ctx.moveTo(dimX, -dPx); ctx.lineTo(dimX, dPx);
+    [-dPx, 0, dPx].forEach(yy => {
+      ctx.moveTo(dimX - 6, yy); ctx.lineTo(dimX + 6, yy);
+    });
+    ctx.stroke();
+
+    ctx.setLineDash([3, 3]);
+    ctx.strokeStyle = "rgba(65,72,82,0.40)";
+    ctx.beginPath();
+    ctx.moveTo(dimX + 6, -dPx); ctx.lineTo(-42, -dPx);
+    ctx.moveTo(dimX + 6, 0); ctx.lineTo(-14, 0);
+    ctx.moveTo(dimX + 6, dPx); ctx.lineTo(-42, dPx);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    drawCrispCutawayLabel("d = 220 mm", dimX - 10, -52, 12.0, INK, "700", "right");
+    drawCrispCutawayLabel("CG", dimX - 10, 4, 12.0, MUTED, "700", "right");
+    drawCrispCutawayLabel("d = 220 mm", dimX - 10, 56, 12.0, INK, "700", "right");
+
+    ctx.strokeStyle = "rgba(48,54,62,0.68)";
+    ctx.lineWidth = 1.0;
+    ctx.beginPath();
+    ctx.moveTo(138, -138);
+    ctx.lineTo(86, -120);
+    ctx.stroke();
+    drawCrispCutawayLabel("r = 100 mm", 142, -134, 12.0, INK, "700", "left");
+    drawCrispCutawayLabel("2×2.50 kg split", 142, -118, 10.5, MUTED, "600", "left");
+    ctx.restore();
+
+    ctx.restore(); // Exit oscillating frame
+
+    // 6. Right-cheek hazard warning triangle
+    ctx.save();
+    const dwx = lensCx + bayHalfW - 22;
+    const dwy = cgY - 120;
+    ctx.fillStyle = AMBER;
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.0;
+    ctx.beginPath();
+    ctx.moveTo(dwx, dwy);
+    ctx.lineTo(dwx + 8.5, dwy + 14.5);
+    ctx.lineTo(dwx - 8.5, dwy + 14.5);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = INK;
+    ctx.fillRect(dwx - 1.0, dwy + 5.2, 2.0, 5.2);
+    ctx.fillRect(dwx - 1.0, dwy + 11.4, 2.0, 1.8);
+    ctx.restore();
+
+    // 7. Dual sub-lenses & optical rim
+    renderPolarDialSubLens(state, L.subLeftCx, L.subCy, L.subR);
+    renderSpiralPathSubLens(state, L.subRightCx, L.subCy, L.subR);
+
+    ctx.strokeStyle = "rgba(255, 255, 255, 0.44)";
+    ctx.lineWidth = 9;
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.arc(lensCx, lensCy, lensR - 14, Math.PI * 1.12, Math.PI * 1.38);
+    ctx.stroke();
+
+    ctx.restore();
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(lensCx, lensCy, lensR, 0, Math.PI * 2);
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 2.4;
+    ctx.stroke();
+
+    if (state.focusEmphasis > 0.02) {
+      ctx.beginPath();
+      ctx.arc(lensCx, lensCy, lensR + 4.5, 0, Math.PI * 2);
+      ctx.strokeStyle = state.regimeColor;
+      ctx.lineWidth = 2.0;
+      ctx.globalAlpha = 0.52 * state.focusEmphasis;
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  // =========================================================================
+  // BANDA 4 — LIVE TWO-LINE EQUATIONS (y = 1232, 1286; 34px STIX Two Text)
+  // =========================================================================
+  function renderLiveEquations(state) {
+    const tiltCol = state.liftOffActive ? RED : MUTED;
+
+    drawFittedRichCentered([
+      { text: "F_{H}", color: BLUE, weight: "600", style: "italic" },
+      { text: " = 2F_{c} cos(θ/2) = ", color: INK },
+      { text: `${state.FH_kN.toFixed(2)} kN`, color: BLUE, weight: "700" },
+      { text: "  ·  ", color: MUTED },
+      { text: "M", color: tiltCol, weight: "600", style: "italic" },
+      { text: " = 2dF_{c} sin(θ/2) = ", color: INK },
+      { text: `${state.MTilt_kNm.toFixed(2)} kN·m`, color: tiltCol, weight: "700" }
+    ], 1232, 34, 21, SAFE_W);
+
+    drawFittedRichCentered([
+      { text: "A_{H}", color: BLUE, weight: "600", style: "italic" },
+      { text: " = ", color: INK },
+      { text: `${state.AH_mm.toFixed(2)} mm`, color: BLUE, weight: "700" },
+      { text: "  ·  ", color: MUTED },
+      { text: "A_{z}", color: tiltCol, weight: "600", style: "italic" },
+      { text: " = ", color: INK },
+      { text: `${state.Az_mm.toFixed(2)} mm`, color: tiltCol, weight: "700" },
+      { text: "  ·  ", color: MUTED },
+      { text: "Γ = G_{z} = ", color: INK },
+      { text: `${state.Gamma.toFixed(2)} g`, color: state.regimeColor, weight: "700" }
+    ], 1286, 34, 21, SAFE_W);
+  }
+
+  // =========================================================================
+  // BANDA 5 — DUAL-CURVE TELEMETRY CHART (θ = 0°..180°, gx=192..888)
+  // =========================================================================
+  function renderTelemetryPanel(state) {
+    const { gx, gy, gw, gh, yLeftMaxMm, yRightMaxG } = CFG.chart;
+
+    const xOf = (thDeg) => gx + (thDeg / CFG.thetaMaxDeg) * gw;
+    const yLeft = (mm) => gy + gh - (mm / yLeftMaxMm) * gh;
+    const yRight = (gVal) => gy + gh - (gVal / yRightMaxG) * gh;
+
+    ctx.save();
+
+    drawRichMathText("A_{H} (mm)", gx, gy - 14, 18, BLUE, "700", "normal", "left");
+    drawRichMathText(
+      "  ·  Γ = G_{z} (g) vs. Lead Angle θ",
+      gx + measureRichText("A_{H} (mm)", 18, "700"),
+      gy - 14, 18, INK, "400", "normal", "left"
+    );
+
+    // Subtle zone shading: Operating Range (0°-90°) vs Inward / Rocking (90°-180°)
+    const x90 = xOf(90);
+    ctx.fillStyle = "rgba(36, 107, 206, 0.045)";
+    ctx.fillRect(gx, gy, x90 - gx, gh);
+    ctx.fillStyle = "rgba(200, 50, 40, 0.045)";
+    ctx.fillRect(x90, gy, gx + gw - x90, gh);
+
+    ctx.strokeStyle = "rgba(85,90,96,0.14)";
+    ctx.lineWidth = 1.0;
+    for (let mm = 0.5; mm <= yLeftMaxMm; mm += 0.5) {
+      const yy = yLeft(mm);
+      ctx.beginPath();
+      ctx.moveTo(gx, yy);
+      ctx.lineTo(gx + gw, yy);
+      ctx.stroke();
+    }
+
+    ctx.font = `600 13px ${SERIF}`;
+    ctx.textAlign = "center";
+    ctx.fillStyle = "rgba(36, 107, 206, 0.85)";
+    ctx.fillText("Operating Range (0°–90°)", (gx + x90) * 0.5, gy + 20);
+    ctx.fillStyle = "rgba(200, 50, 40, 0.80)";
+    ctx.fillText("Inward / Rocking (90°–180°)", (x90 + gx + gw) * 0.5, gy + 20);
+
+    ctx.save();
+    ctx.setLineDash([5, 5]);
+    ctx.strokeStyle = "rgba(22, 24, 26, 0.35)";
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(x90, gy);
+    ctx.lineTo(x90, gy + gh);
+    ctx.stroke();
+    ctx.restore();
+
+    // Horizontal dashed lift-off threshold Γ = 1.0 g
+    const yHop = yRight(1.0);
+    ctx.save();
+    ctx.setLineDash([6, 5]);
+    ctx.strokeStyle = "rgba(217, 155, 22, 0.82)";
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(gx, yHop);
+    ctx.lineTo(gx + gw, yHop);
+    ctx.stroke();
+    ctx.restore();
+
+    ctx.save();
+    ctx.setLineDash([2, 4]);
+    ctx.strokeStyle = "rgba(85,90,96,0.32)";
+    ctx.lineWidth = 1.1;
+    ctx.beginPath();
+    ctx.moveTo(xOf(45), gy + 28);
+    ctx.lineTo(xOf(45), gy + gh);
+    ctx.stroke();
+    ctx.restore();
+
+    // Auxiliary dotted A_z(θ) curve clarifying A_H = A_z crossover at 91.6°
+    ctx.save();
+    ctx.setLineDash([3, 4]);
+    ctx.strokeStyle = "rgba(85, 90, 96, 0.55)";
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    for (let deg = 0; deg <= 180; deg += 2) {
+      const k = evalKinematicsForTheta(deg);
+      const px = xOf(deg), py = yLeft(k.Az_mm);
+      if (deg === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+    }
+    ctx.stroke();
+    ctx.restore();
+
+    // Blue curve: A_H(θ) (left Y axis 0.0..2.0 mm)
+    ctx.beginPath();
+    for (let deg = 0; deg <= 180; deg += 1.5) {
+      const k = evalKinematicsForTheta(deg);
+      const px = xOf(deg), py = yLeft(k.AH_mm);
+      if (deg === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+    }
+    ctx.strokeStyle = BLUE;
+    ctx.lineWidth = 3.2;
+    ctx.stroke();
+
+    // Red curve: Γ = G_z(θ) (right Y axis 0.0..5.0 g)
+    ctx.beginPath();
+    for (let deg = 0; deg <= 180; deg += 1.5) {
+      const k = evalKinematicsForTheta(deg);
+      const px = xOf(deg), py = yRight(k.Gamma);
+      if (deg === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+    }
+    ctx.strokeStyle = RED;
+    ctx.lineWidth = 3.2;
+    ctx.stroke();
+
+    // Lift-off landmark θ_hop = 26.5°
+    const xHop = xOf(DER.thetaHopDeg);
+    ctx.fillStyle = AMBER;
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.1;
+    ctx.beginPath();
+    ctx.arc(xHop, yHop, 4.8, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = "#8C630A";
+    ctx.font = `700 12.5px ${SERIF}`;
+    ctx.textAlign = "left";
+    ctx.fillText(`Lift-off ${DER.thetaHopDeg.toFixed(1)}°`, xHop + 8, yHop - 7);
+
+    // Crossover marker A_H = A_z (91.6°) with clean leader below all curves
+    const xCr = xOf(DER.thetaCrossDeg);
+    const yCr = yLeft(DER.ampCrossMm);
+    ctx.fillStyle = "#FFFFFF";
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(xCr, yCr - 5.8);
+    ctx.lineTo(xCr + 5.8, yCr);
+    ctx.lineTo(xCr, yCr + 5.8);
+    ctx.lineTo(xCr - 5.8, yCr);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.strokeStyle = "rgba(22,24,26,0.45)";
+    ctx.lineWidth = 1.0;
+    ctx.beginPath();
+    ctx.moveTo(xCr, yCr + 6);
+    ctx.lineTo(xCr, yCr + 52);
+    ctx.stroke();
+    drawRichMathText(
+      `A_{H}=A_{z} (${DER.thetaCrossDeg.toFixed(1)}° · ${DER.ampCrossMm.toFixed(2)} mm)`,
+      xCr, yCr + 66, 12, INK, "600", "normal", "center"
+    );
+
+    // Main Axes (#16181A, lineWidth = 2.2)
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.moveTo(gx, gy);
+    ctx.lineTo(gx, gy + gh);
+    ctx.lineTo(gx + gw, gy + gh);
+    ctx.lineTo(gx + gw, gy);
+    ctx.stroke();
+
+    // Left Y ticks (x = gx - 14 = 178, strictly inside SAFE_LEFT = 135)
+    ctx.font = `400 15.5px ${SERIF}`;
+    ctx.fillStyle = BLUE;
+    ctx.textAlign = "right";
+    for (let mm = 0; mm <= yLeftMaxMm + 0.01; mm += 0.5) {
+      ctx.fillText(mm.toFixed(1), gx - 14, yLeft(mm) + 5);
+    }
+
+    // Right Y ticks (x = gx + gw + 12 = 900, strictly inside SAFE_RIGHT = 945)
+    ctx.fillStyle = RED;
+    ctx.textAlign = "left";
+    for (let gTick = 0; gTick <= yRightMaxG; gTick += 1) {
+      ctx.fillText(gTick.toFixed(1), gx + gw + 12, yRight(gTick) + 5);
+    }
+
+    // X ticks every 30°
+    ctx.fillStyle = INK;
+    ctx.textAlign = "center";
+    ctx.font = `400 15px ${SERIF}`;
+    for (let deg = 0; deg <= 180; deg += 30) {
+      const xx = xOf(deg);
+      ctx.beginPath();
+      ctx.moveTo(xx, gy + gh);
+      ctx.lineTo(xx, gy + gh + 6);
+      ctx.stroke();
+      ctx.fillText(`${deg}°`, xx, gy + gh + 22);
+    }
+
+    // Key hold labels
+    [
+      { label: "Pos [1] 0°", deg: 0, col: BLUE },
+      { label: "Pos [2] 45°", deg: 45, col: AMBER },
+      { label: "Pos [3] 90°", deg: 90, col: RED }
+    ].forEach(pm => {
+      ctx.fillStyle = pm.col;
+      ctx.font = `700 13.5px ${SERIF}`;
+      ctx.textAlign = "center";
+      ctx.fillText(pm.label, Math.max(gx + 34, xOf(pm.deg)), gy + gh + 44);
+    });
+
+    drawFittedRichCentered([
+      { text: "— A_{H} (mm)   ", color: BLUE, weight: "700" },
+      { text: "— Γ = G_{z} (g)   ", color: RED, weight: "700" },
+      { text: "··· A_{z} (mm)   ", color: MUTED, weight: "400" },
+      { text: "— 1.0 g lift-off", color: "#8C630A", weight: "600" }
+    ], 1786, 15.5, 13, SAFE_W);
+
+    // Live vertical cursor & indicator dots
+    const curX = xOf(state.thetaDeg);
+    ctx.strokeStyle = "rgba(22, 24, 26, 0.72)";
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(curX, gy);
+    ctx.lineTo(curX, gy + gh);
+    ctx.stroke();
+
+    ctx.fillStyle = BLUE;
+    ctx.strokeStyle = "#FFFFFF";
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.arc(curX, yLeft(state.AH_mm), 6.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = RED;
+    ctx.beginPath();
+    ctx.arc(curX, yRight(state.Gamma), 6.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.restore();
+  }
+
+  // =========================================================================
+  // PROCEDURAL AUDIO HOOKS (WeakMap per AudioContext — OfflineAudioContext Safe)
+  // Illustrative sonification: 25× slower modulated motor hum + granular bounce
+  // =========================================================================
+  const epAudioMap = new WeakMap();
+
+  function initEpisodeAudio(ac, master) {
+    const humBus = ac.createGain();
+    humBus.gain.value = 0.0;
+
+    const humFilter = ac.createBiquadFilter();
+    humFilter.type = "lowpass";
+    humFilter.frequency.value = 185;
+    humFilter.Q.value = 0.9;
+
+    const oscFund = ac.createOscillator();
+    oscFund.type = "sine";
+    oscFund.frequency.value = 50;
+
+    const oscHarm = ac.createOscillator();
+    oscHarm.type = "triangle";
+    oscHarm.frequency.value = 100;
+    const harmGain = ac.createGain();
+    harmGain.gain.value = 0.24;
+
+    oscFund.connect(humFilter);
+    oscHarm.connect(harmGain);
+    harmGain.connect(humFilter);
+    humFilter.connect(humBus);
+    humBus.connect(master);
+
+    oscFund.start();
+    oscHarm.start();
+
+    const sr = ac.sampleRate || 48000;
+    const bufLen = sr * 2;
+    const noiseBuf = ac.createBuffer(1, bufLen, sr);
+    const ch = noiseBuf.getChannelData(0);
+    const rng = mulberry32(CFG.seeds.audioNoise);
+    for (let i = 0; i < bufLen; i++) {
+      const raw = rng() * 2 - 1;
+      const grain = rng() > 0.992 ? (rng() * 2 - 1) * 2.4 : 0;
+      ch[i] = Math.max(-1, Math.min(1, raw * 0.28 + grain));
+    }
+
+    const noiseSrc = ac.createBufferSource();
+    noiseSrc.buffer = noiseBuf;
+    noiseSrc.loop = true;
+
+    const bp = ac.createBiquadFilter();
+    bp.type = "bandpass";
+    bp.frequency.value = 1280;
+    bp.Q.value = 1.7;
+
+    const impactGain = ac.createGain();
+    impactGain.gain.value = 0.0;
+
+    noiseSrc.connect(bp);
+    bp.connect(impactGain);
+    impactGain.connect(master);
+    noiseSrc.start();
+
+    epAudioMap.set(ac, { humBus, humFilter, impactGain, bp });
+  }
+
+  function updateEpisodeAudio(state, ac, now, prevT) {
+    const nodes = epAudioMap.get(ac);
+    if (!nodes) return;
+
+    const active = !paused && manualHold === null;
+    if (!active) {
+      nodes.humBus.gain.setTargetAtTime(0.0, now, 0.06);
+      nodes.impactGain.gain.setTargetAtTime(0.0, now, 0.06);
+      return;
+    }
+
+    const mod = 0.80 + 0.20 * Math.cos(state.psiU);
+    nodes.humBus.gain.setTargetAtTime(0.085 * mod, now, 0.03);
+    nodes.humFilter.frequency.setTargetAtTime(155 + 35 * Math.cos(state.phi), now, 0.04);
+
+    if (state.Gamma > 1.0) {
+      const gNorm = Math.min(1.0, (state.Gamma - 1.0) / 2.2);
+      const revBounce = Math.pow(0.5 + 0.5 * Math.sin(state.psiU), 3.0);
+      const targetGain = gNorm * (0.045 + 0.075 * revBounce);
+      nodes.impactGain.gain.setTargetAtTime(targetGain, now, 0.025);
+      nodes.bp.frequency.setTargetAtTime(1050 + 550 * gNorm, now, 0.04);
+    } else {
+      nodes.impactGain.gain.setTargetAtTime(0.0, now, 0.04);
+    }
+
+    if (prevT < DER.tHopCross && state.t >= DER.tHopCross && soundEngine.lastDetentId !== "hop") {
+      soundEngine.lastDetentId = "hop";
+      playMechanicalDetent(1180, 260, 0.11);
+      playOpticalFocusPing(false);
+    }
+  }
+
+  // === [INJECT_ZONE_3_HERE] ===
+
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>
