@@ -80,6 +80,11 @@ Full engineering simulation library on YouTube: @kinelab.kinetia
 #KINElab #KINETIA #Aerodynamics #PitotTube #PitotStatic #BernoulliEquation #FluidMechanics #AviationEngineering #AerospaceEngineering #MechanicalEngineering #EngineeringSimulation #FlightInstrumentation #AirspeedIndicator #DynamicPressure #StagnationPressure #PhysicsExplained #CADCutaway #TechnicalIllustration #EngineeringReels #STEMEducation #CompressibleFlow #AneroidCapsule #PrandtlTube #AircraftSystems
 ```
 
+**Pinned comment:**
+```text 
+🧊 If ice plugs the P₀ port in flight, what do you trust more: higher-wattage heating, dual probes, or GPS/AoA cross-check?
+```
+
 **Cover text:**
 ```text 
 3× Airspeed, 9× Pressure: Inside the Pitot Probe
