@@ -57,10 +57,13 @@
 | **LAB-028-01** | Aircraft Pitot-Static Probe | Stagnation Pressure, Static Ports & Aneroid Capsule (30–90 m/s, 1×→4×→9× ΔP) | [EN](https://jfpr07.github.io/kine-lab-videos/LAB-028_aircraft-pitot-static-airspeed/01_pitot-static-dynamic-pressure-bernoulli/LAB-028-01_9x16_en.html) | `9:16` |
 | **LAB-029-01** | Electromagnetic Antennas | Half-Wave Dipole Radiation & Exact Balanis Fields (100 MHz, 1.43 m real) | [EN](https://jfpr07.github.io/kine-lab-videos/LAB-029_electromagnetic-antennas/01_half-wave-dipole-radiation/LAB-029-01_9x16_en.html) | `9:16` |
 | **LAB-029-02** | Yagi-Uda Antenna Array | 3-Element Parasitic Beamforming (100 MHz, 8.1 dBi) | [EN](https://jfpr07.github.io/kine-lab-videos/LAB-029_electromagnetic-antennas/02_yagi-uda-directional-beamforming/LAB-029-02_9x16_en.html) | `9:16` |
+| **LAB-029-03** | Electromagnetic Antennas | 6-Turn Axial Helical Antenna (1.00 GHz, RHCP, 13.5 dBi Kraus) | [EN](https://jfpr07.github.io/kine-lab-videos/LAB-029_electromagnetic-antennas/03_helical-circular-polarization-antenna/LAB-029-03_9x16_en.html) | `9:16` |
 | **LAB-030-01** | Pin-Tumbler Padlock | 5-Pin Shear Line, Keyway Front View & Dual Ball Locking (6,083 Keys) | [EN](https://jfpr07.github.io/kine-lab-videos/LAB-030_pin-tumbler-lock-mechanism/01_pin-tumbler-shear-line-kinematics/LAB-030-01_9x16_en.html) | `9:16` |
 | **LAB-031-01** | Hydrodynamic Cavitation | Venturi Throttling & Choked Vapor Collapse (DN100, Ø40 mm, 25 °C) | [EN](https://jfpr07.github.io/kine-lab-videos/LAB-031_hydrodynamic-cavitation/01_venturi-throttling-valve-cavitation/LAB-031-01_9x16_en.html) | `9:16` |
 | **LAB-031-02** | Hydrodynamic Cavitation | Centrifugal Pump NPSH & Eye Cavitation (2,950 rpm, Ø185 mm, −3% Head) | [EN](https://jfpr07.github.io/kine-lab-videos/LAB-031_hydrodynamic-cavitation/02_centrifugal-pump-impeller-cavitation/LAB-031-02_9x16_en.html) | `9:16` |
 | **LAB-031-03** | Hydrodynamic Cavitation | 25 MW Ship Propeller Wake Cavitation & Erosion (Ø8.4 m, 5-Blade FPP, C95800) | [EN](https://jfpr07.github.io/kine-lab-videos/LAB-031_hydrodynamic-cavitation/03_propeller-blade-cavitation-erosion/LAB-031-03_9x16_en.html) | `9:16` |
+| **LAB-032-01** | Compressible Flow Regimes | Subsonic, Transonic & Supersonic Shock Waves (M 0.45–1.80) | [EN](https://jfpr07.github.io/kine-lab-videos/LAB-032_compressible-flow-regimes/01_subsonic-transonic-supersonic-mach-regimes/LAB-032-01_9x16_en.html) | `9:16` |
+| **LAB-033-01** | Vibratory Screener | Eccentric Counterweights & Lead-Angle Kinematics (0°–90°) | [EN](https://jfpr07.github.io/kine-lab-videos/LAB-033_vibratory-screener/01_eccentric-weights-lead-angle-motion/LAB-033-01_9x16_en.html) | `9:16` |
 
 ---
 
