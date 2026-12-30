@@ -1,3 +1,12 @@
+# LAB-036-01 — Social Media Copy & Metadata
+
+- **Episode ID:** `LAB-036-01`
+- **Topic:** Horton Sphere Pressure Vessel — Ø18.0 m LPG Construction, PWHT & Hydrotest
+- **Format:** `1080×1920` (9:16), `60 fps`, `12 Mbps`, `70.0 s` cycle (`~376k×` faster time scale)
+- **Cover / Thumbnail Frame:** `0:55 – 0:56` (`Pos 3` at `55.5 s`: `UG-99(b) Hydrotest`, `2.210 / 2.387 MPag`, `3,594 t` total, `299.5 t/col`, `~212 kPa` soil, `σ bot = 173.2 MPa / 66.6% Sy`)
+
+---
+
 ## YouTube Shorts (9:16)
 
 **Title**
@@ -54,6 +63,10 @@ Shell steel: 499 t sphere vs 616.5 t cylindrical barrel only (115 mm nom., no he
 Full engineering simulation library on YouTube: @kinelab.kinetia
 
 #KINElab #KINETIA #HortonSphere #PressureVessel #ASME #ASMEVIII #Engineering #MechanicalEngineering #StructuralEngineering #ProcessEngineering #OilAndGas #Petrochemical #LPGStorage #SteelConstruction #WeldingEngineering #NDT #PWHT #Hydrotest #CivilEngineering #PhysicsSimulation #TechnicalDrawing #CAD #IndustrialDesign #STEM #EngineeringEducation
+```
+**Pinned Comment**
+```text
+499 t sphere (74 curved plates) vs. 616.5 t+ cylinder (no heads, simpler rolls) — which one wins on total installed cost at 1.70 MPag? 🔥
 ```
 
 **Cover Text**
