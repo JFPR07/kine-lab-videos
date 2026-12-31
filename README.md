@@ -69,7 +69,7 @@
 | **LAB-034-01** | SF₆ Puffer Gas Circuit Breaker | Breaking a 40 kA Fault Arc in 40 ms (145 kV, 50 Hz, 3,150 A, T100s, 198 mm stroke, 0.60→1.60 MPa abs, TRV 215 kV @ 2.0 kV/µs) | [EN](https://jfpr07.github.io/kine-lab-videos/LAB-034_electrical-protection-switchgear/01_sf6-puffer-gas-circuit-breaker/LAB-034-01_9x16_en.html) | `9:16` |
 | **LAB-035-01** | LNG Outer Shell & Liner | Building a 160,000 m³ LNG Tank Shell (API 620 Annex Q / EN 14620, Ø83.6×44.7 m, 0.80 m wall, 420 piles, 15×26 staggered 5 mm liner, −13.3 MPa PT, 2.0 kPa / 10.56 MN roof air-raising, 0.45 m RC dome, 60 s) | [EN](https://jfpr07.github.io/kine-lab-videos/LAB-035_lng-full-containment-cryogenic-tank/01_outer-concrete-shell-air-raising/LAB-035-01_9x16_en.html) | `9:16` |
 | **LAB-036-01** | Horton Sphere Pressure Vessel | Ø18.0 m LPG Sphere Construction, PWHT & Hydrotest (ASME VIII, 1.7 MPag) | [EN](https://jfpr07.github.io/kine-lab-videos/LAB-036_horton-sphere-pressure-vessel/01_spherical-lpg-storage-tank-construction/LAB-036-01_9x16_en.html) | `9:16` |
-| **LAB-037-01** | Sucker-Rod Pumping Units | Conventional Crank-Balanced vs. API 11E Designs (1/4) | [EN](https://jfpr07.github.io/kine-lab-videos/LAB-037_sucker-rod-pumping-units/01_conventional-crank-balance/LAB-037-01_9x16_en.html) | `9:16` |
+| **LAB-037-01** | Sucker-Rod Pumping Units | Conventional Crank-Balanced Unit (API 11E, 1/4) | [EN](https://jfpr07.github.io/kine-lab-videos/LAB-037_sucker-rod-pumping-units/01_conventional-markii-air-beam-balance-comparison/LAB-037-01_9x16_en.html) | `9:16` |
 
 ---
 
