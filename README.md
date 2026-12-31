@@ -70,6 +70,7 @@
 | **LAB-035-01** | LNG Outer Shell & Liner | Building a 160,000 m³ LNG Tank Shell (API 620 Annex Q / EN 14620, Ø83.6×44.7 m, 0.80 m wall, 420 piles, 15×26 staggered 5 mm liner, −13.3 MPa PT, 2.0 kPa / 10.56 MN roof air-raising, 0.45 m RC dome, 60 s) | [EN](https://jfpr07.github.io/kine-lab-videos/LAB-035_lng-full-containment-cryogenic-tank/01_outer-concrete-shell-air-raising/LAB-035-01_9x16_en.html) | `9:16` |
 | **LAB-036-01** | Horton Sphere Pressure Vessel | Ø18.0 m LPG Sphere Construction, PWHT & Hydrotest (ASME VIII, 1.7 MPag) | [EN](https://jfpr07.github.io/kine-lab-videos/LAB-036_horton-sphere-pressure-vessel/01_spherical-lpg-storage-tank-construction/LAB-036-01_9x16_en.html) | `9:16` |
 | **LAB-037-01** | Sucker-Rod Pumping Units | Conventional Crank-Balanced Unit (API 11E, 1/4) | [EN](https://jfpr07.github.io/kine-lab-videos/LAB-037_sucker-rod-pumping-units/01_conventional-crank-balance/LAB-037-01_9x16_en.html) | `9:16` |
+| **LAB-038-01** | Coriolis vs. Venturi Flowmeter | ISO 10790 Mass Phase Shift vs. ISO 5167-4:2022 ΔP Density Trap (+12.6%) | [EN](https://jfpr07.github.io/kine-lab-videos/LAB-038_flowmeter-operating-principles/01_coriolis-mass-vs-differential-pressure-flowmeter/LAB-038-01_9x16_en.html) | `9:16` |
 
 ---
 
