@@ -27,10 +27,16 @@ Stepping 115 kV down to 13.8 kV across three phases: three separate cores, or a 
 Calibrated real-world design (IEC 60076 / IEEE C57.12.00 generic nomenclature) · 14.0 s cycle · 420× slower (2 full 60 Hz cycles = 33.33 ms real time). Subscribe to KINE lab | by KINETIA (@kinelab.kinetia) for more engineering & physics simulations.
 
 #KINElab #KINETIA #ElectricalEngineering #PowerTransformer #HighVoltage #SubstationEngineering #Electromagnetism #PowerSystems
+```
 
-**Tags:** power transformer, three phase transformer, Dyn11 vector group, Delta Wye transformer, magnetic flux cancellation, 3-limb CRGO core, 115 kV substation, Faraday law, high voltage engineering, electrical engineering, transformer core, KINE lab
+**Tags:** 
+```text
+power transformer, three phase transformer, Dyn11 vector group, Delta Wye transformer, magnetic flux cancellation, 3-limb CRGO core, 115 kV substation, Faraday law, high voltage engineering, electrical engineering, transformer core, KINE lab
+```
 
-**Pinned comment:** Why does a 3-limb core eliminate the 4th return limb under balanced loads—and what happens to the flux path if a heavy single-phase-to-ground fault creates zero-sequence flux?
+**Pinned comment:** 
+```text
+Why does a 3-limb core eliminate the 4th return limb under balanced loads—and what happens to the flux path if a heavy single-phase-to-ground fault creates zero-sequence flux?
 ```
 ---
 
