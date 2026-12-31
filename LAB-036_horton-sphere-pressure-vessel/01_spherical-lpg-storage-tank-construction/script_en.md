@@ -2,8 +2,8 @@
 
 - **Episode ID:** `LAB-036-01`
 - **Topic:** Horton Sphere Pressure Vessel — Ø18.0 m LPG Construction, PWHT & Hydrotest
-- **Format:** `1080×1920` (9:16), `60 fps`, `12 Mbps`, `70.0 s` cycle (`~376k×` faster time scale)
-- **Cover / Thumbnail Frame:** `0:55 – 0:56` (`Pos 3` at `55.5 s`: `UG-99(b) Hydrotest`, `2.210 / 2.387 MPag`, `3,594 t` total, `299.5 t/col`, `~212 kPa` soil, `σ bot = 173.2 MPa / 66.6% Sy`)
+- **Format:** `1080×1920` (9:16), `60 fps`, `12 Mbps`, `74.0 s` cycle (`~355k×` faster time scale)
+- **Cover / Thumbnail Frame:** `0:59 – 1:00` (`Pos 3` at `59.5 s`: `UG-99(b) Hydrotest`, `2.210 / 2.387 MPag`, `3,594 t` total, `299.5 t/col`, `~212 kPa` soil, `σ bot = 173.2 MPa / 66.6% Sy`)
 
 ---
 
@@ -16,14 +16,14 @@ Why Spherical LPG Tanks Beat Cylinders at 1.70 MPag (ASME VIII)
 
 **Description**
 ```text
-Storing 3,054 m³ of pressurized LPG at 1.70 MPag: why build a Ø18.0 m Horton sphere instead of a cylindrical drum? Watch 10 months of ASME VIII Div. 1 construction, PWHT, hydrotest, RAL 9003 coating, and LPG service compressed into 70.0 s (~376k× faster).
+Storing 3,054 m³ of pressurized LPG at 1.70 MPag: why build a Ø18.0 m Horton sphere instead of a cylindrical drum? Watch 10 months of ASME VIII Div. 1 construction, PWHT, access stairway, hydrotest, RAL 9003 coating, and LPG service compressed into 74.0 s (~355k× faster).
 
-• UG-27 wall (top, E = 1.00): 55.56 mm sphere vs 111.81 mm cylinder (2.01× thicker)
-• Membrane stress (59 mm corroded): 129.7 MPa (94.0% S) vs 259.3 MPa hoop (2.00×, 99.7% Sy)
-• Shell steel mass: 499 t sphere (62 mm SA-516 Gr. 70) vs 616.5 t barrel only (115 mm nom., no heads)
-• UCS-56 PWHT: 62 mm > 38 mm → 100% NDT, then 610 °C soak (600–620 °C, 2.2–2.5 h)
-• UG-99(b) hydrotest: 2.210 MPag top / 2.387 MPag bottom (3,594 t total, 299.5 t/col, ~212 kPa soil)
-• Commissioning (V-3601, RAL 9003): N₂ purge & 85% LPG (1,324 t, h = 13.6 m, σ = 128.3 MPa)
+- UG-27 wall (top, E = 1.00): 55.56 mm sphere vs 111.81 mm cylinder (2.01× thicker)
+- Membrane stress (59 mm corroded): 129.7 MPa (94.0% S) vs 259.3 MPa hoop (2.00×, 99.7% Sy)
+- Shell steel mass: 499 t sphere (62 mm SA-516 Gr. 70) vs 616.5 t barrel only (115 mm nom., no heads)
+- UCS-56 PWHT & stair: 62 mm > 38 mm → 100% NDT, 610 °C soak (600–620 °C, 2.2–2.5 h), then access stairway
+- UG-99(b) hydrotest: 2.210 MPag top / 2.387 MPag bottom (3,594 t total, 299.5 t/col, ~212 kPa soil)
+- Commissioning (V-3601, RAL 9003): yellow safety rails, N₂ purge & 85% LPG (1,324 t, h = 13.6 m, σ = 128.3 MPa)
 
 subscribe to KINE lab | by KINETIA (@kinelab.kinetia) for more engineering & physics simulations.
 
@@ -50,13 +50,13 @@ Why build a Ø18.0 m steel sphere instead of a cylinder to store pressurized LPG
 
 Because geometry cuts hoop stress in half. At R = 9.00 m and equal corroded thickness (59 mm), a sphere runs at 129.7 MPa (94.0% S) while a cylinder spikes to 259.3 MPa (99.7% Sy) — forcing 111.81 mm minimum wall vs 55.56 mm (2.01× thicker).
 
-Inside this 70.0 s (~376k× faster) build of V-3601 (3,054 m³, 62 mm SA-516 Gr. 70):
-• Months 0–2: Concrete ring footing (R = 9.06 m × B = 3.20 m, 182.2 m², 345 t) + 12 pedestals & anchor bolts
-• Months 2–3: 12 tubular columns (Ø610 × 17.5 mm, H = 11.5 m, KL/r = 54.9) & X-bracing, back row first
-• Months 3–7: Central falsework tower, 74 staggered plates welded bottom-to-top, helical stair & PRV (1.70 MPag)
-• Months 7–8.5: 100% NDT (E = 1.00) + mandatory UCS-56 PWHT at 610 °C (600–620 °C, 2.2–2.5 h; 62 mm > 38 mm)
-• Months 8.5–9.2: UG-99(b) X-ray hydrotest at 2.210 MPag top / 2.387 MPag bottom — 3,594 t total (299.5 t/col, ~212 kPa soil)
-• Months 9.2–10: RAL 9003 matte finish, N₂ purge & 85% LPG service (1,324 t, h = 13.6 m, 1.768 MPag bot., 128.3 MPa)
+Inside this 74.0 s (~355k× faster) build of V-3601 (3,054 m³, 62 mm SA-516 Gr. 70):
+- Months 0–2: Concrete ring footing (R = 9.06 m × B = 3.20 m, 182.2 m², 345 t) + 12 pedestals & anchor bolts
+- Months 2–3: 12 tubular columns (Ø610 × 17.5 mm, H = 11.5 m, KL/r = 54.9) & X-bracing, back row first
+- Months 3–7: Central falsework tower, 74 staggered plates welded bottom-to-top & top PRV (1.70 MPag)
+- Months 7–8.5: 100% NDT (E = 1.00), mandatory UCS-56 PWHT at 610 °C (600–620 °C, 2.2–2.5 h; 62 mm > 38 mm) & helical access stairway
+- Months 8.5–9.2: UG-99(b) X-ray hydrotest at 2.210 MPag top / 2.387 MPag bottom — 3,594 t total (299.5 t/col, ~212 kPa soil)
+- Months 9.2–10: RAL 9003 matte finish + yellow safety rails, N₂ purge & 85% LPG service (1,324 t, h = 13.6 m, 1.768 MPag bot., 128.3 MPa)
 
 Shell steel: 499 t sphere vs 616.5 t cylindrical barrel only (115 mm nom., no heads). Hydrotest water weighs 2.31× the propane charge (1.93× total operating mass).
 
@@ -64,6 +64,7 @@ Full engineering simulation library on YouTube: @kinelab.kinetia
 
 #KINElab #KINETIA #HortonSphere #PressureVessel #ASME #ASMEVIII #Engineering #MechanicalEngineering #StructuralEngineering #ProcessEngineering #OilAndGas #Petrochemical #LPGStorage #SteelConstruction #WeldingEngineering #NDT #PWHT #Hydrotest #CivilEngineering #PhysicsSimulation #TechnicalDrawing #CAD #IndustrialDesign #STEM #EngineeringEducation
 ```
+
 **Pinned Comment**
 ```text
 499 t sphere (74 curved plates) vs. 616.5 t+ cylinder (no heads, simpler rolls) — which one wins on total installed cost at 1.70 MPag? 🔥
@@ -76,13 +77,14 @@ Why LPG Tanks Are Spheres (1.70 MPag)
 
 **Alt Text**
 ```text
-Clean technical elevation and cutaway simulation showing the 10-month construction, 610 °C PWHT, UG-99(b) hydrotest, RAL 9003 coating, and 85% LPG commissioning of an 18.0 m diameter Horton sphere pressure vessel with synchronized stress comparison and dual-axis telemetry.
+Clean technical elevation and cutaway simulation showing the 10-month construction, 610 °C PWHT, helical access stairway, UG-99(b) hydrotest, RAL 9003 coating with yellow safety rails, and 85% LPG commissioning of an 18.0 m diameter Horton sphere pressure vessel with synchronized stress comparison and dual-axis telemetry.
 ```
+
 ---
 
 ## Technical Parameters (GitHub)
 
-**Modeling Mode:** **Calibrated ASME VIII Div. 1 Real-World Design** (10.0 mo schedule mapped deterministically to a `70.0 s` HTML5 Canvas cycle, `~376k×` faster; zero commercial trademarks).
+**Modeling Mode:** **Calibrated ASME VIII Div. 1 Real-World Design** (10.0 mo schedule mapped deterministically to a `74.0 s` HTML5 Canvas cycle, `~355k×` faster; zero commercial trademarks).
 
 ### Governing Equations
 
@@ -142,23 +144,23 @@ Clean technical elevation and cutaway simulation showing the 10-month constructi
 | Support Columns (6 back + 6 front) | `12 × Ø610 × 17.5 mm` | `H = 11.5 m`, `A = 32,574 mm²`, `r_g = 209.6 mm`, **`KL/r = 54.9`** | Erected back row first, X-braced with turnbuckles |
 | Ring Footing & Soil Bearing | `R × B` / `A` / `m_ring` / `q` | `9.06 m × 3.20 m` / `182.2 m²` / `345 t` / **`212 kPa`** | Includes `345 t` concrete ring self-weight (`193.5 kPa` vessel+water only) |
 | Plate Breakdown | `totalPlates` | `74 plates` | `24` equator + `18` lower tropic + `18` upper tropic + `6` lower petal + `6` upper petal + `2` polar caps |
-| Exterior Finish | Coating | `RAL 9003` matte signal white | Applied post-hydrotest (`59.65–61.15 s`), visible plate seams |
-| Timeline Compression | `duration` / `holdTimes` | `10.0 mo → 70.0 s` (`~376k× faster`) | Keyframes: `[1] 21.5 s`, `[2] 48.2 s`, `[3] 55.5 s` |
+| Exterior Finish | Coating | `RAL 9003` matte signal white | Applied post-hydrotest (`63.65–65.15 s`), visible plate seams |
+| Timeline Compression | `duration` / `holdTimes` | `10.0 mo → 74.0 s` (`~355k× faster`) | Keyframes: `[1] 21.5 s`, `[2] 48.2 s`, `[3] 59.5 s` |
 
-### Stage Timing Breakdown (`const CFG.timing`, `70.0 s` Cycle)
+### Stage Timing Breakdown (`const CFG.timing`, `74.0 s` Cycle)
 
 | Stage | Simulation Window | Project Schedule | Visual Content |
 | :--- | :--- | :--- | :--- |
 | 1 — Concrete Ring & Bolts | `0.00 – 6.50 s` | `0.0 – 2.0 mo` | Excavation, rebar, pump boom pour, ring footing & pedestals |
 | 2 — 12 Columns & Bracing | `6.50 – 14.50 s` | `2.0 – 3.0 mo` | 6 rear columns + bracing, then 6 front columns + bracing |
 | 3 — Equator & Lower Hemi | `14.50 – 32.00 s` | `3.0 – 5.0 mo` | Falsework tower, scaffold, back-then-front plates (`[1] 21.5 s`) |
-| 4 — Upper Hemi & PRV | `32.00 – 44.00 s` | `5.0 – 7.0 mo` | Upper plates, helical stair, top platform, PRV (`1.70 MPag`), strike tower |
-| 5 — NDT & Full PWHT | `44.00 – 50.00 s` | `7.0 – 8.5 mo` | 100% NDT scan (`E = 1.00`), insulation blanket & `610 °C` soak (`[2] 48.2 s`) |
-| 6a — Hydrotest (UG-99) | `50.00 – 59.20 s` | `8.5 – 9.2 mo` | X-ray view, water fill/pressurize (`2.387 MPag` bot., `[3] 55.5 s`), drain |
-| 6b — RAL 9003 Coating | `59.65 – 62.95 s` | `9.2 – 9.5 mo` | Opaque matte white sweep (`59.65–61.15 s`), visible seams, tag `V-3601` |
-| 6c — N₂ Purge | `62.95 – 64.65 s` | `9.5 – 9.6 mo` | Second X-ray window, inert dewatering & nitrogen sweep |
-| 6d — LPG Service 85% | `64.65 – 70.00 s` | `9.6 – 10.0 mo` | Fill to `85%` (`h = 13.6 m`), pressurize to `1.70 MPag`, steady hold |
+| 4 — Upper Hemi & PRV | `32.00 – 44.00 s` | `5.0 – 7.0 mo` | Upper plates, top platform, PRV (`1.70 MPag`), strike tower |
+| 5 — NDT, PWHT & Access Stair | `44.00 – 54.00 s` | `7.0 – 8.5 mo` | 100% NDT (`44.00–46.20 s`, `E = 1.00`), `610 °C` PWHT (`46.20–50.00 s`, `[2] 48.2 s`) & helical access stairway (`50.00–53.85 s`) |
+| 6a — Hydrotest (UG-99) | `54.00 – 63.20 s` | `8.5 – 9.2 mo` | X-ray view, water fill/pressurize (`2.387 MPag` bot., `[3] 59.5 s`), drain |
+| 6b — RAL 9003 Coating | `63.65 – 66.95 s` | `9.2 – 9.5 mo` | Opaque matte white sweep (`63.65–65.15 s`), visible seams, yellow safety rails, tag `V-3601` |
+| 6c — N₂ Purge | `66.95 – 68.65 s` | `9.5 – 9.6 mo` | Second X-ray window, inert dewatering & nitrogen sweep |
+| 6d — LPG Service 85% | `68.65 – 74.00 s` | `9.6 – 10.0 mo` | Fill to `85%` (`h = 13.6 m`), pressurize to `1.70 MPag` (`72.05 s`), steady hold |
 
 ### Procedural Audio Note
 
-Audio is synthesized deterministically via Web Audio API using the `ZONE 1` hooks (`initAudioEngine`, `initEpisodeAudio`, `updateEpisodeAudio`) and exported offline with `OfflineAudioContext` (stereo, `48 kHz`, `128 kbps` AAC/Opus muxed in `MiniMp4Muxer`). `CFG.audio` defines a `2.0 s` noise buffer (`noiseSeconds: 2.0`), a `58 Hz` LPG operating hum (`lpgHumHz: 58`), and `42` timed discrete `detentEvents` synchronized to construction milestones (`15` `thud` events for pours and 12 column landings, `17` `weld` events, `5` `click` transitions, `2` `ndtOk` chimes, `2` `key` markers at `21.5 s` and `48.2 s`, and `1` `keyHydro` marker at `55.5 s`). *(Note: the uploaded HTML snippet ends inside `renderTelemetryPanel()`, so the internal oscillator/gain graph inside `initEpisodeAudio` / `updateEpisodeAudio` is not included in the inspected excerpt.)*
+Audio is synthesized deterministically via Web Audio API using the `ZONE 1` hooks (`initAudioEngine`, `initEpisodeAudio`, `updateEpisodeAudio`) and exported offline with `OfflineAudioContext` (stereo, `48 kHz`, `128 kbps` AAC/Opus muxed in `MiniMp4Muxer`). `CFG.audio` defines a `2.0 s` noise buffer (`noiseSeconds: 2.0`), a `58 Hz` LPG operating hum (`lpgHumHz: 58`), and `48` timed discrete `detentEvents` synchronized to construction milestones (`17` `thud` events for pours, 12 column landings, and stairway assembly, `17` `weld` events, `8` `click` transitions, `3` `ndtOk` chimes, `2` `key` markers at `21.5 s` and `48.2 s`, and `1` `keyHydro` marker at `59.5 s`). *(Note: the uploaded HTML snippet ends inside `getActiveLiftTarget()`, so the internal oscillator/gain graph inside `initEpisodeAudio` / `updateEpisodeAudio` is not included in the inspected excerpt.)*
