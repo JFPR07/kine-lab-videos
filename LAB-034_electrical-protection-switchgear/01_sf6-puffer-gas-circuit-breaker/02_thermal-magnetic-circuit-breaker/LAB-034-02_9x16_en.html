@@ -1,0 +1,4547 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>LAB-034-02_9x16_en — KINE lab | by KINETIA (Thermal-Magnetic MCB)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=STIX+Two+Text:ital,wght@0,400;0,600;0,700;1,400&family=Space+Grotesk:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    width: 100%;
+    height: 100%;
+    background: #111315;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+  }
+  canvas {
+    width: auto;
+    height: auto;
+    max-width: 100vw;
+    max-height: min(100dvh, 1920px);
+    aspect-ratio: 9 / 16;
+    display: block;
+    background: #FFFFFF;
+    box-shadow: 0 24px 64px rgba(0, 0, 0, 0.7);
+  }
+</style>
+</head>
+<body>
+<canvas id="scene" width="1080" height="1920"></canvas>
+
+<script>
+(() => {
+  // ==================== [ZONE 1: LOCKED CORE — NO TOCAR EN ITERACIONES] ====================
+  const canvas = document.getElementById("scene");
+  const ctx = canvas.getContext("2d");
+
+  const SERIF = "'STIX Two Text', 'Latin Modern Roman', 'CMU Serif', 'Times New Roman', Georgia, serif";
+  const BRAND_FONT = "'Space Grotesk', system-ui, -apple-system, sans-serif";
+
+  // Regla E: Safe horizontal band for 9:16 Reels (object-fit: cover safe margins)
+  const SAFE_LEFT = 135;
+  const SAFE_RIGHT = 945;
+  const SAFE_W = SAFE_RIGHT - SAFE_LEFT; // 810 px
+  const CENTER_X = 540;
+
+  // Standard Molde A lens geometry
+  const LENS_CX = 540;
+  const LENS_CY = 842;
+  const LENS_R = 338;
+
+  // KINETIA & Editorial Technical Palette
+  const BG = "#FFFFFF";
+  const INK = "#16181A";
+  const MUTED = "#555A60";
+  const FAINT = "#D8DADF";
+  const BLUE = "#246BCE";
+  const RED = "#C83228";
+  const AMBER = "#D99B16";
+  const HATCH_BG = "#F1EFE9";
+  const HATCH_LINE = "#C7C2B6";
+
+  const KINETIA_DARK = "#1F3A34";
+  const KINETIA_MID = "#4D7C71";
+  const KINETIA_LIGHT = "#6BA395";
+
+  // Simulation runtime state
+  let simTime = 0;
+  let paused = false;
+  let manualHold = null;
+  let lastTs = null;
+  let exporting = false;
+  let isRecording = false;
+
+  // Deterministic PRNG (use instead of Math.random() inside getStateAtTime/render*)
+  function mulberry32(seed) {
+    let a = seed >>> 0;
+    return function() {
+      a |= 0;
+      a = (a + 0x6D2B79F5) | 0;
+      let t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  // =========================================================================
+  // 0. TEXT FIT & INLINE SUBSCRIPT/SUPERSCRIPT ENGINE (_Ellipsis / ^Ellipsis)
+  // =========================================================================
+  function parseRichTokens(str) {
+    const tokens = [];
+    const s = String(str ?? "");
+    let i = 0;
+    let buf = "";
+    const flush = () => { if (buf) { tokens.push({ type: "text", val: buf }); buf = ""; } };
+    while (i < s.length) {
+      if ((s[i] === "_" || s[i] === "^") && s[i + 1] === "{") {
+        const end = s.indexOf("}", i + 2);
+        if (end !== -1) {
+          flush();
+          tokens.push({ type: s[i] === "_" ? "sub" : "sup", val: s.slice(i + 2, end) });
+          i = end + 1;
+          continue;
+        }
+      }
+      buf += s[i++];
+    }
+    flush();
+    return tokens;
+  }
+
+  function measureRichText(str, px, weight = "400", style = "normal", fontFamily = SERIF) {
+    const tokens = parseRichTokens(str);
+    const baseFont = `${style} ${weight} ${px}px ${fontFamily}`;
+    const scriptFont = `${style} ${weight} ${Math.round(px * 0.68)}px ${fontFamily}`;
+    let total = 0;
+    for (const tk of tokens) {
+      ctx.font = tk.type === "text" ? baseFont : scriptFont;
+      total += ctx.measureText(tk.val).width;
+    }
+    return total;
+  }
+
+  function drawRichMathText(str, x, y, px, color = INK, weight = "400", style = "normal", align = "left", fontFamily = SERIF) {
+    const tokens = parseRichTokens(str);
+    const baseFont = `${style} ${weight} ${px}px ${fontFamily}`;
+    const scriptFont = `${style} ${weight} ${Math.round(px * 0.68)}px ${fontFamily}`;
+    let cx = x;
+    if (align !== "left") {
+      const w = measureRichText(str, px, weight, style, fontFamily);
+      cx = align === "center" ? x - w / 2 : x - w;
+    }
+    ctx.save();
+    ctx.textAlign = "left";
+    ctx.fillStyle = color;
+    for (const tk of tokens) {
+      if (tk.type === "text") {
+        ctx.font = baseFont;
+        ctx.fillText(tk.val, cx, y);
+        cx += ctx.measureText(tk.val).width;
+      } else {
+        const dy = tk.type === "sub" ? px * 0.22 : -px * 0.34;
+        ctx.font = scriptFont;
+        ctx.fillText(tk.val, cx, y + dy);
+        cx += ctx.measureText(tk.val).width;
+      }
+    }
+    ctx.restore();
+    return cx;
+  }
+
+  function fitCenteredText(text, y, startPx, minPx, color = INK, maxW = SAFE_W, weight = "400", style = "normal", fontFamily = SERIF) {
+    const str = String(text ?? "");
+    const hasRich = str.includes("_{") || str.includes("^{");
+    let px = startPx;
+    ctx.save();
+    while (px > minPx) {
+      const w = hasRich
+        ? measureRichText(str, px, weight, style, fontFamily)
+        : (() => { ctx.font = `${style} ${weight} ${px}px ${fontFamily}`; return ctx.measureText(str).width; })();
+      if (w <= maxW) break;
+      px -= 1;
+    }
+    if (hasRich) {
+      drawRichMathText(str, CENTER_X, y, px, color, weight, style, "center", fontFamily);
+    } else {
+      ctx.font = `${style} ${weight} ${px}px ${fontFamily}`;
+      ctx.textAlign = "center";
+      ctx.fillStyle = color;
+      ctx.fillText(str, CENTER_X, y);
+    }
+    ctx.restore();
+    return px;
+  }
+
+  function drawFittedRichCentered(segments, y, startPx, minPx, maxW = SAFE_W) {
+    let px = startPx;
+    const totalW = (size) => segments.reduce((acc, seg) =>
+      acc + measureRichText(seg.text, size, seg.weight || "400", seg.style || "normal", seg.font || SERIF), 0);
+    while (px > minPx && totalW(px) > maxW) px -= 1;
+    let cx = CENTER_X - totalW(px) / 2;
+    for (const seg of segments) {
+      cx = drawRichMathText(seg.text, cx, y, px, seg.color || INK, seg.weight || "400", seg.style || "normal", "left", seg.font || SERIF);
+    }
+    return px;
+  }
+
+  // =========================================================================
+  // 1. PROCEDURAL FOLEY SOUND ENGINE (CORE + OPTIONAL ZONE 3 HOOKS)
+  // =========================================================================
+  const soundEngine = {
+    ctx: null,
+    masterGain: null,
+    mediaDest: null,
+    epBus: null,
+    enabled: false,
+    prevSimTime: 0,
+    lastDetentId: ""
+  };
+
+  function initAudioEngine(forcedCtx) {
+    const isOffline = !!forcedCtx;
+    if (!soundEngine.ctx || isOffline) {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      const ac = forcedCtx || new AudioCtx();
+
+      const master = ac.createGain();
+      master.gain.value = 0.78;
+      master.connect(ac.destination);
+
+      let mediaDest = null;
+      if (typeof ac.createMediaStreamDestination === "function") {
+        mediaDest = ac.createMediaStreamDestination();
+        master.connect(mediaDest);
+      }
+
+      const epBus = ac.createGain();
+      epBus.gain.value = 1.0;
+      epBus.connect(master);
+
+      if (typeof initEpisodeAudio === "function") {
+        try {
+          initEpisodeAudio(ac, epBus);
+        } catch (err) {
+          console.warn("initEpisodeAudio falló:", err);
+          if (!isOffline) {
+            if (typeof ac.close === "function") ac.close().catch(() => {});
+            return;
+          }
+        }
+      }
+
+      soundEngine.ctx = ac;
+      soundEngine.masterGain = master;
+      soundEngine.mediaDest = mediaDest;
+      soundEngine.epBus = epBus;
+    }
+
+    if (!isOffline) {
+      if (soundEngine.ctx.state === "suspended") {
+        soundEngine.ctx.resume();
+      }
+      if (soundEngine.masterGain) {
+        soundEngine.masterGain.gain.setTargetAtTime(0.78, soundEngine.ctx.currentTime, 0.04);
+      }
+    }
+    soundEngine.enabled = true;
+  }
+
+  function playMechanicalDetent(freq = 920, bodyFreq = 210, gainLevel = 0.16) {
+    if (!soundEngine.enabled || !soundEngine.ctx) return;
+    const ac = soundEngine.ctx;
+    const now = ac.currentTime;
+
+    const osc = ac.createOscillator();
+    const g = ac.createGain();
+    osc.type = "sine";
+    osc.frequency.setValueAtTime(freq, now);
+    osc.frequency.exponentialRampToValueAtTime(freq * 0.28, now + 0.028);
+
+    g.gain.setValueAtTime(gainLevel, now);
+    g.gain.exponentialRampToValueAtTime(0.0008, now + 0.032);
+
+    osc.connect(g);
+    g.connect(soundEngine.masterGain);
+    osc.start(now);
+    osc.stop(now + 0.035);
+
+    const bodyOsc = ac.createOscillator();
+    const bodyG = ac.createGain();
+    bodyOsc.type = "triangle";
+    bodyOsc.frequency.setValueAtTime(bodyFreq, now);
+    bodyOsc.frequency.exponentialRampToValueAtTime(95, now + 0.048);
+
+    bodyG.gain.setValueAtTime(gainLevel * 0.85, now);
+    bodyG.gain.exponentialRampToValueAtTime(0.0008, now + 0.052);
+
+    bodyOsc.connect(bodyG);
+    bodyG.connect(soundEngine.masterGain);
+    bodyOsc.start(now);
+    bodyOsc.stop(now + 0.056);
+  }
+
+  function playOpticalFocusPing(isHighBrake = false) {
+    if (!soundEngine.enabled || !soundEngine.ctx) return;
+    const ac = soundEngine.ctx;
+    const now = ac.currentTime;
+
+    const baseFreq = isHighBrake ? 880 : 740;
+    const osc = ac.createOscillator();
+    const g = ac.createGain();
+    osc.type = "sine";
+    osc.frequency.setValueAtTime(baseFreq, now);
+    osc.frequency.exponentialRampToValueAtTime(baseFreq * 1.22, now + 0.15);
+
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(0.052, now + 0.018);
+    g.gain.exponentialRampToValueAtTime(0.0005, now + 0.22);
+
+    osc.connect(g);
+    g.connect(soundEngine.masterGain);
+    osc.start(now);
+    osc.stop(now + 0.24);
+  }
+
+  function updateSoundEffects(state) {
+    if (!soundEngine.enabled || !soundEngine.ctx) return;
+    if (soundEngine.ctx.state === "suspended") return;
+
+    const ac = soundEngine.ctx;
+    const now = ac.currentTime;
+    const t = state.t;
+    const prevT = soundEngine.prevSimTime;
+
+    if (!paused && manualHold === null && prevT > t) {
+      soundEngine.lastDetentId = "";
+    }
+    if (typeof updateEpisodeAudio === "function") {
+      updateEpisodeAudio(state, ac, now, prevT);
+    }
+    soundEngine.prevSimTime = t;
+  }
+
+  // =========================================================================
+  // 2. OFFICIAL BRAND LOCKUP: "KINE lab | by [Isotype] KINETIA" (REGLA E)
+  // =========================================================================
+  function traceExactKinetiaTriangle(cx, cy, apothem, cornerR, rotDeg, ccw = false) {
+    const rotRad = (rotDeg * Math.PI) / 180;
+    const dc = 2 * apothem - 2 * cornerR;
+    const indices = ccw ? [0, 2, 1] : [0, 1, 2];
+
+    for (let idx = 0; idx < 3; idx++) {
+      const k = indices[idx];
+      const theta = rotRad + (k * Math.PI * 2) / 3;
+      const fcx = cx + dc * Math.cos(theta);
+      const fcy = cy + dc * Math.sin(theta);
+
+      if (!ccw) {
+        const aStart = theta - Math.PI / 3;
+        const aEnd = theta + Math.PI / 3;
+        if (idx === 0) {
+          ctx.moveTo(fcx + cornerR * Math.cos(aStart), fcy + cornerR * Math.sin(aStart));
+        }
+        ctx.arc(fcx, fcy, cornerR, aStart, aEnd, false);
+      } else {
+        const aStart = theta + Math.PI / 3;
+        const aEnd = theta - Math.PI / 3;
+        if (idx === 0) {
+          ctx.moveTo(fcx + cornerR * Math.cos(aStart), fcy + cornerR * Math.sin(aStart));
+        }
+        ctx.arc(fcx, fcy, cornerR, aStart, aEnd, true);
+      }
+    }
+    ctx.closePath();
+  }
+
+  function drawKinetiaIsotype(cx, cy, aOut, color = KINETIA_DARK) {
+    const rcOut = 0.5692 * aOut;
+    const aIn = 0.4833 * aOut;
+    const rcIn = 0.2343 * aOut;
+
+    ctx.save();
+    ctx.beginPath();
+    traceExactKinetiaTriangle(cx, cy, aOut, rcOut, -90.0, false);
+    traceExactKinetiaTriangle(cx, cy, aIn, rcIn, -49.84, true);
+    ctx.fillStyle = color;
+    ctx.fill("evenodd");
+    ctx.restore();
+  }
+
+  function renderHeaderBrandLockup(x = SAFE_LEFT, y = 214) {
+    ctx.save();
+    ctx.textAlign = "left";
+
+    ctx.fillStyle = KINETIA_DARK;
+    ctx.font = `700 26px ${BRAND_FONT}`;
+    ctx.fillText("KINE", x, y);
+    const wKine = ctx.measureText("KINE").width;
+
+    ctx.fillStyle = KINETIA_MID;
+    ctx.font = `400 26px ${BRAND_FONT}`;
+    ctx.fillText(" lab", x + wKine, y);
+    const wLab = ctx.measureText(" lab").width;
+
+    const sepX = x + wKine + wLab + 14;
+    ctx.strokeStyle = KINETIA_LIGHT;
+    ctx.lineWidth = 1.9;
+    ctx.beginPath();
+    ctx.moveTo(sepX, y - 21);
+    ctx.lineTo(sepX, y + 4);
+    ctx.stroke();
+
+    const byX = sepX + 14;
+    ctx.fillStyle = KINETIA_MID;
+    ctx.font = `400 20px ${BRAND_FONT}`;
+    ctx.fillText("by", byX, y - 1.5);
+    const wBy = ctx.measureText("by").width;
+
+    const aOut = 12.6;
+    const isoCx = byX + wBy + 12 + aOut * 1.25;
+    const isoCy = y - 8.5;
+    drawKinetiaIsotype(isoCx, isoCy, aOut, KINETIA_DARK);
+
+    const kinetiaX = isoCx + aOut * 1.25 + 9;
+    ctx.fillStyle = KINETIA_DARK;
+    ctx.font = `700 26px ${BRAND_FONT}`;
+    ctx.fillText("KINETIA", kinetiaX, y);
+
+    ctx.restore();
+  }
+
+  function renderFooterEpisodeCode(x = SAFE_LEFT, baselineY = 1898) {
+    const code = (typeof CFG !== "undefined" && CFG && CFG.episodeCode) ? CFG.episodeCode : "LAB-XXX-YY";
+    ctx.save();
+    ctx.textAlign = "left";
+    ctx.fillStyle = KINETIA_MID;
+    ctx.font = `700 13.5px ${BRAND_FONT}`;
+    ctx.fillText(code, x, baselineY);
+    ctx.restore();
+  }
+
+  function renderFooterBrandStamp(rightX = SAFE_RIGHT, baselineY = 1898) {
+    ctx.save();
+
+    ctx.font = `700 13.5px ${BRAND_FONT}`;
+    const wKinetia = ctx.measureText("KINETIA").width;
+
+    const aOut = 6.4;
+    const isoHalfW = aOut * 1.25;
+
+    ctx.font = `400 11.5px ${BRAND_FONT}`;
+    const wBy = ctx.measureText("by").width;
+
+    ctx.font = `700 13.5px ${BRAND_FONT}`;
+    const wKine = ctx.measureText("KINE").width;
+    ctx.font = `400 13.5px ${BRAND_FONT}`;
+    const wLab = ctx.measureText(" lab").width;
+
+    const kinetiaX = rightX - wKinetia;
+    const isoCx = kinetiaX - 5 - isoHalfW;
+    const byX = isoCx - isoHalfW - 6 - wBy;
+    const sepX = byX - 8;
+    const labX = sepX - 8 - wLab;
+    const kineX = labX - wKine;
+
+    ctx.textAlign = "left";
+    ctx.fillStyle = KINETIA_DARK;
+    ctx.font = `700 13.5px ${BRAND_FONT}`;
+    ctx.fillText("KINE", kineX, baselineY);
+
+    ctx.fillStyle = KINETIA_MID;
+    ctx.font = `400 13.5px ${BRAND_FONT}`;
+    ctx.fillText(" lab", labX, baselineY);
+
+    ctx.strokeStyle = KINETIA_LIGHT;
+    ctx.lineWidth = 1.3;
+    ctx.beginPath();
+    ctx.moveTo(sepX, baselineY - 11);
+    ctx.lineTo(sepX, baselineY + 2);
+    ctx.stroke();
+
+    ctx.fillStyle = KINETIA_MID;
+    ctx.font = `400 11.5px ${BRAND_FONT}`;
+    ctx.fillText("by", byX, baselineY - 0.5);
+
+    drawKinetiaIsotype(isoCx, baselineY - 4.5, aOut, KINETIA_DARK);
+
+    ctx.fillStyle = KINETIA_DARK;
+    ctx.font = `700 13.5px ${BRAND_FONT}`;
+    ctx.fillText("KINETIA", kinetiaX, baselineY);
+
+    ctx.restore();
+  }
+
+  function renderHeader() {
+    if (typeof CFG === "undefined" || !CFG) return;
+    fitCenteredText(CFG.titleLine1 || "", 74, 41, 30, INK, SAFE_W, "400");
+    fitCenteredText(CFG.titleLine2 || "", 122, 41, 30, INK, SAFE_W, "400");
+    fitCenteredText(CFG.subtitle || "", 162, 22, 17, MUTED, SAFE_W, "400");
+
+    renderHeaderBrandLockup(SAFE_LEFT, 214);
+
+    if (CFG.systemName) {
+      ctx.save();
+      let sysPx = 28;
+      ctx.textAlign = "right";
+      ctx.fillStyle = INK;
+      const maxSysW = 390;
+      while (sysPx > 18) {
+        ctx.font = `700 ${sysPx}px ${SERIF}`;
+        if (ctx.measureText(CFG.systemName).width <= maxSysW) break;
+        sysPx -= 1;
+      }
+      ctx.font = `700 ${sysPx}px ${SERIF}`;
+      ctx.fillText(CFG.systemName, SAFE_RIGHT, 214);
+      ctx.restore();
+    }
+  }
+
+  function renderFooterSummary() {
+    if (typeof CFG !== "undefined" && CFG && CFG.summaryLine) {
+      fitCenteredText(CFG.summaryLine, 1854, 22, 17, MUTED, SAFE_W, "400");
+    }
+  }
+
+  // =========================================================================
+  // 3. DETERMINISTIC FRAME DISPATCH & ANIMATION LOOP
+  // =========================================================================
+  function drawFrame(state) {
+    ctx.fillStyle = BG;
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    renderHeader(state);
+    if (typeof renderMacroView === "function") renderMacroView(state, LENS_CX, LENS_CY, LENS_R);
+    if (typeof renderDetailCutaway === "function") renderDetailCutaway(state, LENS_CX, LENS_CY, LENS_R);
+    if (typeof renderLiveEquations === "function") renderLiveEquations(state);
+    if (typeof renderTelemetryPanel === "function") renderTelemetryPanel(state);
+    renderFooterSummary(state);
+    renderFooterEpisodeCode(SAFE_LEFT, 1898);
+    renderFooterBrandStamp(SAFE_RIGHT, 1898);
+  }
+
+  function loop(ts) {
+    if (exporting) { requestAnimationFrame(loop); return; }
+    if (typeof getStateAtTime !== "function" || typeof CFG === "undefined") {
+      ctx.fillStyle = BG;
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      renderHeaderBrandLockup(SAFE_LEFT, 214);
+      fitCenteredText("Paste ZONE 3 module at [INJECT_ZONE_3_HERE]", 960, 28, 18, MUTED, SAFE_W);
+      renderFooterEpisodeCode(SAFE_LEFT, 1898);
+      renderFooterBrandStamp(SAFE_RIGHT, 1898);
+      return;
+    }
+
+    if (!lastTs) lastTs = ts;
+    const dt = (ts - lastTs) / 1000;
+    lastTs = ts;
+
+    const dur = exportDuration();
+    if (!paused && manualHold === null) {
+      simTime = (simTime + dt) % dur;
+    } else if (manualHold !== null) {
+      simTime = manualHold;
+    }
+
+    const state = getStateAtTime(simTime);
+    updateSoundEffects(state);
+    drawFrame(state);
+
+    requestAnimationFrame(loop);
+  }
+
+  window.addEventListener("pointerdown", () => {
+    initAudioEngine();
+  }, { once: false });
+
+  // Fallback real-time recorder (used only when WebCodecs H.264/AAC/Opus is unavailable)
+  function startRealtimeRecording() {
+    if (isRecording || typeof getStateAtTime !== "function") return;
+    initAudioEngine();
+
+    manualHold = null;
+    paused = false;
+    simTime = 0;
+    soundEngine.prevSimTime = 0;
+    soundEngine.lastDetentId = "";
+
+    const videoStream = canvas.captureStream(60);
+    const audioTracks = soundEngine.mediaDest ? soundEngine.mediaDest.stream.getAudioTracks() : [];
+    const combinedStream = new MediaStream([
+      ...videoStream.getVideoTracks(),
+      ...audioTracks
+    ]);
+
+    const mimeTypes = [
+      "video/mp4;codecs=avc1.42E01E,mp4a.40.2",
+      "video/mp4",
+      "video/webm;codecs=vp9,opus",
+      "video/webm;codecs=vp8,opus",
+      "video/webm"
+    ];
+    const mimeType = mimeTypes.find(m => typeof MediaRecorder !== "undefined" && MediaRecorder.isTypeSupported(m)) || "";
+    const recorder = mimeType
+      ? new MediaRecorder(combinedStream, { mimeType, videoBitsPerSecond: 14000000 })
+      : new MediaRecorder(combinedStream);
+
+    const chunks = [];
+    recorder.ondataavailable = (e) => {
+      if (e.data && e.data.size > 0) chunks.push(e.data);
+    };
+    recorder.onstop = () => {
+      const actualType = recorder.mimeType || mimeType || "video/webm";
+      const ext = actualType.includes("mp4") ? ".mp4" : ".webm";
+      const blob = new Blob(chunks, { type: actualType });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = exportFileName(document.title).replace(/\.mp4$/i, ext);
+      document.body.appendChild(a);
+      a.click();
+      setTimeout(() => { document.body.removeChild(a); URL.revokeObjectURL(url); }, 1000);
+      isRecording = false;
+    };
+
+    isRecording = true;
+    recorder.start();
+    setTimeout(() => {
+      if (recorder.state !== "inactive") recorder.stop();
+    }, exportDuration() * 1000 + 80);
+  }
+
+  // =========================================================================
+  // EXPORT MP4 FOTOGRAMA A FOTOGRAMA (WebCodecs, NO en tiempo real)
+  //   - Cada frame se dibuja en su instante exacto (i/60 s) y se codifica.
+  //   - El audio se renderiza aparte (OfflineAudioContext) con el mismo motor.
+  //   - Se escribe un MP4 normal (moov al inicio): con duración y barra de avance.
+  //   Si el navegador no soporta H.264 por WebCodecs, cae al grabador en tiempo real.
+  // =========================================================================
+  class MiniMp4Muxer {
+    constructor(o) {
+      this.w = o.width; this.h = o.height; this.fps = o.fps;
+      this.audio = o.audio || null;        // { codec: "aac"|"opus", sampleRate, channels }
+      this.v = []; this.vKey = []; this.avcC = null;
+      this.a = []; this.aDur = []; this.aDesc = null;
+    }
+    static _copyDesc(d) {
+      if (!d) return null;
+      const u = (d instanceof ArrayBuffer) ? new Uint8Array(d)
+        : new Uint8Array(d.buffer, d.byteOffset || 0, d.byteLength);
+      return new Uint8Array(u);            // copia
+    }
+    addVideo(chunk, meta) {
+      const d = new Uint8Array(chunk.byteLength); chunk.copyTo(d);
+      this.v.push(d); this.vKey.push(chunk.type === "key");
+      if (!this.avcC && meta && meta.decoderConfig && meta.decoderConfig.description) {
+        this.avcC = MiniMp4Muxer._copyDesc(meta.decoderConfig.description);
+      }
+    }
+    addAudio(chunk, meta) {
+      const d = new Uint8Array(chunk.byteLength); chunk.copyTo(d);
+      this.a.push(d);
+      const sr = this.audio.sampleRate;
+      this.aDur.push(Math.max(1, Math.round((chunk.duration || 0) * sr / 1e6)) || (this.audio.codec === "aac" ? 1024 : 960));
+      if (!this.aDesc && meta && meta.decoderConfig && meta.decoderConfig.description) {
+        this.aDesc = MiniMp4Muxer._copyDesc(meta.decoderConfig.description);
+      }
+    }
+    finalize() {
+      const cat = (arrs) => {
+        let n = 0; for (const a of arrs) n += a.length;
+        const out = new Uint8Array(n); let p = 0;
+        for (const a of arrs) { out.set(a, p); p += a.length; }
+        return out;
+      };
+      const U = (x) => (x instanceof Uint8Array ? x : Uint8Array.from(x));
+      const be32 = (n) => [(n >>> 24) & 255, (n >>> 16) & 255, (n >>> 8) & 255, n & 255];
+      const be16 = (n) => [(n >>> 8) & 255, n & 255];
+      const fcc = (s) => [...s].map(c => c.charCodeAt(0));
+      const box = (type, ...parts) => {
+        const body = cat(parts.map(U));
+        const out = new Uint8Array(8 + body.length);
+        out.set(be32(out.length), 0); out.set(fcc(type), 4); out.set(body, 8);
+        return out;
+      };
+      const full = (type, ver, flags, ...parts) =>
+        box(type, [ver, (flags >> 16) & 255, (flags >> 8) & 255, flags & 255], ...parts);
+      const MATRIX = [].concat(be32(0x00010000), be32(0), be32(0), be32(0), be32(0x00010000), be32(0), be32(0), be32(0), be32(0x40000000));
+
+      const fps = this.fps, nV = this.v.length, nA = this.a.length;
+      const hasA = !!(this.audio && nA > 0);
+      const sr = hasA ? this.audio.sampleRate : 48000;
+      const vTimescale = fps * 1000, vDelta = 1000;
+      const vDurTs = nV * vDelta;
+      const vDurMs = Math.round(nV * 1000 / fps);
+      let aTotal = 0; for (const d of this.aDur) aTotal += d;
+      const aDurMs = hasA ? Math.round(aTotal * 1000 / sr) : 0;
+      const movDurMs = Math.max(vDurMs, aDurMs);
+
+      // ---- reparto en chunks de 1 s e intercalado audio/video ----
+      const vCh = []; for (let i = 0; i < nV; i++) { const c = Math.floor(i / fps); (vCh[c] = vCh[c] || []).push(i); }
+      const aCh = []; let cum = 0;
+      for (let i = 0; i < nA; i++) { const c = Math.floor(cum / sr); (aCh[c] = aCh[c] || []).push(i); cum += this.aDur[i]; }
+      const nC = Math.max(vCh.length, hasA ? aCh.length : 0);
+      const order = []; let local = 0;
+      const vOff = [], aOff = [], vCnt = [], aCnt = [];
+      const samples = [];
+      for (let c = 0; c < nC; c++) {
+        if (vCh[c]) { vOff.push(local); vCnt.push(vCh[c].length); for (const i of vCh[c]) { samples.push(this.v[i]); local += this.v[i].length; } }
+        if (hasA && aCh[c]) { aOff.push(local); aCnt.push(aCh[c].length); for (const i of aCh[c]) { samples.push(this.a[i]); local += this.a[i].length; } }
+      }
+      const mdatSize = local;
+
+      const rle = (arr) => { const out = []; for (const x of arr) { const l = out[out.length - 1]; if (l && l[1] === x) l[0]++; else out.push([1, x]); } return out; };
+      const stscBox = (counts) => {
+        const ent = []; let prev = -1;
+        counts.forEach((n, i) => { if (n !== prev) { ent.push(be32(i + 1), be32(n), be32(1)); prev = n; } });
+        return full("stsc", 0, 0, be32(ent.length / 3), ...ent);
+      };
+      const sttsBox = (pairs) => full("stts", 0, 0, be32(pairs.length), ...pairs.map(p => [].concat(be32(p[0]), be32(p[1]))));
+      const stszBox = (arrs) => full("stsz", 0, 0, be32(0), be32(arrs.length), ...arrs.map(a => be32(a.length)));
+      const stcoBox = (offs, base) => full("stco", 0, 0, be32(offs.length), ...offs.map(o => be32(base + o)));
+
+      const dinf = box("dinf", full("dref", 0, 0, be32(1), full("url ", 0, 1)));
+
+      const buildVideoTrak = (base) => {
+        const avc1 = box("avc1", new Uint8Array(6), be16(1), be16(0), be16(0), new Uint8Array(12),
+          be16(this.w), be16(this.h), be32(0x00480000), be32(0x00480000), be32(0), be16(1),
+          new Uint8Array(32), be16(0x18), be16(0xFFFF), box("avcC", this.avcC));
+        const keys = []; this.vKey.forEach((k, i) => { if (k) keys.push(i + 1); });
+        const stbl = box("stbl",
+          full("stsd", 0, 0, be32(1), avc1),
+          sttsBox([[nV, vDelta]]),
+          full("stss", 0, 0, be32(keys.length), ...keys.map(be32)),
+          stscBox(vCnt),
+          stszBox(this.v),
+          stcoBox(vOff, base));
+        return box("trak",
+          full("tkhd", 0, 7, be32(0), be32(0), be32(1), be32(0), be32(movDurMs), be32(0), be32(0), be16(0), be16(0), be16(0), be16(0), MATRIX, be32((this.w * 65536) >>> 0), be32((this.h * 65536) >>> 0)),
+          box("mdia",
+            full("mdhd", 0, 0, be32(0), be32(0), be32(vTimescale), be32(vDurTs), be16(0x55C4), be16(0)),
+            full("hdlr", 0, 0, be32(0), fcc("vide"), be32(0), be32(0), be32(0), [...fcc("VideoHandler"), 0]),
+            box("minf", full("vmhd", 0, 1, be16(0), be16(0), be16(0), be16(0)), dinf, stbl)));
+      };
+
+      const audioEntry = () => {
+        const ch = this.audio.channels;
+        let fourcc, ext;
+        if (this.audio.codec === "aac") {
+          fourcc = "mp4a";
+          let asc = this.aDesc;
+          if (!asc) {
+            const rates = [96000, 88200, 64000, 48000, 44100, 32000, 24000, 22050, 16000, 12000, 11025, 8000, 7350];
+            const idx = Math.max(0, rates.indexOf(sr));
+            asc = Uint8Array.from([(2 << 3) | (idx >> 1), ((idx & 1) << 7) | (ch << 3)]);
+          }
+          const dsi = [0x05, asc.length, ...asc];
+          const dcd = [0x04, 13 + dsi.length, 0x40, 0x15, 0, 0, 0, ...be32(192000), ...be32(128000), ...dsi];
+          const sl = [0x06, 1, 0x02];
+          const es = [0x03, 3 + dcd.length + sl.length, 0, 0, 0, ...dcd, ...sl];
+          ext = full("esds", 0, 0, es);
+        } else {
+          fourcc = "Opus";
+          let pre = 312, chn = ch;
+          const d = this.aDesc;
+          if (d && d.length >= 19 && fcc("OpusHead").every((c, i) => d[i] === c)) { chn = d[9]; pre = d[10] | (d[11] << 8); }
+          ext = box("dOps", [0, chn], be16(pre), be32(sr), be16(0), [0]);
+        }
+        return box(fourcc, new Uint8Array(6), be16(1), be32(0), be32(0), be16(ch), be16(16), be16(0), be16(0), be32((sr * 65536) >>> 0), ext);
+      };
+
+      const buildAudioTrak = (base) => {
+        const stbl = box("stbl",
+          full("stsd", 0, 0, be32(1), audioEntry()),
+          sttsBox(rle(this.aDur)),
+          stscBox(aCnt),
+          stszBox(this.a),
+          stcoBox(aOff, base));
+        return box("trak",
+          full("tkhd", 0, 7, be32(0), be32(0), be32(2), be32(0), be32(movDurMs), be32(0), be32(0), be16(0), be16(0), be16(0x0100), be16(0), MATRIX, be32(0), be32(0)),
+          box("mdia",
+            full("mdhd", 0, 0, be32(0), be32(0), be32(sr), be32(aTotal), be16(0x55C4), be16(0)),
+            full("hdlr", 0, 0, be32(0), fcc("soun"), be32(0), be32(0), be32(0), [...fcc("SoundHandler"), 0]),
+            box("minf", full("smhd", 0, 0, be16(0), be16(0)), dinf, stbl)));
+      };
+
+      const buildMoov = (base) => box("moov",
+        full("mvhd", 0, 0, be32(0), be32(0), be32(1000), be32(movDurMs), be32(0x00010000), be16(0x0100), be16(0), be32(0), be32(0), MATRIX, new Uint8Array(24), be32(hasA ? 3 : 2)),
+        buildVideoTrak(base),
+        ...(hasA ? [buildAudioTrak(base)] : []));
+
+      const ftyp = box("ftyp", fcc("isom"), be32(512), fcc("isom"), fcc("iso2"), fcc("avc1"), fcc("mp41"));
+      const moovLen = buildMoov(0).length;
+      const base = ftyp.length + moovLen + 8;
+      const moov = buildMoov(base);
+      const mdatHdr = Uint8Array.from([...be32(mdatSize + 8), ...fcc("mdat")]);
+      return new Blob([ftyp, moov, mdatHdr, ...samples], { type: "video/mp4" });
+    }
+  }
+
+  // Duracion del ciclo: usa DURATION si existe; si no, CFG.duration (Regla B)
+  function exportDuration() {
+    if (typeof DURATION !== "undefined") return DURATION;
+    return CFG.duration;
+  }
+
+  // Audio completo (14 s) con el MISMO motor de sonido, sin tiempo real.
+  async function renderOfflineAudio(sr) {
+    const oc = new OfflineAudioContext(2, Math.ceil(exportDuration() * sr), sr);
+    let fakeNow = 0;
+    Object.defineProperty(oc, "currentTime", { get: () => fakeNow, configurable: true });
+    Object.defineProperty(oc, "state", { get: () => "running", configurable: true });
+
+    const saved = Object.assign({}, soundEngine);
+    const savedFlags = { paused, manualHold, simTime };
+    try {
+      for (const k of Object.keys(soundEngine)) soundEngine[k] = null;
+      soundEngine.enabled = false; soundEngine.prevSimTime = 0; soundEngine.lastDetentId = "";
+      initAudioEngine(oc);
+      paused = false; manualHold = null;
+      const STEP = 1 / 60;
+      for (let k = 0; k * STEP < exportDuration(); k++) {
+        fakeNow = k * STEP;
+        updateSoundEffects(getStateAtTime(fakeNow));
+      }
+    } finally {
+      Object.assign(soundEngine, saved);
+      paused = savedFlags.paused; manualHold = savedFlags.manualHold; simTime = savedFlags.simTime;
+      if (soundEngine.ctx && soundEngine.masterGain && typeof initEpisodeAudio === "function") {
+        if (soundEngine.epBus) {
+          try { soundEngine.epBus.disconnect(); } catch (_) {}
+        }
+        const liveBus = soundEngine.ctx.createGain();
+        liveBus.gain.value = 1.0;
+        liveBus.connect(soundEngine.masterGain);
+        soundEngine.epBus = liveBus;
+        try { initEpisodeAudio(soundEngine.ctx, liveBus); } catch (err) {
+          console.warn("Re-init audio live falló:", err);
+        }
+      }
+    }
+    return await oc.startRendering();
+  }
+
+  // Nombre del MP4: 1) codigo LAB-XXX-YY_<formato>_<idioma> del <title>;
+  // 2) CFG.exportFilename / downloadFilename / outputFilename (sin extension);
+  // 3) CFG.episodeCode + "_9x16_en"; 4) primer segmento del <title>.
+  function exportFileName(title) {
+    const t = String(title || "");
+    const m = t.match(/LAB-\d+-\d+_[A-Za-z0-9]+_[A-Za-z0-9]+/);
+    if (m) return m[0] + ".mp4";
+    if (typeof CFG !== "undefined" && CFG) {
+      const f = CFG.exportFilename || CFG.downloadFilename || CFG.outputFilename;
+      if (f) return String(f).replace(/\.[A-Za-z0-9]+$/, "") + ".mp4";
+      if (CFG.episodeCode) return CFG.episodeCode + "_9x16_en.mp4";
+    }
+    const code = t.split(/\s+[—–-]\s+/)[0].trim().replace(/[^\w.\-]+/g, "_");
+    return (code || "kine-lab") + ".mp4";
+  }
+
+  async function exportMp4Offline() {
+    const FPS = 60, W = canvas.width, H = canvas.height, N = Math.round(exportDuration() * FPS), SR = 48000;
+
+    // --- soporte ---
+    let vCfg = null;
+    // 1080×1920 a 60 fps exige nivel H.264 ≥ 4.2 (0x2A); 5.0/5.1 como alternativas
+    for (const codec of ["avc1.64002A", "avc1.640032", "avc1.640033", "avc1.4D002A", "avc1.42E02A"]) {
+      const cfg = { codec, width: W, height: H, bitrate: 12_000_000, framerate: FPS, latencyMode: "quality", avc: { format: "avc" } };
+      try { if ((await VideoEncoder.isConfigSupported(cfg)).supported) { vCfg = cfg; break; } } catch (_) {}
+    }
+    if (!vCfg) return false;
+    let aKind = null, aCfg = null;
+    for (const [kind, codec] of [["aac", "mp4a.40.2"], ["opus", "opus"]]) {
+      const cfg = { codec, sampleRate: SR, numberOfChannels: 2, bitrate: 128000 };
+      try { if ((await AudioEncoder.isConfigSupported(cfg)).supported) { aKind = kind; aCfg = cfg; break; } } catch (_) {}
+    }
+    if (!aKind) return false;
+
+    exporting = true;
+    const baseTitle = document.title;
+    try {
+      // --- audio ---
+      document.title = "⏳ Renderizando audio…";
+      const abuf = await renderOfflineAudio(SR);
+
+      const muxer = new MiniMp4Muxer({ width: W, height: H, fps: FPS, audio: { codec: aKind, sampleRate: SR, channels: 2 } });
+      let encError = null;
+      const venc = new VideoEncoder({ output: (c, m) => muxer.addVideo(c, m), error: (e) => { encError = e; } });
+      venc.configure(vCfg);
+      const aenc = new AudioEncoder({ output: (c, m) => muxer.addAudio(c, m), error: (e) => { encError = e; } });
+      aenc.configure(aCfg);
+
+      // --- audio al encoder ---
+      const L = abuf.getChannelData(0), R = abuf.getChannelData(abuf.numberOfChannels > 1 ? 1 : 0);
+      const CH = 4800;
+      for (let off = 0; off < abuf.length; off += CH) {
+        const n = Math.min(CH, abuf.length - off);
+        const data = new Float32Array(n * 2);
+        data.set(L.subarray(off, off + n), 0); data.set(R.subarray(off, off + n), n);
+        const ad = new AudioData({ format: "f32-planar", sampleRate: SR, numberOfFrames: n, numberOfChannels: 2, timestamp: Math.round(off * 1e6 / SR), data });
+        aenc.encode(ad); ad.close();
+      }
+
+      // --- video, frame a frame ---
+      for (let i = 0; i < N; i++) {
+        if (encError) throw encError;
+        drawFrame(getStateAtTime(i / FPS));
+        const frame = new VideoFrame(canvas, { timestamp: Math.round(i * 1e6 / FPS), duration: Math.round(1e6 / FPS) });
+        venc.encode(frame, { keyFrame: i % FPS === 0 });
+        frame.close();
+        while (venc.encodeQueueSize > 6) await new Promise(r => setTimeout(r, 2));
+        if (i % 12 === 0) {
+          document.title = `⏳ Exportando MP4… ${Math.round(100 * i / N)}%`;
+          await new Promise(r => setTimeout(r, 0));   // deja respirar a la página
+        }
+      }
+      await venc.flush(); await aenc.flush();
+      venc.close(); aenc.close();
+      if (encError) throw encError;
+
+      const blob = muxer.finalize();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.style.display = "none"; a.href = url; a.download = exportFileName(baseTitle);
+      document.body.appendChild(a); a.click();
+      setTimeout(() => { document.body.removeChild(a); URL.revokeObjectURL(url); }, 1000);
+      return true;
+    } finally {
+      exporting = false; lastTs = null; simTime = 0;
+      document.title = baseTitle;
+    }
+  }
+
+  let exportBusy = false;   // bandera propia: NO toca isRecording (la usa el grabador de respaldo y, en algunos HTML, el loop)
+  async function start14sRecording() {
+    if (isRecording || exportBusy) return;
+    exportBusy = true;
+    let done = false;
+    try {
+      if (window.VideoEncoder && window.AudioEncoder && window.VideoFrame && window.AudioData && window.OfflineAudioContext) {
+        done = await exportMp4Offline();
+      }
+    } catch (err) {
+      console.warn("Export offline falló, uso grabación en tiempo real:", err);
+    }
+    exportBusy = false;
+    if (!done) startRealtimeRecording();     // respaldo: grabador en tiempo real original
+  }
+
+  // Headless keyboard shortcuts: [R] Export 14s MP4+Audio | [M] Mute | [Space] Pause | [1/2/3/0] States
+  window.addEventListener("keydown", (e) => {
+    const key = e.key.toLowerCase();
+    const holds = (typeof CFG !== "undefined" && CFG && Array.isArray(CFG.holdTimes))
+      ? CFG.holdTimes
+      : [0.8, 5.5, 10.0];
+
+    if (key === "r") {
+      start14sRecording();
+    } else if (key === "m") {
+      if (!soundEngine.ctx) {
+        initAudioEngine();
+      } else if (soundEngine.enabled) {
+        soundEngine.enabled = false;
+        if (soundEngine.masterGain) {
+          soundEngine.masterGain.gain.setTargetAtTime(0, soundEngine.ctx.currentTime, 0.04);
+        }
+      } else {
+        initAudioEngine();
+      }
+    } else if (e.code === "Space") {
+      e.preventDefault();
+      initAudioEngine();
+      manualHold = null;
+      paused = !paused;
+    } else if (key === "1") {
+      initAudioEngine();
+      manualHold = holds[0] ?? 0.8;
+      playMechanicalDetent(760, 185, 0.14);
+    } else if (key === "2") {
+      initAudioEngine();
+      manualHold = holds[1] ?? 5.5;
+      playMechanicalDetent(820, 195, 0.14);
+    } else if (key === "3") {
+      initAudioEngine();
+      manualHold = holds[2] ?? 10.0;
+      playMechanicalDetent(720, 175, 0.17);
+    } else if (key === "0") {
+      initAudioEngine();
+      manualHold = null;
+      paused = false;
+    }
+  });
+
+  // ==================== [ZONE 2: CAD PRIMITIVES LIBRARY — REUTILIZABLE] ====================
+  function drawMovingJoint(x, y, radius = 3.2, accent = BLUE) {
+    ctx.save();
+    const grad = ctx.createRadialGradient(x - 0.9, y - 0.9, 0.5, x, y, radius);
+    grad.addColorStop(0, "#FFFFFF");
+    grad.addColorStop(1, "#C4C9D1");
+    ctx.beginPath();
+    ctx.arc(x, y, radius, 0, Math.PI * 2);
+    ctx.fillStyle = grad;
+    ctx.fill();
+    ctx.lineWidth = 1.3;
+    ctx.strokeStyle = accent;
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.arc(x, y, Math.max(1.0, radius * 0.36), 0, Math.PI * 2);
+    ctx.fillStyle = accent;
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function drawFixedGroundSupport(x, y, accent = INK) {
+    ctx.save();
+    const archR = 4.4;
+    const legDrop = 3.4;
+    const baseY = y + legDrop;
+    const baseHalfW = 6.2;
+    const baseH = 2.4;
+
+    const housingGrad = ctx.createLinearGradient(x, y - archR, x, baseY);
+    housingGrad.addColorStop(0, "#F2F4F7");
+    housingGrad.addColorStop(0.55, "#CDD3DC");
+    housingGrad.addColorStop(1, "#9EA6B2");
+
+    ctx.beginPath();
+    ctx.moveTo(x - archR, baseY);
+    ctx.lineTo(x - archR, y);
+    ctx.arc(x, y, archR, Math.PI, 0, false);
+    ctx.lineTo(x + archR, baseY);
+    ctx.closePath();
+    ctx.fillStyle = housingGrad;
+    ctx.fill();
+    ctx.lineWidth = 1.25;
+    ctx.strokeStyle = INK;
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.roundRect(x - baseHalfW, baseY, baseHalfW * 2, baseH, 0.8);
+    ctx.fillStyle = "#B8BFC9";
+    ctx.fill();
+    ctx.lineWidth = 1.2;
+    ctx.strokeStyle = INK;
+    ctx.stroke();
+
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.0;
+    [-5.1, 5.1].forEach(dx => {
+      ctx.beginPath();
+      ctx.moveTo(x + dx, baseY - 0.8);
+      ctx.lineTo(x + dx, baseY + baseH);
+      ctx.stroke();
+    });
+
+    ctx.beginPath();
+    ctx.arc(x, y, 2.75, 0, Math.PI * 2);
+    ctx.fillStyle = "#8ED1E6";
+    ctx.fill();
+    ctx.lineWidth = 1.15;
+    ctx.strokeStyle = INK;
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.arc(x, y, 1.05, 0, Math.PI * 2);
+    ctx.fillStyle = accent;
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function drawMachinedLink(ax, ay, bx, by, width = 4.2, tint = "#D9DCE2") {
+    const ang = Math.atan2(by - ay, bx - ax);
+    const len = Math.hypot(bx - ax, by - ay);
+    ctx.save();
+    ctx.translate(ax, ay);
+    ctx.rotate(ang);
+
+    const grad = ctx.createLinearGradient(0, -width / 2, 0, width / 2);
+    grad.addColorStop(0, "#F5F6F8");
+    grad.addColorStop(0.5, tint);
+    grad.addColorStop(1, "#AEB4BE");
+
+    const bossR = width * 0.96;
+    ctx.beginPath();
+    ctx.roundRect(0, -width / 2, len, width, 1.5);
+    ctx.fillStyle = grad;
+    ctx.fill();
+    ctx.lineWidth = 1.2;
+    ctx.strokeStyle = INK;
+    ctx.stroke();
+
+    [0, len].forEach(cx => {
+      ctx.beginPath();
+      ctx.arc(cx, 0, bossR, 0, Math.PI * 2);
+      ctx.fillStyle = grad;
+      ctx.fill();
+      ctx.lineWidth = 1.2;
+      ctx.strokeStyle = INK;
+      ctx.stroke();
+    });
+    ctx.restore();
+  }
+
+  function computeParallelInsetTriangle(ccwVerts, insetDist) {
+    const lines = [];
+    for (let i = 0; i < 3; i++) {
+      const a = ccwVerts[i];
+      const b = ccwVerts[(i + 1) % 3];
+      const dx = b.x - a.x;
+      const dy = b.y - a.y;
+      const len = Math.hypot(dx, dy);
+      const nx = -dy / len;
+      const ny = dx / len;
+      lines.push({ px: a.x + insetDist * nx, py: a.y + insetDist * ny, dx, dy });
+    }
+    const inner = [];
+    for (let i = 0; i < 3; i++) {
+      const l1 = lines[(i + 2) % 3];
+      const l2 = lines[i];
+      const denom = l1.dx * l2.dy - l1.dy * l2.dx;
+      const t = ((l2.px - l1.px) * l2.dy - (l2.py - l1.py) * l2.dx) / denom;
+      inner.push({ x: l1.px + t * l1.dx, y: l1.py + t * l1.dy });
+    }
+    return inner;
+  }
+
+  function drawTernaryLink(p3, p4, p6, barWidth = 4.2) {
+    const cross = (p4.x - p3.x) * (p6.y - p3.y) - (p4.y - p3.y) * (p6.x - p3.x);
+    const verts = cross > 0 ? [p3, p4, p6] : [p3, p6, p4];
+    const halfW = barWidth * 0.5;
+    const bossR = 4.0;
+    const innerVerts = computeParallelInsetTriangle(verts, halfW);
+
+    const minX = Math.min(p3.x, p4.x, p6.x) - bossR;
+    const maxX = Math.max(p3.x, p4.x, p6.x) + bossR;
+    const minY = Math.min(p3.y, p4.y, p6.y) - bossR;
+    const maxY = Math.max(p3.y, p4.y, p6.y) + bossR;
+
+    const grad = ctx.createLinearGradient(minX, minY, maxX, maxY);
+    grad.addColorStop(0, "#E7EBE9");
+    grad.addColorStop(0.5, "#C4D1CD");
+    grad.addColorStop(1, "#9CB1AB");
+
+    const traceBar = (a, b) => {
+      const ang = Math.atan2(b.y - a.y, b.x - a.x);
+      const nx = -Math.sin(ang) * halfW;
+      const ny = Math.cos(ang) * halfW;
+      ctx.moveTo(a.x + nx, a.y + ny);
+      ctx.lineTo(b.x + nx, b.y + ny);
+      ctx.lineTo(b.x - nx, b.y - ny);
+      ctx.lineTo(a.x - nx, a.y - ny);
+      ctx.closePath();
+    };
+
+    ctx.save();
+    ctx.beginPath();
+    traceBar(verts[0], verts[1]);
+    traceBar(verts[1], verts[2]);
+    traceBar(verts[2], verts[0]);
+    verts.forEach(v => {
+      ctx.moveTo(v.x + bossR, v.y);
+      ctx.arc(v.x, v.y, bossR, 0, Math.PI * 2);
+    });
+    ctx.fillStyle = grad;
+    ctx.fill();
+
+    ctx.beginPath();
+    ctx.moveTo(innerVerts[0].x, innerVerts[0].y);
+    ctx.lineTo(innerVerts[1].x, innerVerts[1].y);
+    ctx.lineTo(innerVerts[2].x, innerVerts[2].y);
+    ctx.closePath();
+    ctx.fillStyle = "#FAFAF8";
+    ctx.fill();
+
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.25;
+    for (let i = 0; i < 3; i++) {
+      const a = verts[i];
+      const b = verts[(i + 1) % 3];
+      const ang = Math.atan2(b.y - a.y, b.x - a.x);
+      const ox = Math.sin(ang) * halfW;
+      const oy = -Math.cos(ang) * halfW;
+      ctx.beginPath();
+      ctx.moveTo(a.x + ox, a.y + oy);
+      ctx.lineTo(b.x + ox, b.y + oy);
+      ctx.stroke();
+    }
+
+    verts.forEach((v, i) => {
+      const prev = verts[(i + 2) % 3];
+      const next = verts[(i + 1) % 3];
+      const angIn = Math.atan2(v.y - prev.y, v.x - prev.x);
+      const angOut = Math.atan2(next.y - v.y, next.x - v.x);
+      ctx.beginPath();
+      ctx.arc(v.x, v.y, bossR, angIn - Math.PI / 2, angOut - Math.PI / 2, false);
+      ctx.stroke();
+    });
+
+    ctx.beginPath();
+    ctx.moveTo(innerVerts[0].x, innerVerts[0].y);
+    ctx.lineTo(innerVerts[1].x, innerVerts[1].y);
+    ctx.lineTo(innerVerts[2].x, innerVerts[2].y);
+    ctx.closePath();
+    ctx.strokeStyle = KINETIA_DARK;
+    ctx.lineWidth = 1.15;
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  function drawHydraulicActuator(ax, ay, bx, by, barrelLenPx, mode = "blue") {
+    const ang = Math.atan2(by - ay, bx - ax);
+    const totalLen = Math.hypot(bx - ax, by - ay);
+    const activeCol = mode === "red" ? RED : BLUE;
+    const barrelFill = mode === "red" ? "#F3C6C2" : "#C6DCF9";
+
+    ctx.save();
+    ctx.translate(ax, ay);
+    ctx.rotate(ang);
+
+    const rodGrad = ctx.createLinearGradient(0, -1.9, 0, 1.9);
+    rodGrad.addColorStop(0, "#FFFFFF");
+    rodGrad.addColorStop(0.45, activeCol);
+    rodGrad.addColorStop(1, "#1B2838");
+
+    ctx.beginPath();
+    ctx.roundRect(barrelLenPx - 3, -1.9, Math.max(0, totalLen - barrelLenPx + 3), 3.8, 1.3);
+    ctx.fillStyle = rodGrad;
+    ctx.fill();
+    ctx.lineWidth = 1.15;
+    ctx.strokeStyle = INK;
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.arc(totalLen, 0, 4.2, 0, Math.PI * 2);
+    ctx.fillStyle = "#D8DCE2";
+    ctx.fill();
+    ctx.lineWidth = 1.2;
+    ctx.strokeStyle = INK;
+    ctx.stroke();
+
+    const barGrad = ctx.createLinearGradient(0, -4.8, 0, 4.8);
+    barGrad.addColorStop(0, "#FFFFFF");
+    barGrad.addColorStop(0.35, barrelFill);
+    barGrad.addColorStop(1, activeCol);
+
+    ctx.beginPath();
+    ctx.roundRect(8, -4.8, Math.max(2, barrelLenPx - 8), 9.6, 1.8);
+    ctx.fillStyle = barGrad;
+    ctx.fill();
+    ctx.lineWidth = 1.25;
+    ctx.strokeStyle = INK;
+    ctx.stroke();
+
+    ctx.fillStyle = "#9AA1AB";
+    ctx.fillRect(0, -2.8, 9, 5.6);
+    ctx.strokeRect(0, -2.8, 9, 5.6);
+
+    ctx.fillStyle = "#3A4048";
+    ctx.fillRect(barrelLenPx - 4.5, -5.5, 5.5, 11.0);
+    ctx.strokeRect(barrelLenPx - 4.5, -5.5, 5.5, 11.0);
+
+    [13, barrelLenPx - 11].forEach(px => {
+      if (px > 10 && px < barrelLenPx - 6) {
+        ctx.fillStyle = "#5C636E";
+        ctx.fillRect(px - 1.8, -6.8, 3.6, 2.0);
+        ctx.strokeRect(px - 1.8, -6.8, 3.6, 2.0);
+      }
+    });
+    ctx.restore();
+  }
+
+  function drawHatchPolygon(pts, bg = HATCH_BG, lineCol = HATCH_LINE, step = 16, lw = 1.5, strokeCol = INK, strokeW = 2.1) {
+    if (!pts || pts.length < 3) return;
+    let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+    for (const p of pts) {
+      if (p.x < minX) minX = p.x;
+      if (p.x > maxX) maxX = p.x;
+      if (p.y < minY) minY = p.y;
+      if (p.y > maxY) maxY = p.y;
+    }
+    ctx.save();
+    ctx.beginPath();
+    pts.forEach((p, i) => i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y));
+    ctx.closePath();
+    ctx.fillStyle = bg;
+    ctx.fill();
+    ctx.save();
+    ctx.clip();
+    ctx.strokeStyle = lineCol;
+    ctx.lineWidth = lw;
+    const span = maxY - minY;
+    for (let s = minX - span; s <= maxX + span; s += step) {
+      ctx.beginPath();
+      ctx.moveTo(s, minY);
+      ctx.lineTo(s - span, maxY);
+      ctx.stroke();
+    }
+    ctx.restore();
+    if (strokeW > 0) {
+      ctx.strokeStyle = strokeCol;
+      ctx.lineWidth = strokeW;
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  function drawSpring(ax, ay, bx, by, coils = 8, radius = 10, wireW = 2.2, coreCol = "#D9DCE2") {
+    const ang = Math.atan2(by - ay, bx - ax);
+    const len = Math.hypot(bx - ax, by - ay);
+    const lead = Math.min(10, len * 0.14);
+    const bodyLen = Math.max(4, len - lead * 2);
+    const plateH = Math.max(4, radius * 0.35);
+
+    ctx.save();
+    ctx.translate(ax, ay);
+    ctx.rotate(ang);
+
+    const traceCoils = () => {
+      ctx.beginPath();
+      ctx.moveTo(lead, 0);
+      for (let i = 0; i < coils; i++) {
+        const x1 = lead + ((i + 0.25) / coils) * bodyLen;
+        const x2 = lead + ((i + 0.75) / coils) * bodyLen;
+        ctx.lineTo(x1, -radius);
+        ctx.lineTo(x2, radius);
+      }
+      ctx.lineTo(len - lead, 0);
+    };
+
+    ctx.lineJoin = "round";
+    ctx.lineCap = "round";
+    traceCoils();
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = wireW + 1.8;
+    ctx.stroke();
+
+    traceCoils();
+    ctx.strokeStyle = coreCol;
+    ctx.lineWidth = wireW;
+    ctx.stroke();
+
+    // End spring seats / retainers
+    ctx.fillStyle = "#B8BFC9";
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.25;
+    ctx.fillRect(0, -radius * 1.15, plateH, radius * 2.3);
+    ctx.strokeRect(0, -radius * 1.15, plateH, radius * 2.3);
+    ctx.fillRect(len - plateH, -radius * 1.15, plateH, radius * 2.3);
+    ctx.strokeRect(len - plateH, -radius * 1.15, plateH, radius * 2.3);
+    ctx.restore();
+  }
+
+  function drawValveBlock(x, y, w, h, mode = "neutral", spoolShift = 0, label = "") {
+    const activeCol = mode === "red" ? RED : (mode === "blue" ? BLUE : MUTED);
+    const chFill = mode === "red" ? "rgba(200, 50, 40, 0.22)" : (mode === "blue" ? "rgba(36, 107, 206, 0.22)" : "rgba(85, 90, 96, 0.14)");
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.roundRect(x, y, w, h, 4);
+    ctx.fillStyle = "#F4F5F7";
+    ctx.fill();
+    ctx.lineWidth = 2.0;
+    ctx.strokeStyle = INK;
+    ctx.stroke();
+
+    // Internal hydraulic gallery passage
+    const cy = y + h * 0.5;
+    const chH = Math.max(8, h * 0.28);
+    ctx.fillStyle = chFill;
+    ctx.fillRect(x + 2, cy - chH / 2, w - 4, chH);
+
+    // Moving valve spool
+    const spoolW = w * 0.34;
+    const maxShift = (w - spoolW) * 0.32;
+    const sx = x + (w - spoolW) * 0.5 + Math.max(-1, Math.min(1, spoolShift)) * maxShift;
+    const spoolGrad = ctx.createLinearGradient(0, cy - chH * 0.65, 0, cy + chH * 0.65);
+    spoolGrad.addColorStop(0, "#E4E8EE");
+    spoolGrad.addColorStop(0.5, "#9AA3B0");
+    spoolGrad.addColorStop(1, "#4E5663");
+    ctx.fillStyle = spoolGrad;
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.3;
+    ctx.beginPath();
+    ctx.roundRect(sx, cy - chH * 0.65, spoolW, chH * 1.3, 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Top/bottom ports
+    ctx.fillStyle = activeCol;
+    [x + w * 0.28, x + w * 0.72].forEach(px => {
+      ctx.fillRect(px - 5, y - 4, 10, 6);
+      ctx.strokeRect(px - 5, y - 4, 10, 6);
+    });
+
+    if (label) {
+      ctx.fillStyle = INK;
+      ctx.font = `700 13px ${SERIF}`;
+      ctx.textAlign = "center";
+      ctx.fillText(label, x + w * 0.5, y + h - 6);
+    }
+    ctx.restore();
+  }
+
+  function drawGear(cx, cy, teeth, pitchR, rotRad = 0, fill = "#C9CFD8", stroke = INK, boreR = 0) {
+    const z = Math.max(6, Math.round(teeth));
+    const mod = (2 * pitchR) / z;
+    const rOut = pitchR + mod * 0.85;
+    const rRoot = Math.max(4, pitchR - mod * 1.1);
+    const step = (Math.PI * 2) / z;
+
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(rotRad);
+
+    ctx.beginPath();
+    for (let i = 0; i < z; i++) {
+      const a = i * step;
+      const a0 = a - step * 0.34;
+      const a1 = a - step * 0.20;
+      const a2 = a + step * 0.20;
+      const a3 = a + step * 0.34;
+      const p0x = rRoot * Math.cos(a0), p0y = rRoot * Math.sin(a0);
+      if (i === 0) ctx.moveTo(p0x, p0y);
+      else ctx.lineTo(p0x, p0y);
+      ctx.lineTo(rOut * Math.cos(a1), rOut * Math.sin(a1));
+      ctx.lineTo(rOut * Math.cos(a2), rOut * Math.sin(a2));
+      ctx.lineTo(rRoot * Math.cos(a3), rRoot * Math.sin(a3));
+    }
+    ctx.closePath();
+
+    const grad = ctx.createRadialGradient(-pitchR * 0.2, -pitchR * 0.2, rRoot * 0.1, 0, 0, rOut);
+    grad.addColorStop(0, "#F5F7FA");
+    grad.addColorStop(0.55, fill);
+    grad.addColorStop(1, "#8D96A3");
+    ctx.fillStyle = grad;
+    ctx.fill();
+    ctx.lineWidth = 1.4;
+    ctx.strokeStyle = stroke;
+    ctx.stroke();
+
+    // Pitch circle reference
+    ctx.save();
+    ctx.setLineDash([3, 3]);
+    ctx.strokeStyle = "rgba(22, 24, 26, 0.32)";
+    ctx.lineWidth = 1.0;
+    ctx.beginPath();
+    ctx.arc(0, 0, pitchR, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+
+    const innerBore = boreR > 0 ? boreR : rRoot * 0.32;
+    ctx.beginPath();
+    ctx.arc(0, 0, innerBore, 0, Math.PI * 2);
+    ctx.fillStyle = "#FAFAF8";
+    ctx.fill();
+    ctx.lineWidth = 1.3;
+    ctx.strokeStyle = stroke;
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  function drawArrow(x1, y1, x2, y2, color, lw = 2.8, head = 9.5) {
+    const ang = Math.atan2(y2 - y1, x2 - x1);
+    ctx.save();
+    ctx.strokeStyle = color;
+    ctx.fillStyle = color;
+    ctx.lineWidth = lw;
+    ctx.beginPath();
+    ctx.moveTo(x1, y1);
+    ctx.lineTo(x2, y2);
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.moveTo(x2, y2);
+    ctx.lineTo(x2 - head * Math.cos(ang - 0.38), y2 - head * Math.sin(ang - 0.38));
+    ctx.lineTo(x2 - head * Math.cos(ang + 0.38), y2 - head * Math.sin(ang + 0.38));
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function getExternalTangents(x1, y1, r1, x2, y2, r2) {
+    const dx = x2 - x1;
+    const dy = y2 - y1;
+    const D = Math.hypot(dx, dy);
+    const theta = Math.atan2(dy, dx);
+    const cosAlpha = Math.max(-1, Math.min(1, (r1 - r2) / D));
+    const alpha = Math.acos(cosAlpha);
+
+    const phi1 = theta + alpha;
+    const phi2 = theta - alpha;
+
+    return [
+      {
+        a: { x: x1 + r1 * Math.cos(phi1), y: y1 + r1 * Math.sin(phi1) },
+        b: { x: x2 + r2 * Math.cos(phi1), y: y2 + r2 * Math.sin(phi1) }
+      },
+      {
+        a: { x: x1 + r1 * Math.cos(phi2), y: y1 + r1 * Math.sin(phi2) },
+        b: { x: x2 + r2 * Math.cos(phi2), y: y2 + r2 * Math.sin(phi2) }
+      }
+    ];
+  }
+
+  // ==================== [ZONE 3: EPISODE MODULE — EDITABLE] ====================
+  // ==================== [ZONE 3: EPISODE MODULE — EDITABLE] ====================
+  // Episode: LAB-034-02 | IEC 60898-1 1P 230 V / 50 Hz C16 (6 kA) Thermal-Magnetic MCB
+  // Modeling mode: Calibrated Real-World Design (IEC 60898-1 ratings; illustrative internal geometry)
+  // Generic IEC nomenclature only — zero manufacturer names, trademarks, or proprietary series.
+  // PART 1 / 3: CFG, deterministic PRNG seeds, physics engine, getStateAtTime(t), renderMacroView()
+
+  const GREEN = "#237A5B";
+  const TWO_PI = Math.PI * 2;
+  const MU0 = 4 * Math.PI * 1e-7;
+
+  const CFG = {
+    // Identity & ZONE 1 header/footer contract
+    episodeCode: "LAB-034-02",
+    exportFilename: "LAB-034-02_9x16_en.mp4",
+    format: "9x16",
+    lang: "en",
+    titleLine1: "Stopping slow overloads and instant short circuits:",
+    titleLine2: "a single-use melting fuse, or a dual-trip breaker?",
+    subtitle: "IEC 60898-1 · 1P 230 V / 50 Hz, C16 (6 kA) · Thermal I²R vs. 10× solenoid · 14 s cycle",
+    systemName: "Thermal-Magnetic MCB",
+    summaryLine: "One module pairs slow I²R bimetal deflection with an instant solenoid striker—resettable protection without replacement.",
+
+    // Deterministic timing (14.0 s @ 60 fps = 840 frames)
+    duration: 14.0,
+    holdTimes: [1.8, 6.2, 9.8], // Keys [1], [2], [3]
+
+    // Phase boundaries (s)
+    tLoadEnd: 3.6,
+    tThermHeatEnd: 7.2,        // 3.6 -> 7.2 s maps 0 -> 180.1 s (delta reaches 1.35 mm trip bar)
+    tThermEnd: 8.2,            // 7.2 -> 8.2 s: latch release, mild overload arc & toggle fall (~39x window avg)
+    tMagActiveEnd: 10.7,       // 8.2 -> 10.7 s maps 0 -> 10.0 ms real time (250x slower)
+    tMagEnd: 12.5,             // 10.7 -> 12.5 s: CLEARED 0.0 A hold
+    // 12.5 -> 14.0 s: Reset back to rated load ON state
+
+    // IEC 60898-1 electrical ratings (Calibrated Real-World Design)
+    uRatedV: 230.0,
+    uPeakV: 230.0 * Math.SQRT2, // 325.3 V
+    freqHz: 50.0,
+    iRatedA: 16.0,
+    iCnA: 6000.0,
+    tRefC: 30.0,
+
+    // IEC 60898-1 thermal & Type C magnetic bands (multiples of I_n)
+    mInt: 1.13,                // 18.1 A non-tripping (> 1 h)
+    mMid: 1.30,                // 20.8 A inside tolerance band
+    mIt: 1.45,                 // 23.2 A tripping (<= 1 h)
+    mMagMin: 5.0,              // 80.0 A Type C hold
+    mMagMax: 10.0,             // 160.0 A Type C trip < 0.1 s (226.3 A peak)
+
+    // Bimetal strip — illustrative geometry (Fe-36Ni / Ni-Mn-Fe)
+    bimLenM: 0.032,            // 32.0 mm
+    bimWidthM: 0.004,          // 4.0 mm
+    bimThickM: 0.001,          // 1.0 mm
+    rBimOhm: 0.004,            // 4.0 mOhm
+    dAlphaPerK: 18.0e-6,       // 18.0e-6 K^-1
+    gThWPerK: 0.020,           // 0.020 W/K
+    deltaTripMm: 1.35,         // latch release deflection threshold (asymptote @ 1.381x = 22.1 A)
+    deltaCoeffMmPerK: 0.013824,// (3/4) * dAlpha * L^2 / h * 1000
+
+    // Two distinct thermal regimes (never mixed)
+    cThStripAdiabaticJPerK: 0.50, // bare strip adiabatic short-circuit heating (10x, 4 ms -> +0.82 K)
+    tauEffSec: 104.0,             // overload coupled to molded enclosure
+    cThEffJPerK: 2.08,            // tau_eff * G_th
+    tTrip145WarmSec: 180.1,       // from 1.00x warm (51.2 K -> 97.7 K)
+    tTrip145From113Sec: 150.0,
+    tTrip145ColdSec: 247.2,
+    tTrip255ColdSec: 36.1,        // IEC 1..60 s check
+    tTrip500ColdSec: 8.3,
+
+    // Solenoid magnetic actuator — illustrative geometry
+    solTurns: 10,
+    solCoreDiamM: 0.006,       // Ø6.0 mm -> A_c = 2.827e-5 m^2
+    solCoreAreaM2: Math.PI * 0.003 * 0.003,
+    solAirGapM: 0.004,         // 4.0 mm initial gap
+    fSpringN: 1.50,            // return spring preload
+    solStrokeMm: 3.0,          // ~3 mm hammer stroke
+    solTripTimeMs: 4.0,        // ~3.3 g plunger clears latch/contacts in ~4 ms
+    kForceNPerA2: (MU0 * (Math.PI * 0.003 * 0.003) * 100) / (2 * 0.004 * 0.004), // 1.110e-4 N/A^2
+
+    // Arc chute (de-ion chamber)
+    splitterPlates: 11,
+    arcGaps: 12,
+    vPerGapMin: 20.0,
+    vPerGapMax: 30.0,
+    vArcNom: 300.0,            // 240..360 V + column drops > 325 V peak
+
+    // Macro band geometry (Band 2: y = 242..460, x = 135..945)
+    floorY: 442,
+    panelLeft: 140,
+    panelRight: 688,
+    panelTop: 244,
+    panelBot: 438,
+    macroC16CenterX: 449,
+    macroRetX: 449,
+    macroRetY: 343,
+    macroRetR: 37,
+    macroDivX: 706,
+
+    // Cutaway lens body envelope (centered at LENS_CX=540, LENS_CY=842; diag = 285.0 <= 314 px)
+    bodyW: 350,
+    bodyH: 450,
+
+    // Telemetry TCC panel (Band 5: gx=192, gy=1380, gw=696, gh=335)
+    chartX: 192,
+    chartY: 1380,
+    chartW: 696,
+    chartH: 335,
+    tccMinMult: 0.9,
+    tccMaxMult: 55.0,
+    tccMinSec: 0.005,          // 5 ms floor for instantaneous magnetic drop
+    tccMaxSec: 7200.0          // 2 h ceiling (displays 1 h = 3600 s tick cleanly)
+  };
+
+  // Precomputed deterministic PRNG seeds (zero Math.random() anywhere in render/physics)
+  const PANEL_BRUSH = (() => {
+    const rng = mulberry32(340201);
+    const lines = [];
+    for (let i = 0; i < 42; i++) {
+      lines.push({ y: 248 + rng() * 184, a: 0.015 + rng() * 0.025 });
+    }
+    return lines;
+  })();
+
+  const ARC_JITTER = (() => {
+    const rng = mulberry32(340202);
+    const arr = [];
+    for (let i = 0; i < 24; i++) {
+      arr.push({ ph: rng() * TWO_PI, amp: 0.55 + rng() * 0.9 });
+    }
+    return arr;
+  })();
+
+  const GAS_SEEDS = (() => {
+    const rng = mulberry32(340203);
+    const arr = [];
+    for (let i = 0; i < 38; i++) {
+      arr.push({ u: rng(), lane: (rng() - 0.5) * 2, sz: 1.8 + rng() * 2.4, top: rng() > 0.28 });
+    }
+    return arr;
+  })();
+
+  const SPARK_SEEDS = (() => {
+    const rng = mulberry32(340204);
+    const arr = [];
+    for (let i = 0; i < 28; i++) {
+      arr.push({ u: rng(), ang: (rng() - 0.5) * 1.4, spd: 0.55 + rng() * 0.9, r: 1.0 + rng() * 1.3 });
+    }
+    return arr;
+  })();
+
+  // =========================================================================
+  // PURE HELPERS & SAFE HATCH WRAPPER
+  // =========================================================================
+  function clamp(v, lo, hi) {
+    return v < lo ? lo : (v > hi ? hi : v);
+  }
+
+  function lerp(a, b, u) {
+    return a + (b - a) * u;
+  }
+
+  function smoothstep(t0, t1, t) {
+    const u = clamp((t - t0) / (t1 - t0), 0, 1);
+    return u * u * (3 - 2 * u);
+  }
+
+  function pulseAt(t, tCenter, halfSpan) {
+    const d = Math.abs(t - tCenter);
+    if (d >= halfSpan) return 0;
+    const u = 1 - d / halfSpan;
+    return u * u * (3 - 2 * u);
+  }
+
+  // ZONE 2 drawHatchPolygon strokes before ctx.restore; wrap with strokeW=0 + explicit stroke
+  function hatchSection(pts, bg = HATCH_BG, lineCol = HATCH_LINE, step = 12, lw = 1.1, strokeCol = INK, strokeW = 1.45) {
+    drawHatchPolygon(pts, bg, lineCol, step, lw, strokeCol, 0);
+    if (strokeW > 0 && pts && pts.length >= 3) {
+      ctx.save();
+      ctx.beginPath();
+      pts.forEach((p, i) => (i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
+      ctx.closePath();
+      ctx.strokeStyle = strokeCol;
+      ctx.lineWidth = strokeW;
+      ctx.lineJoin = "round";
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
+  function evalThermalTripTimeSec(mult, mult0 = 0.0) {
+    const dTss = Math.pow(mult * CFG.iRatedA, 2) * CFG.rBimOhm / CFG.gThWPerK;
+    const dT0 = Math.pow(mult0 * CFG.iRatedA, 2) * CFG.rBimOhm / CFG.gThWPerK;
+    const dTtrip = CFG.deltaTripMm / CFG.deltaCoeffMmPerK;
+    if (dTss <= dTtrip) return Infinity;
+    return -CFG.tauEffSec * Math.log((dTss - dTtrip) / (dTss - dT0));
+  }
+
+  function evalSolenoidMetrics(iRms) {
+    const ni = CFG.solTurns * iRms;
+    const fAvg = CFG.kForceNPerA2 * iRms * iRms;
+    const fPk = 2.0 * fAvg;
+    const bRms = (MU0 * ni) / CFG.solAirGapM;
+    const bPk = bRms * Math.SQRT2;
+    return { ni, fAvg, fPk, bRms, bPk };
+  }
+
+  function formatCurrentStr(iRms) {
+    if (iRms < 0.05) return "0.0 A";
+    if (iRms >= 100) return Math.round(iRms) + " A";
+    return iRms.toFixed(1) + " A";
+  }
+
+  // =========================================================================
+  // 1. DETERMINISTIC STATE FUNCTION (PURE FUNCTION OF t IN [0, 14.0])
+  // =========================================================================
+  function getStateAtTime(tRaw) {
+    const dur = CFG.duration;
+    const t = ((tRaw % dur) + dur) % dur;
+
+    const dTLoad = (Math.pow(CFG.iRatedA, 2) * CFG.rBimOhm) / CFG.gThWPerK; // 51.2 K
+    const dTOvSs = (Math.pow(CFG.mIt * CFG.iRatedA, 2) * CFG.rBimOhm) / CFG.gThWPerK; // 107.6 K
+    const dTTrip = CFG.deltaTripMm / CFG.deltaCoeffMmPerK; // 97.66 K
+
+    const focusPulse = Math.max(
+      pulseAt(t, CFG.tLoadEnd, 0.35),
+      pulseAt(t, CFG.tThermHeatEnd, 0.38),
+      pulseAt(t, CFG.tMagActiveEnd - 0.9, 0.42),
+      pulseAt(t, CFG.tMagActiveEnd, 0.35)
+    );
+
+    // -----------------------------------------------------------------
+    // POS 1 (0.0 .. 3.6 s, hold [1] = 1.8 s): Rated Load 1.00x (16.0 A)
+    // -----------------------------------------------------------------
+    if (t < CFG.tLoadEnd) {
+      const iRms = CFG.iRatedA;
+      const pJouleW = iRms * iRms * CFG.rBimOhm; // 1.02 W
+      const dTK = dTLoad;
+      const deltaMm = CFG.deltaCoeffMmPerK * dTK; // 0.71 mm
+      const sol = evalSolenoidMetrics(iRms);
+
+      return {
+        t, phase: "LOAD", phaseCode: 1, inReset: false, cleared: false,
+        iRms, iMult: 1.0, iInst: iRms * Math.SQRT2 * Math.sin(TWO_PI * 1.5 * t),
+        timeScaleLabel: "1.00× I_{n} · steady load",
+        tThRealSec: 0, tMagRealMs: 0,
+        pJouleW, dTK, deltaMm, bimHeatNorm: 0.22,
+        ampTurns: sol.ni, fAvgN: sol.fAvg, fPkN: sol.fPk, bRmsT: sol.bRms, bPkT: sol.bPk,
+        tripBarFrac: 0.0, latchReleased: false, plungerFrac: 0.0,
+        armFrac: 0.0, toggleFrac: 0.0,
+        arcActive: false, arcTransferred: false, arcIntensity: 0.0, arcMode: "none",
+        gasIntensity: 0.0, vArcTotal: 0,
+        statusLabel: "RATED LOAD", statusColor: GREEN,
+        tccMult: 1.0, tccTimeSec: 3600.0,
+        focusPulse
+      };
+    }
+
+    // -----------------------------------------------------------------
+    // POS 2 (3.6 .. 8.2 s, hold [2] = 6.2 s): Thermal Overload 1.45x (23.2 A)
+    //   3.6 -> 7.2 s: coupled heating 0 -> 180.1 s (tau_eff = 104 s)
+    //   7.2 -> 8.2 s: latch release, mild arc & toggle drop to TRIP (~39x window avg)
+    // -----------------------------------------------------------------
+    if (t < CFG.tThermEnd) {
+      const heating = t < CFG.tThermHeatEnd;
+      if (heating) {
+        const u = clamp((t - CFG.tLoadEnd) / (CFG.tThermHeatEnd - CFG.tLoadEnd), 0, 1);
+        const tThRealSec = u * CFG.tTrip145WarmSec;
+        const dTK = dTOvSs - (dTOvSs - dTLoad) * Math.exp(-tThRealSec / CFG.tauEffSec);
+        const deltaMm = CFG.deltaCoeffMmPerK * dTK;
+        const iRms = CFG.mIt * CFG.iRatedA; // 23.2 A
+        const pJouleW = iRms * iRms * CFG.rBimOhm; // 2.15 W
+        const sol = evalSolenoidMetrics(iRms);
+        const tripBarFrac = clamp((deltaMm - 1.02) / (CFG.deltaTripMm - 1.02), 0, 1.0);
+
+        return {
+          t, phase: "THERMAL", phaseCode: 2, inReset: false, cleared: false,
+          iRms, iMult: CFG.mIt, iInst: iRms * Math.SQRT2 * Math.sin(TWO_PI * 1.8 * t),
+          timeScaleLabel: "1.45× I_{n} · ~39× faster",
+          tThRealSec, tMagRealMs: 0,
+          pJouleW, dTK, deltaMm, bimHeatNorm: clamp((dTK - 40) / (dTOvSs - 40), 0.2, 0.95),
+          ampTurns: sol.ni, fAvgN: sol.fAvg, fPkN: sol.fPk, bRmsT: sol.bRms, bPkT: sol.bPk,
+          tripBarFrac, latchReleased: false, plungerFrac: 0.0,
+          armFrac: 0.0, toggleFrac: 0.0,
+          arcActive: false, arcTransferred: false, arcIntensity: 0.0, arcMode: "none",
+          gasIntensity: 0.0, vArcTotal: 0,
+          statusLabel: "THERMAL OVERLOAD", statusColor: RED,
+          tccMult: CFG.mIt, tccTimeSec: Math.max(8, tThRealSec),
+          focusPulse
+        };
+      }
+
+      // Post-threshold thermal trip (7.2 -> 8.2 s)
+      const v = clamp((t - CFG.tThermHeatEnd) / (CFG.tThermEnd - CFG.tThermHeatEnd), 0, 1);
+      const armFrac = smoothstep(0.0, 0.42, v);
+      const toggleFrac = smoothstep(0.05, 0.48, v);
+      const arcActive = v >= 0.05 && v < 0.56;
+      const cleared = v >= 0.56;
+      const iRms = cleared ? 0.0 : CFG.mIt * CFG.iRatedA;
+      const dTK = lerp(dTTrip, dTOvSs, smoothstep(0.0, 0.45, v)); // peaks toward 107.6 K reference
+      const deltaMm = CFG.deltaCoeffMmPerK * dTK;                  // -> 1.49 mm visual peak
+      const sol = evalSolenoidMetrics(iRms);
+      const arcIntensity = arcActive ? Math.sin(clamp((v - 0.05) / 0.51, 0, 1) * Math.PI) * 0.65 : 0;
+
+      return {
+        t, phase: "THERMAL", phaseCode: 2, inReset: false, cleared,
+        iRms, iMult: cleared ? 0.0 : CFG.mIt, iInst: iRms * Math.SQRT2 * Math.sin(TWO_PI * 1.8 * t),
+        timeScaleLabel: "1.45× I_{n} · ~39× faster",
+        tThRealSec: CFG.tTrip145WarmSec, tMagRealMs: 0,
+        pJouleW: iRms * iRms * CFG.rBimOhm, dTK, deltaMm, bimHeatNorm: 1.0,
+        ampTurns: sol.ni, fAvgN: sol.fAvg, fPkN: sol.fPk, bRmsT: sol.bRms, bPkT: sol.bPk,
+        tripBarFrac: 1.0, latchReleased: true, plungerFrac: 0.0,
+        armFrac, toggleFrac,
+        arcActive, arcTransferred: false, arcIntensity, arcMode: arcActive ? "thermal" : "none",
+        gasIntensity: arcIntensity * 0.35, vArcTotal: arcActive ? 55 : 0,
+        statusLabel: "THERMAL TRIP", statusColor: RED,
+        tccMult: CFG.mIt, tccTimeSec: CFG.tTrip145WarmSec,
+        focusPulse
+      };
+    }
+
+    // -----------------------------------------------------------------
+    // POS 3 (8.2 .. 12.5 s, hold [3] = 9.8 s): Instant Magnetic Short Circuit 10.0x (160 A)
+    //   8.2 -> 10.7 s maps 0.0 -> 10.0 ms real time (250x slower; hold @ 6.4 ms)
+    //   10.7 -> 12.5 s: CLEARED 0.0 A
+    // -----------------------------------------------------------------
+    if (t < CFG.tMagEnd) {
+      if (t < CFG.tMagActiveEnd) {
+        const u = clamp((t - CFG.tThermEnd) / (CFG.tMagActiveEnd - CFG.tThermEnd), 0, 1);
+        const tMagRealMs = u * 10.0; // 0.0 .. 10.0 ms (at t = 9.8 s -> tMagRealMs = 6.4 ms)
+
+        // Adiabatic bare-strip short-circuit rise (max +0.82 K, +0.01 mm at 4.0 ms!)
+        const scPulseFrac = clamp(tMagRealMs / 4.0, 0, 1);
+        const dTK = 0.82 * scPulseFrac;
+        const deltaMm = CFG.deltaCoeffMmPerK * dTK; // 0.00 -> 0.01 mm (virtually straight & cold)
+
+        // AC envelope shaping (extinguishes cleanly before 10 ms)
+        const faultActive = tMagRealMs < 9.0;
+        const iRms = faultActive ? CFG.mMagMax * CFG.iRatedA : 0.0; // 160.0 A RMS (226 A pk)
+        const iInst = faultActive
+          ? iRms * Math.SQRT2 * Math.sin(TWO_PI * CFG.freqHz * (tMagRealMs / 1000.0))
+          : 0.0;
+        const sol = evalSolenoidMetrics(iRms);
+
+        // Solenoid plunger strikes closed anvil at 1.88 ms (t = 8.67 s), then returns smoothly to 0
+        const plungerStrike = smoothstep(1.0, 3.6, tMagRealMs);
+        const plungerReturn = smoothstep(8.9, 10.0, tMagRealMs);
+        const plungerFrac = clamp(plungerStrike * (1 - plungerReturn), 0, 1);
+
+        const latchReleased = tMagRealMs >= 1.9;
+        const armFrac = smoothstep(1.9, 5.2, tMagRealMs);
+        const toggleFrac = smoothstep(3.0, 7.6, tMagRealMs);
+
+        const arcActive = tMagRealMs >= 3.6 && tMagRealMs < 9.0;
+        const arcTransferred = tMagRealMs >= 5.0 && tMagRealMs < 9.0; // bypassed bimetal via lower runner!
+        const arcEnv = arcActive ? Math.sin(clamp((tMagRealMs - 3.6) / 5.4, 0, 1) * Math.PI) : 0;
+        const arcIntensity = arcActive ? clamp(0.45 + 0.55 * arcEnv, 0, 1) : 0;
+        const arcMode = !arcActive ? "none" : (arcTransferred ? "chute" : "magnetic");
+        const gasIntensity = tMagRealMs >= 5.0
+          ? clamp(smoothstep(5.0, 6.4, tMagRealMs) * (1 - 0.65 * smoothstep(8.6, 10.0, tMagRealMs)), 0, 1)
+          : 0;
+
+        // Current through bimetal stops once arc transfers onto lower runner -> solenoid inlet
+        const iBimRms = arcTransferred ? 0.0 : iRms;
+        const pJouleW = iBimRms * iBimRms * CFG.rBimOhm; // 102.4 W briefly before bypass, then 0 W
+
+        return {
+          t, phase: "MAGNETIC", phaseCode: 3, inReset: false, cleared: !faultActive,
+          iRms, iMult: faultActive ? CFG.mMagMax : 0.0, iInst,
+          timeScaleLabel: "10.0× I_{n} · 250× slower",
+          tThRealSec: 0, tMagRealMs,
+          pJouleW, dTK, deltaMm, bimHeatNorm: 0.04,
+          ampTurns: sol.ni, fAvgN: sol.fAvg, fPkN: sol.fPk, bRmsT: sol.bRms, bPkT: sol.bPk,
+          tripBarFrac: plungerFrac * 0.65, latchReleased, plungerFrac,
+          armFrac, toggleFrac,
+          arcActive, arcTransferred, arcIntensity, arcMode,
+          gasIntensity, vArcTotal: arcTransferred ? CFG.vArcNom : (arcActive ? 45 : 0),
+          statusLabel: faultActive ? "MAGNETIC TRIP" : "CLEARED",
+          statusColor: faultActive ? BLUE : GREEN,
+          tccMult: CFG.mMagMax, tccTimeSec: Math.max(CFG.tccMinSec, Math.min(tMagRealMs, 9.0) / 1000.0),
+          focusPulse
+        };
+      }
+
+      // CLEARED hold (10.7 .. 12.5 s)
+      const cFrac = clamp((t - CFG.tMagActiveEnd) / (CFG.tMagEnd - CFG.tMagActiveEnd), 0, 1);
+      const sol = evalSolenoidMetrics(0);
+      return {
+        t, phase: "CLEARED", phaseCode: 3, inReset: false, cleared: true,
+        iRms: 0.0, iMult: 0.0, iInst: 0.0,
+        timeScaleLabel: "0 A · cleared (< 10 ms)",
+        tThRealSec: 0, tMagRealMs: 10.0,
+        pJouleW: 0.0, dTK: lerp(0.82, 0.25, cFrac), deltaMm: lerp(0.01, 0.0, cFrac), bimHeatNorm: 0.02,
+        ampTurns: sol.ni, fAvgN: sol.fAvg, fPkN: sol.fPk, bRmsT: sol.bRms, bPkT: sol.bPk,
+        tripBarFrac: 0.0, latchReleased: true, plungerFrac: 0.0,
+        armFrac: 1.0, toggleFrac: 1.0,
+        arcActive: false, arcTransferred: false, arcIntensity: 0.0, arcMode: "none",
+        gasIntensity: (1 - cFrac) * 0.32, vArcTotal: 0,
+        statusLabel: "CLEARED", statusColor: GREEN,
+        tccMult: CFG.mMagMax, tccTimeSec: 0.009,
+        focusPulse
+      };
+    }
+
+    // -----------------------------------------------------------------
+    // RESET (12.5 .. 14.0 s): close & latch fully (13.73 s) before energizing
+    // -----------------------------------------------------------------
+    const tResetClose = 13.73;
+    const rMech = smoothstep(CFG.tMagEnd, tResetClose, t);
+    const closed = t >= tResetClose;
+    const iRms = closed ? lerp(0.0, CFG.iRatedA, smoothstep(tResetClose, 13.92, t)) : 0.0;
+    const dTK = closed ? lerp(0.25, dTLoad, smoothstep(tResetClose, dur, t)) : 0.25;
+    const bimHeatNorm = closed ? lerp(0.05, 0.22, smoothstep(tResetClose, dur, t)) : 0.05;
+    const sol = evalSolenoidMetrics(iRms);
+
+    return {
+      t, phase: "RESET", phaseCode: 4, inReset: true, cleared: !closed,
+      iRms, iMult: iRms / CFG.iRatedA, iInst: iRms * Math.SQRT2 * Math.sin(TWO_PI * 1.5 * t),
+      timeScaleLabel: "re-cocking · reset",
+      tThRealSec: 0, tMagRealMs: 0,
+      pJouleW: iRms * iRms * CFG.rBimOhm, dTK, deltaMm: CFG.deltaCoeffMmPerK * dTK, bimHeatNorm,
+      ampTurns: sol.ni, fAvgN: sol.fAvg, fPkN: sol.fPk, bRmsT: sol.bRms, bPkT: sol.bPk,
+      tripBarFrac: 0.0, latchReleased: !closed, plungerFrac: 0.0,
+      armFrac: 1 - rMech, toggleFrac: 1 - rMech,
+      arcActive: false, arcTransferred: false, arcIntensity: 0.0, arcMode: "none",
+      gasIntensity: 0.0, vArcTotal: 0,
+      statusLabel: closed ? "RATED LOAD" : "RESETTING",
+      statusColor: closed ? GREEN : MUTED,
+      tccMult: 1.0, tccTimeSec: 3600.0,
+      focusPulse: 0
+    };
+  }
+
+  // =========================================================================
+  // 2. BAND 2 — MACRO DIN-RAIL DISTRIBUTION BOARD (y = 242..460, x = 135..945)
+  // =========================================================================
+  function renderMacroView(state, lensCx, lensCy, lensR) {
+    const floorY = CFG.floorY; // 442
+    const pL = CFG.panelLeft;  // 140
+    const pR = CFG.panelRight; // 688
+    const pT = CFG.panelTop;   // 244
+    const pB = CFG.panelBot;   // 438
+
+    const drawLabelHalo = (text, x, y, font, color = INK, align = "center", haloW = 3.0) => {
+      ctx.save();
+      ctx.font = font;
+      ctx.textAlign = align;
+      ctx.lineJoin = "round";
+      ctx.strokeStyle = "rgba(255, 255, 255, 0.94)";
+      ctx.lineWidth = haloW;
+      ctx.strokeText(text, x, y);
+      ctx.fillStyle = color;
+      ctx.fillText(text, x, y);
+      ctx.restore();
+    };
+
+    const drawCageScrew = (cx, cy, r = 5.6) => {
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, 0, TWO_PI);
+      ctx.fillStyle = "#3E454E";
+      ctx.fill();
+      const g = ctx.createRadialGradient(cx - 1.2, cy - 1.2, 0.5, cx, cy, r - 0.8);
+      g.addColorStop(0, "#E4E8EE");
+      g.addColorStop(1, "#8D96A3");
+      ctx.beginPath();
+      ctx.arc(cx, cy, r - 1.0, 0, TWO_PI);
+      ctx.fillStyle = g;
+      ctx.fill();
+      // Pozidriv cross slot
+      ctx.strokeStyle = "#2E3339";
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(cx - r * 0.55, cy);
+      ctx.lineTo(cx + r * 0.55, cy);
+      ctx.moveTo(cx, cy - r * 0.55);
+      ctx.lineTo(cx, cy + r * 0.55);
+      ctx.stroke();
+      ctx.restore();
+    };
+
+    const drawMcbModule = (x, w, ratingLabel, curveTag, isHero, toggleDropFrac, faultTint) => {
+      const mT = 268;
+      const mB = 418;
+      const mH = mB - mT; // 150 px
+      const cx = x + w * 0.5;
+
+      // Molded thermoplastic module body (light cool white-gray IEC housing)
+      const bodyG = ctx.createLinearGradient(x, mT, x + w, mB);
+      bodyG.addColorStop(0, isHero ? "#FFFFFF" : "#F6F7F9");
+      bodyG.addColorStop(0.55, isHero ? "#F0F2F5" : "#E8EBEE");
+      bodyG.addColorStop(1, isHero ? "#D8DEE6" : "#CFD5DD");
+      ctx.fillStyle = bodyG;
+      ctx.strokeStyle = isHero ? INK : "#3E454E";
+      ctx.lineWidth = isHero ? 1.9 : 1.25;
+      ctx.beginPath();
+      ctx.roundRect(x, mT, w, mH, 3);
+      ctx.fill();
+      ctx.stroke();
+
+      // Subtle heat/magnetic edge tint on active C16 module
+      if (isHero && faultTint > 0.02) {
+        ctx.save();
+        ctx.strokeStyle = state.phase === "MAGNETIC"
+          ? "rgba(36, 107, 206, " + (0.65 * faultTint).toFixed(3) + ")"
+          : "rgba(200, 50, 40, " + (0.65 * faultTint).toFixed(3) + ")";
+        ctx.lineWidth = 3.2;
+        ctx.beginPath();
+        ctx.roundRect(x - 1.5, mT - 1.5, w + 3, mH + 3, 4);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // Upper & lower recessed molded shoulders
+      ctx.fillStyle = "#DCE1E7";
+      ctx.fillRect(x + 2, mT + 2, w - 4, 24);
+      ctx.fillRect(x + 2, mB - 26, w - 4, 24);
+      ctx.strokeStyle = "rgba(22, 24, 26, 0.22)";
+      ctx.lineWidth = 0.9;
+      ctx.beginPath();
+      ctx.moveTo(x + 2, mT + 26); ctx.lineTo(x + w - 2, mT + 26);
+      ctx.moveTo(x + 2, mB - 26); ctx.lineTo(x + w - 2, mB - 26);
+      ctx.stroke();
+
+      // Terminal cage clamp screws (top L1 IN, bottom L2 OUT)
+      drawCageScrew(cx, mT + 14, 5.4);
+      drawCageScrew(cx, mB - 14, 5.4);
+
+      // Front raised escutcheon bezel (310..374)
+      ctx.fillStyle = isHero ? "#FAFBFD" : "#F1F3F5";
+      ctx.strokeStyle = "#8C95A2";
+      ctx.lineWidth = 1.0;
+      ctx.beginPath();
+      ctx.roundRect(x + 5, 312, w - 10, 62, 2.5);
+      ctx.fill();
+      ctx.stroke();
+
+      // Rating label strip above window
+      ctx.fillStyle = isHero ? INK : "#3E454E";
+      ctx.font = `700 ${isHero ? 12.5 : 11}px ${BRAND_FONT}`;
+      ctx.textAlign = "center";
+      ctx.fillText(curveTag + ratingLabel, cx, 305);
+
+      // Tiny IEC 60898-1 6000A capacity box
+      ctx.strokeStyle = "#7D8692";
+      ctx.lineWidth = 0.85;
+      ctx.strokeRect(cx - 17, 377, 34, 11);
+      ctx.fillStyle = "#4A525C";
+      ctx.font = `500 8.2px ${BRAND_FONT}`;
+      ctx.fillText("6000", cx, 385.5);
+
+      // Status flag window (I = RED closed / O = GREEN open)
+      const isOpen = toggleDropFrac > 0.5;
+      ctx.fillStyle = isOpen ? GREEN : RED;
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 0.9;
+      ctx.fillRect(cx - 9, 317, 18, 8);
+      ctx.strokeRect(cx - 9, 317, 18, 8);
+      ctx.fillStyle = "#FFFFFF";
+      ctx.font = `700 6.8px ${BRAND_FONT}`;
+      ctx.fillText(isOpen ? "O" : "I", cx, 323.5);
+
+      // Front molded toggle recess & lever (slides down cleanly as toggleDropFrac 0 -> 1)
+      ctx.fillStyle = "#2E3339";
+      ctx.beginPath();
+      ctx.roundRect(cx - 16, 330, 32, 34, 3);
+      ctx.fill();
+
+      const leverY = lerp(332.5, 350.0, toggleDropFrac);
+      const leverCol = isHero ? (isOpen ? MUTED : "#16181A") : "#343A40";
+      const levG = ctx.createLinearGradient(0, leverY, 0, leverY + 12);
+      levG.addColorStop(0, isHero && !isOpen ? "#424952" : "#5D6570");
+      levG.addColorStop(1, leverCol);
+      ctx.fillStyle = levG;
+      ctx.strokeStyle = "#0F1114";
+      ctx.lineWidth = 1.0;
+      ctx.beginPath();
+      ctx.roundRect(cx - 14.5, leverY, 29, 11.5, 2.5);
+      ctx.fill();
+      ctx.stroke();
+
+      // Grip rib on toggle face
+      ctx.strokeStyle = "rgba(255, 255, 255, 0.35)";
+      ctx.lineWidth = 1.0;
+      ctx.beginPath();
+      ctx.moveTo(cx - 11, leverY + 3.5);
+      ctx.lineTo(cx + 11, leverY + 3.5);
+      ctx.stroke();
+
+      // Outgoing bottom insulated load wire dropping into cable duct
+      ctx.strokeStyle = isHero && state.arcActive ? RED : (isHero && !state.cleared && !state.inReset ? BLUE : "#5A636E");
+      ctx.lineWidth = isHero ? 2.6 : 1.7;
+      ctx.beginPath();
+      ctx.moveTo(cx, mB);
+      ctx.lineTo(cx, pB - 3);
+      ctx.stroke();
+    };
+
+    ctx.save();
+
+    // -----------------------------------------------------------------
+    // A. ENCLOSURE BACKPLATE, MOUNTING RAILS & SUBTLE INDUSTRIAL SHADING
+    // -----------------------------------------------------------------
+    const encG = ctx.createLinearGradient(pL, pT, pL, pB);
+    encG.addColorStop(0, "#C3CAD3");
+    encG.addColorStop(0.5, "#CDD3DC");
+    encG.addColorStop(1, "#B6BFC9");
+    ctx.fillStyle = encG;
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.7;
+    ctx.beginPath();
+    ctx.roundRect(pL, pT, pR - pL, pB - pT, 5);
+    ctx.fill();
+    ctx.stroke();
+
+    // Brushed metallic sheen lines (deterministic PRNG)
+    PANEL_BRUSH.forEach(ln => {
+      ctx.strokeStyle = "rgba(22, 24, 26, " + ln.a.toFixed(3) + ")";
+      ctx.lineWidth = 0.8;
+      ctx.beginPath();
+      ctx.moveTo(pL + 4, ln.y);
+      ctx.lineTo(pR - 4, ln.y);
+      ctx.stroke();
+    });
+
+    // Recessed inner DIN bay wall
+    ctx.strokeStyle = "#7B8492";
+    ctx.lineWidth = 1.0;
+    ctx.strokeRect(pL + 6, pT + 6, pR - pL - 12, pB - pT - 12);
+
+    // Top Neutral (blue) & bottom PE Earth (green-yellow) distribution bars
+    ctx.fillStyle = BLUE;
+    ctx.fillRect(pL + 16, pT + 8, 128, 7);
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 0.8;
+    ctx.strokeRect(pL + 16, pT + 8, 128, 7);
+
+    ctx.fillStyle = "#5C9A3A";
+    ctx.fillRect(pR - 144, pB - 14, 128, 7);
+    ctx.strokeRect(pR - 144, pB - 14, 128, 7);
+    // Brass screw strip dots on PE & N bars
+    for (let i = 0; i < 6; i++) {
+      ctx.fillStyle = "#D9B45A";
+      ctx.beginPath();
+      ctx.arc(pL + 26 + i * 21, pT + 11.5, 1.8, 0, TWO_PI);
+      ctx.arc(pR - 134 + i * 21, pB - 10.5, 1.8, 0, TWO_PI);
+      ctx.fill();
+    }
+
+    // Slotted anodized steel DIN TH35-7.5 top-hat rail behind modules
+    const railG = ctx.createLinearGradient(0, 323, 0, 363);
+    railG.addColorStop(0, "#AEB7C2");
+    railG.addColorStop(0.22, "#E4E8ED");
+    railG.addColorStop(0.78, "#C7CFD9");
+    railG.addColorStop(1, "#7F8894");
+    ctx.fillStyle = railG;
+    ctx.strokeStyle = "#48505C";
+    ctx.lineWidth = 1.1;
+    ctx.fillRect(pL + 12, 323, pR - pL - 24, 40);
+    ctx.strokeRect(pL + 12, 323, pR - pL - 24, 40);
+    // Punched DIN mounting slots visible at ends
+    ctx.fillStyle = "#626B76";
+    [pL + 20, pR - 38].forEach(sx => {
+      ctx.beginPath();
+      ctx.roundRect(sx, 339, 16, 7, 3);
+      ctx.fill();
+    });
+
+    // -----------------------------------------------------------------
+    // B. 2P MAIN ISOLATOR, COPPER COMB BUSBAR & 5× 1P GENERIC MCB MODULES
+    // -----------------------------------------------------------------
+    // 2P Main Isolator Switch (x = 168..264, 96 px wide)
+    const isoX = 168, isoW = 96;
+    const isoG = ctx.createLinearGradient(isoX, 268, isoX + isoW, 418);
+    isoG.addColorStop(0, "#FFFFFF");
+    isoG.addColorStop(1, "#D5DCE4");
+    ctx.fillStyle = isoG;
+    ctx.strokeStyle = "#2F353D";
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.roundRect(isoX, 268, isoW, 150, 3);
+    ctx.fill();
+    ctx.stroke();
+
+    // Two pole screws top & bottom
+    [isoX + 26, isoX + 70].forEach(sx => {
+      drawCageScrew(sx, 282, 5.5);
+      drawCageScrew(sx, 404, 5.5);
+    });
+    // Wide red main disconnector toggle lever (coupled 2P)
+    ctx.fillStyle = "#2B3036";
+    ctx.beginPath();
+    ctx.roundRect(isoX + 14, 330, isoW - 28, 34, 3);
+    ctx.fill();
+    ctx.fillStyle = RED;
+    ctx.strokeStyle = "#701711";
+    ctx.lineWidth = 1.0;
+    ctx.beginPath();
+    ctx.roundRect(isoX + 17, 332.5, isoW - 34, 12, 2.5);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = INK;
+    ctx.font = `700 10.5px ${BRAND_FONT}`;
+    ctx.textAlign = "center";
+    ctx.fillText("MAIN 2P · 40 A", isoX + isoW * 0.5, 305);
+    ctx.fillStyle = MUTED;
+    ctx.font = `600 9px ${BRAND_FONT}`;
+    ctx.fillText("ISOLATOR", isoX + isoW * 0.5, 386);
+
+    // Copper comb busbar linking Main Isolator line out across top L1 IN of all 5 MCBs
+    const busG = ctx.createLinearGradient(0, 257, 0, 269);
+    busG.addColorStop(0, "#F7D98C");
+    busG.addColorStop(0.5, AMBER);
+    busG.addColorStop(1, "#9A690E");
+    ctx.fillStyle = busG;
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.1;
+    // Main copper spine bar with insulated dark-gray top shroud
+    ctx.fillRect(isoX + 20, 258, 430, 8);
+    ctx.strokeRect(isoX + 20, 258, 430, 8);
+    ctx.fillStyle = "#48505C";
+    ctx.fillRect(isoX + 20, 255, 430, 4);
+
+    // Exposed copper fork drops into each MCB top terminal
+    const modX = [274, 344, 414, 484, 554];
+    const modSpecs = [
+      { rating: "10", curve: "B", hero: false },
+      { rating: "16", curve: "B", hero: false },
+      { rating: "16", curve: "C", hero: true  }, // C16 active subject (center = 449)
+      { rating: "20", curve: "C", hero: false },
+      { rating: "10", curve: "C", hero: false }
+    ];
+    modX.forEach(mx => {
+      ctx.fillStyle = AMBER;
+      ctx.fillRect(mx + 31, 265, 8, 12);
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 0.85;
+      ctx.strokeRect(mx + 31, 265, 8, 12);
+    });
+
+    // Subtle feeder bus wire from isolator pole 1 up to comb busbar
+    ctx.strokeStyle = state.arcActive ? RED : (state.phase === "LOAD" || state.phase === "THERMAL" ? AMBER : "#8B6009");
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.moveTo(isoX + 26, 268);
+    ctx.lineTo(isoX + 26, 262);
+    ctx.stroke();
+
+    // Render all 5 generic 1P modules
+    const faultGlow = state.phase === "THERMAL" || state.phase === "MAGNETIC"
+      ? (state.cleared ? 0.25 : 0.95)
+      : 0;
+    modSpecs.forEach((m, idx) => {
+      drawMcbModule(modX[idx], 70, m.rating, m.curve, m.hero, m.hero ? state.toggleFrac : 0.0, m.hero ? faultGlow : 0);
+    });
+
+    // Right DIN end-stop clamp (x = 628..646)
+    ctx.fillStyle = "#A4AEB9";
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.1;
+    ctx.fillRect(628, 314, 18, 58);
+    ctx.strokeRect(628, 314, 18, 58);
+    drawCageScrew(637, 343, 4.2);
+
+    // Ground datum line (Regla E: x = 135..945)
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.moveTo(SAFE_LEFT, floorY);
+    ctx.lineTo(SAFE_RIGHT, floorY);
+    ctx.stroke();
+
+    // -----------------------------------------------------------------
+    // C. OPTICAL RETICLE ON C16 & DASHED TANGENTS TO BAND 3 LENS
+    // -----------------------------------------------------------------
+    const rx = CFG.macroRetX; // 449
+    const ry = CFG.macroRetY; // 343
+    const rr = CFG.macroRetR; // 37
+    const tangents = getExternalTangents(rx, ry, rr, lensCx, lensCy, lensR);
+
+    ctx.save();
+    ctx.strokeStyle = "rgba(22, 24, 26, 0.34)";
+    ctx.lineWidth = 1.3;
+    ctx.setLineDash([6, 6]);
+    tangents.forEach(tg => {
+      ctx.beginPath();
+      ctx.moveTo(tg.a.x, tg.a.y);
+      ctx.lineTo(tg.b.x, tg.b.y);
+      ctx.stroke();
+    });
+    ctx.setLineDash([]);
+
+    if (state.focusPulse > 0.02) {
+      ctx.strokeStyle = state.phase === "MAGNETIC"
+        ? "rgba(36, 107, 206, " + (0.58 * state.focusPulse).toFixed(3) + ")"
+        : "rgba(200, 50, 40, " + (0.58 * state.focusPulse).toFixed(3) + ")";
+      ctx.lineWidth = 2.0;
+      ctx.beginPath();
+      ctx.arc(rx, ry, rr + 9 * state.focusPulse, 0, TWO_PI);
+      ctx.stroke();
+    }
+
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 2.0;
+    ctx.beginPath();
+    ctx.arc(rx, ry, rr, 0, TWO_PI);
+    ctx.stroke();
+
+    // ISO 128 vertical section plane A–A (viewed from right looking left: DIN rail left, front toggle right)
+    ctx.strokeStyle = "rgba(31, 58, 52, 0.58)";
+    ctx.lineWidth = 1.15;
+    ctx.setLineDash([4, 3]);
+    ctx.beginPath();
+    ctx.moveTo(rx, 286); ctx.lineTo(rx, 294);
+    ctx.moveTo(rx, 308); ctx.lineTo(rx, 315);
+    ctx.moveTo(rx, 369); ctx.lineTo(rx, 376);
+    ctx.moveTo(rx, 390); ctx.lineTo(rx, 398);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    drawArrow(rx + 18, 289, rx + 1, 289, KINETIA_DARK, 1.35, 4.6);
+    drawArrow(rx + 18, 395, rx + 1, 395, KINETIA_DARK, 1.35, 4.6);
+    drawLabelHalo("A", rx + 23, 293, `700 9.5px ${BRAND_FONT}`, KINETIA_DARK, "left", 2.0);
+    drawLabelHalo("A", rx + 23, 399, `700 9.5px ${BRAND_FONT}`, KINETIA_DARK, "left", 2.0);
+    ctx.restore();
+
+    // Subtle macro captions inside safe margins (clear of reticle & busbar)
+    drawLabelHalo("TH35-7.5 DIN rail · copper comb busbar", 360, 253, `600 10.5px ${SERIF}`, "#FFFFFF", "center", 2.0);
+    drawLabelHalo("PE", 536, 434, `700 10px ${BRAND_FONT}`, "#FFFFFF", "center", 1.8);
+    drawLabelHalo("N", 204, 255, `700 10px ${BRAND_FONT}`, "#FFFFFF", "center", 1.8);
+    drawLabelHalo("C16 (under study)", rx, 459, `600 12px ${SERIF}`, INK, "center", 2.8);
+
+    // -----------------------------------------------------------------
+    // D. RIGHT-SIDE LIVE TELEMETRY COLUMN (x = 710..945)
+    // -----------------------------------------------------------------
+    ctx.save();
+    ctx.strokeStyle = FAINT;
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(CFG.macroDivX, 260);
+    ctx.lineTo(CFG.macroDivX, 428);
+    ctx.stroke();
+
+    const iCol = state.phase === "MAGNETIC" && !state.cleared
+      ? BLUE
+      : (state.phase === "THERMAL" && !state.cleared ? RED : (state.cleared ? GREEN : INK));
+
+    // y = 294: Active RMS current
+    ctx.textAlign = "right";
+    ctx.font = `700 38px ${SERIF}`;
+    ctx.fillStyle = iCol;
+    ctx.fillText(formatCurrentStr(state.iRms), SAFE_RIGHT, 294);
+
+    // y = 330: Operational state
+    ctx.font = `700 22px ${SERIF}`;
+    ctx.fillStyle = state.statusColor;
+    ctx.fillText(state.statusLabel, SAFE_RIGHT, 330);
+
+    // y = 364: Multiple & time compression/slowdown factor
+    drawRichMathText(state.timeScaleLabel, SAFE_RIGHT, 364, 19.5, MUTED, "400", "normal", "right");
+
+    // Secondary mechanical & magnetic cues below
+    drawRichMathText("δ = " + state.deltaMm.toFixed(2) + " mm", SAFE_RIGHT, 398, 19.0, state.deltaMm >= 1.25 ? RED : INK, "600", "normal", "right");
+    drawRichMathText("F_{avg} = " + state.fAvgN.toFixed(2) + " N", SAFE_RIGHT, 428, 19.0, state.fAvgN >= CFG.fSpringN ? BLUE : MUTED, "600", "normal", "right");
+    ctx.restore();
+
+    ctx.restore();
+  }
+  // PART 2 / 3: renderDetailCutaway(state, lensCx, lensCy, lensR)
+  // Geometric envelope (local coords around LENS_CX=540, LENS_CY=842; LENS_R=338):
+  //   Housing body: x=-175..+148 (y=-225..+225), front escutcheon x=+148..+175 (y=-88..+88)
+  //   Max body corner r = 285.0 px | Max label outer corner r <= 298.3 px (>= 39.7 px margin)
+  // Electrical continuity:
+  //   Closed:   L1 IN -> Bimetal (4.0 mOhm) -> Braided shunt -> Moving arm -> Fixed contact -> Solenoid -> L2 OUT
+  //   Arc ch.:  L1 IN -> Upper runner -> 11 plates (12 gaps) -> Lower runner -> Solenoid -> L2 OUT (bimetal bypassed)
+
+  // === PATCH 2: reemplazar completa la función renderDetailCutaway() (hasta antes de renderLiveEquations) ===
+  function renderDetailCutaway(state, lensCx, lensCy, lensR) {
+    // Local lens-space helpers (transparent halo labels, zero white boxes)
+    const labelHalo = (text, x, y, px, color = INK, align = "left", weight = "600", font = SERIF) => {
+      ctx.save();
+      ctx.font = `${weight} ${px}px ${font}`;
+      ctx.textAlign = align;
+      ctx.textBaseline = "alphabetic";
+      ctx.lineJoin = "round";
+      ctx.strokeStyle = "rgba(250, 250, 248, 0.94)";
+      ctx.lineWidth = 3.2;
+      ctx.strokeText(text, x, y);
+      ctx.fillStyle = color;
+      ctx.fillText(text, x, y);
+      ctx.restore();
+    };
+
+    const drawLeader = (pts, color = "rgba(22, 24, 26, 0.50)", dotEnd = true, halo = null) => {
+      ctx.save();
+      ctx.lineJoin = "round";
+      ctx.lineCap = "round";
+      if (halo) {
+        ctx.strokeStyle = halo;
+        ctx.lineWidth = 2.8;
+        ctx.beginPath();
+        pts.forEach((p, i) => (i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
+        ctx.stroke();
+      }
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 1.05;
+      ctx.beginPath();
+      pts.forEach((p, i) => (i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
+      ctx.stroke();
+      if (dotEnd) {
+        const last = pts[pts.length - 1];
+        if (halo) {
+          ctx.fillStyle = halo;
+          ctx.beginPath();
+          ctx.arc(last.x, last.y, 3.0, 0, TWO_PI);
+          ctx.fill();
+        }
+        ctx.fillStyle = color;
+        ctx.beginPath();
+        ctx.arc(last.x, last.y, 1.9, 0, TWO_PI);
+        ctx.fill();
+      }
+      ctx.restore();
+    };
+
+    const drawCopperPath = (pts, w, colorA, colorB, edgeCol = "#5E3F04") => {
+      ctx.save();
+      ctx.lineJoin = "round";
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      pts.forEach((p, i) => (i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
+      ctx.strokeStyle = edgeCol;
+      ctx.lineWidth = w + 1.8;
+      ctx.stroke();
+      ctx.strokeStyle = colorA;
+      ctx.lineWidth = w;
+      ctx.stroke();
+      ctx.strokeStyle = colorB;
+      ctx.lineWidth = Math.max(1.2, w * 0.34);
+      ctx.stroke();
+      ctx.restore();
+    };
+
+    const drawCurrentFlowDash = (pts, speed, color, lw = 2.4, active = true) => {
+      if (!active) return;
+      ctx.save();
+      ctx.lineJoin = "round";
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      pts.forEach((p, i) => (i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
+      ctx.strokeStyle = color;
+      ctx.lineWidth = lw;
+      ctx.setLineDash([7, 9]);
+      ctx.lineDashOffset = -speed * state.t * 48;
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.restore();
+    };
+
+    const drawRivet = (cx, cy, r = 3.2, tint = "#B8C0CA") => {
+      ctx.save();
+      const rg = ctx.createRadialGradient(cx - r * 0.3, cy - r * 0.3, 0.3, cx, cy, r);
+      rg.addColorStop(0, "#FFFFFF");
+      rg.addColorStop(0.6, tint);
+      rg.addColorStop(1, "#5C646E");
+      ctx.fillStyle = rg;
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 0.95;
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, 0, TWO_PI);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = "#3E454E";
+      ctx.beginPath();
+      ctx.arc(cx, cy, r * 0.32, 0, TWO_PI);
+      ctx.fill();
+      ctx.restore();
+    };
+    // Resorte helicoidal realista con espiras traseras/frontales y ojales conectados al eje
+    const drawHelicalSpring = (ax, ay, bx, by, coils = 8, radius = 3.6, wireW = 1.15, endStyle = "hook") => {
+      const ang = Math.atan2(by - ay, bx - ax);
+      const len = Math.hypot(bx - ax, by - ay);
+      if (len < 6) return;
+
+      const hookLen = endStyle === "hook" ? Math.min(6.2, len * 0.20) : 0;
+      const bodyStart = hookLen;
+      const bodyLen = Math.max(4, len - hookLen * 2);
+      const pitch = bodyLen / coils;
+
+      ctx.save();
+      ctx.translate(ax, ay);
+      ctx.rotate(ang);
+      ctx.lineCap = "round";
+      ctx.lineJoin = "round";
+
+      // 1) Conexiones reales en los extremos (ojal de tracción o asiento de compresión)
+      if (endStyle === "hook") {
+        // Ojal izquierdo (abraza el pin en 0,0)
+        ctx.strokeStyle = "#48505A";
+        ctx.lineWidth = wireW + 1.0;
+        ctx.beginPath();
+        ctx.arc(0, 0, Math.min(3.1, radius * 0.85), Math.PI * 0.35, Math.PI * 1.65);
+        ctx.lineTo(bodyStart, -radius);
+        ctx.stroke();
+
+        ctx.strokeStyle = "#D8DFE7";
+        ctx.lineWidth = wireW;
+        ctx.beginPath();
+        ctx.arc(0, 0, Math.min(3.1, radius * 0.85), Math.PI * 0.35, Math.PI * 1.65);
+        ctx.lineTo(bodyStart, -radius);
+        ctx.stroke();
+
+        // Ojal derecho (abraza el pin en len,0)
+        ctx.strokeStyle = "#48505A";
+        ctx.lineWidth = wireW + 1.0;
+        ctx.beginPath();
+        ctx.moveTo(len - bodyStart, radius);
+        ctx.arc(len, 0, Math.min(3.1, radius * 0.85), Math.PI * 0.65, -Math.PI * 0.65, true);
+        ctx.stroke();
+
+        ctx.strokeStyle = "#D8DFE7";
+        ctx.lineWidth = wireW;
+        ctx.beginPath();
+        ctx.moveTo(len - bodyStart, radius);
+        ctx.arc(len, 0, Math.min(3.1, radius * 0.85), Math.PI * 0.65, -Math.PI * 0.65, true);
+        ctx.stroke();
+      } else {
+        // Arandelas/asientos metálicos para resortes de compresión
+        const plateT = Math.max(1.8, wireW * 1.4);
+        ctx.fillStyle = "#9BA4B0";
+        ctx.strokeStyle = INK;
+        ctx.lineWidth = 0.8;
+        ctx.fillRect(0, -radius * 1.12, plateT, radius * 2.24);
+        ctx.strokeRect(0, -radius * 1.12, plateT, radius * 2.24);
+        ctx.fillRect(len - plateT, -radius * 1.12, plateT, radius * 2.24);
+        ctx.strokeRect(len - plateT, -radius * 1.12, plateT, radius * 2.24);
+      }
+
+      // 2) Medias espiras traseras (más oscuras para dar profundidad)
+      for (let i = 0; i < coils; i++) {
+        const x0 = bodyStart + i * pitch;
+        const xMid = x0 + pitch * 0.5;
+        ctx.strokeStyle = "#3E454E";
+        ctx.lineWidth = wireW + 0.9;
+        ctx.beginPath();
+        ctx.moveTo(x0, -radius);
+        ctx.lineTo(xMid, radius);
+        ctx.stroke();
+
+        ctx.strokeStyle = "#7D8692";
+        ctx.lineWidth = wireW * 0.9;
+        ctx.beginPath();
+        ctx.moveTo(x0, -radius);
+        ctx.lineTo(xMid, radius);
+        ctx.stroke();
+      }
+
+      // 3) Medias espiras frontales (borde oscuro + acero con brillo especular)
+      for (let i = 0; i < coils; i++) {
+        const xMid = bodyStart + i * pitch + pitch * 0.5;
+        const x1 = bodyStart + (i + 1) * pitch;
+        ctx.strokeStyle = "#262B31";
+        ctx.lineWidth = wireW + 1.0;
+        ctx.beginPath();
+        ctx.moveTo(xMid, radius);
+        ctx.lineTo(x1, -radius);
+        ctx.stroke();
+
+        const wg = ctx.createLinearGradient(0, -radius, 0, radius);
+        wg.addColorStop(0, "#FFFFFF");
+        wg.addColorStop(0.45, "#DCE2EA");
+        wg.addColorStop(1, "#8D96A3");
+        ctx.strokeStyle = wg;
+        ctx.lineWidth = wireW;
+        ctx.beginPath();
+        ctx.moveTo(xMid, radius);
+        ctx.lineTo(x1, -radius);
+        ctx.stroke();
+      }
+
+      ctx.restore();
+    };
+    const circleCircleIntersect = (c1, r1, c2, r2, pickTop = true) => {
+      const dx = c2.x - c1.x;
+      const dy = c2.y - c1.y;
+      const d = Math.hypot(dx, dy);
+      if (d < 1e-4 || d > r1 + r2 || d < Math.abs(r1 - r2)) {
+        return { x: (c1.x + c2.x) * 0.5, y: (c1.y + c2.y) * 0.5 };
+      }
+      const a = (r1 * r1 - r2 * r2 + d * d) / (2 * d);
+      const h = Math.sqrt(Math.max(0, r1 * r1 - a * a));
+      const ux = dx / d;
+      const uy = dy / d;
+      const mx = c1.x + a * ux;
+      const my = c1.y + a * uy;
+      const p1 = { x: mx - h * uy, y: my + h * ux };
+      const p2 = { x: mx + h * uy, y: my - h * ux };
+      return pickTop ? (p1.y < p2.y ? p1 : p2) : (p1.y > p2.y ? p1 : p2);
+    };
+
+    // Wired rising-cage clamp terminal (external conductor pinched flush onto continuous internal blade)
+    const drawLocalCageTerminal = (cx, cy, isTop) => {
+      ctx.save();
+
+      // 1) External conductor entering housing throat into clamp jaw
+      if (isTop) {
+        // Incoming amber copper comb-busbar fork (matches overview busbar)
+        const forkG = ctx.createLinearGradient(cx - 6, 0, cx + 6, 0);
+        forkG.addColorStop(0, "#9A690E");
+        forkG.addColorStop(0.35, "#F7D98C");
+        forkG.addColorStop(0.7, AMBER);
+        forkG.addColorStop(1, "#704B06");
+        ctx.fillStyle = forkG;
+        ctx.strokeStyle = "#4E3403";
+        ctx.lineWidth = 1.05;
+        ctx.fillRect(cx - 5.5, -246, 11, 59); // flush onto fixed blade at y = -187
+        ctx.strokeRect(cx - 5.5, -246, 11, 59);
+        // Dark insulated comb shroud cap
+        ctx.fillStyle = "#3E454E";
+        ctx.strokeStyle = INK;
+        ctx.lineWidth = 0.9;
+        ctx.fillRect(cx - 10, -246, 20, 13);
+        ctx.strokeRect(cx - 10, -246, 20, 13);
+        ctx.fillStyle = "rgba(255,255,255,0.22)";
+        ctx.fillRect(cx - 3.5, -233, 2.2, 41);
+      } else {
+        // Outgoing blue PVC load cable + stripped stranded copper core
+        const pvcG = ctx.createLinearGradient(cx - 7, 0, cx + 7, 0);
+        pvcG.addColorStop(0, "#15407D");
+        pvcG.addColorStop(0.35, "#4E8EE6");
+        pvcG.addColorStop(0.75, BLUE);
+        pvcG.addColorStop(1, "#123261");
+        ctx.fillStyle = pvcG;
+        ctx.strokeStyle = INK;
+        ctx.lineWidth = 1.05;
+        ctx.fillRect(cx - 7, 214, 14, 34);
+        ctx.strokeRect(cx - 7, 214, 14, 34);
+        // Stripped multi-strand copper core pinched flush at y = 187
+        const cuG = ctx.createLinearGradient(cx - 4.2, 0, cx + 4.2, 0);
+        cuG.addColorStop(0, "#8A5E08");
+        cuG.addColorStop(0.4, "#F6D98D");
+        cuG.addColorStop(1, "#9A690E");
+        ctx.fillStyle = cuG;
+        ctx.strokeStyle = "#4E3403";
+        ctx.lineWidth = 0.95;
+        ctx.fillRect(cx - 4.2, 187, 8.4, 28);
+        ctx.strokeRect(cx - 4.2, 187, 8.4, 28);
+        ctx.strokeStyle = "rgba(78, 52, 3, 0.45)";
+        ctx.lineWidth = 0.75;
+        for (let sy = 192; sy < 214; sy += 4.5) {
+          ctx.beginPath();
+          ctx.moveTo(cx - 3.8, sy);
+          ctx.lineTo(cx + 3.8, sy + 2.2);
+          ctx.stroke();
+        }
+        ctx.fillStyle = "#E8B968";
+        ctx.beginPath();
+        ctx.ellipse(cx, 248, 3.8, 1.3, 0, 0, TWO_PI);
+        ctx.fill();
+      }
+
+      // 2) Rising-cage steel yoke housing
+      const cg = ctx.createLinearGradient(cx - 24, cy - 13, cx + 24, cy + 13);
+      cg.addColorStop(0, "#B0B9C4");
+      cg.addColorStop(0.42, "#EEF2F6");
+      cg.addColorStop(1, "#828C99");
+      ctx.fillStyle = cg;
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 1.3;
+      ctx.beginPath();
+      ctx.roundRect(cx - 23, cy - 13, 46, 26, 2.5);
+      ctx.fill();
+      ctx.stroke();
+
+      // Dark clamp pocket interior
+      ctx.fillStyle = "#2A2F36";
+      ctx.fillRect(cx - 16, cy - 7, 32, 14);
+
+      // Fixed heavy brass/copper terminal blade continuous with internal busbars
+      const bladeY = isTop ? -187 : 179;
+      const bladeG = ctx.createLinearGradient(cx - 20, bladeY, cx + 20, bladeY + 8);
+      bladeG.addColorStop(0, "#9A690E");
+      bladeG.addColorStop(0.45, "#F6D98D");
+      bladeG.addColorStop(1, "#B88014");
+      ctx.fillStyle = bladeG;
+      ctx.strokeStyle = "#4E3403";
+      ctx.lineWidth = 1.05;
+      ctx.fillRect(cx - 20, bladeY, 40, 8);
+      ctx.strokeRect(cx - 20, bladeY, 40, 8);
+
+      // Pinched conductor seat bridging flush onto the fixed blade
+      ctx.fillStyle = isTop ? AMBER : "#D49B2A";
+      ctx.fillRect(cx - 6, isTop ? -194 : 186, 12, isTop ? 8 : 9);
+      ctx.strokeStyle = "#4E3403";
+      ctx.lineWidth = 0.8;
+      ctx.strokeRect(cx - 6, isTop ? -194 : 186, 12, isTop ? 8 : 9);
+
+      // Serrated jaw ridges
+      ctx.strokeStyle = "#CBD2DC";
+      ctx.lineWidth = 1.25;
+      for (let rx = -13; rx <= 13; rx += 5.2) {
+        if (Math.abs(rx) < 4) continue;
+        const sy = isTop ? cy - 3.5 : cy + 3.5;
+        ctx.beginPath();
+        ctx.moveTo(cx + rx - 1.5, sy);
+        ctx.lineTo(cx + rx + 1.5, sy);
+        ctx.stroke();
+      }
+
+      // 3) Offset Pozidriv clamping screw driving steel pressure bar into cage
+      const screwX = cx + 13;
+      const screwY0 = isTop ? cy - 25 : cy + 9;
+      const headY = isTop ? cy - 23 : cy + 23;
+      const sg = ctx.createLinearGradient(screwX - 5, 0, screwX + 5, 0);
+      sg.addColorStop(0, "#6A727C");
+      sg.addColorStop(0.35, "#E9EDF2");
+      sg.addColorStop(0.75, "#9BA4B0");
+      sg.addColorStop(1, "#4E555E");
+      ctx.fillStyle = sg;
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 1.0;
+      ctx.fillRect(screwX - 4.0, screwY0, 8.0, 16);
+      ctx.strokeRect(screwX - 4.0, screwY0, 8.0, 16);
+      ctx.strokeStyle = "rgba(22, 24, 26, 0.36)";
+      ctx.lineWidth = 0.8;
+      for (let i = 1; i <= 4; i++) {
+        const ty = screwY0 + i * 3.1;
+        ctx.beginPath();
+        ctx.moveTo(screwX - 3.8, ty);
+        ctx.lineTo(screwX + 3.8, ty);
+        ctx.stroke();
+      }
+      ctx.fillStyle = sg;
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 1.1;
+      ctx.beginPath();
+      ctx.roundRect(screwX - 7.5, headY - 3.5, 15, 7, 1.8);
+      ctx.fill();
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(screwX - 0.8, headY - 3.5);
+      ctx.lineTo(screwX - 0.8, headY + 0.5);
+      ctx.moveTo(screwX + 0.8, headY - 3.5);
+      ctx.lineTo(screwX + 0.8, headY + 0.5);
+      ctx.stroke();
+      ctx.fillStyle = "#5C646E";
+      ctx.fillRect(screwX - 2.6, isTop ? cy - 13 : cy + 10, 5.2, 3.0);
+      ctx.restore();
+    };
+
+    const drawArcZigzag = (x1, y1, x2, y2, seedOffset, intensity, coreCol = "#FFFFFF", glowCol = "#5CA8FF", lw = 2.1) => {
+      if (intensity <= 0.01) return;
+      const segs = 7;
+      const dx = x2 - x1;
+      const dy = y2 - y1;
+      const len = Math.hypot(dx, dy) || 1;
+      const nx = -dy / len;
+      const ny = dx / len;
+
+      const buildPath = (ampScale) => {
+        ctx.beginPath();
+        ctx.moveTo(x1, y1);
+        for (let i = 1; i < segs; i++) {
+          const f = i / segs;
+          const j = ARC_JITTER[(i + seedOffset) % ARC_JITTER.length];
+          const wob = Math.sin(state.t * 42 + j.ph) * j.amp * ampScale * Math.sin(f * Math.PI);
+          ctx.lineTo(x1 + dx * f + nx * wob, y1 + dy * f + ny * wob);
+        }
+        ctx.lineTo(x2, y2);
+      };
+
+      ctx.save();
+      ctx.lineCap = "round";
+      ctx.lineJoin = "round";
+      ctx.globalAlpha = clamp(0.45 * intensity, 0, 0.72);
+      ctx.strokeStyle = glowCol;
+      ctx.lineWidth = lw * 3.8;
+      buildPath(6.5);
+      ctx.stroke();
+      ctx.globalAlpha = clamp(0.85 * intensity, 0, 0.96);
+      ctx.strokeStyle = state.arcMode === "thermal" ? "#FF8C42" : "#FF6B3D";
+      ctx.lineWidth = lw * 1.9;
+      buildPath(5.0);
+      ctx.stroke();
+      ctx.globalAlpha = clamp(intensity, 0, 1);
+      ctx.strokeStyle = coreCol;
+      ctx.lineWidth = lw * 0.9;
+      buildPath(4.2);
+      ctx.stroke();
+      ctx.restore();
+    };
+
+    // -----------------------------------------------------------------
+    // OUTER LENS CLIP, SUBTLE WATERMARK & LOCAL ORIGIN (LENS_CX, LENS_CY)
+    // -----------------------------------------------------------------
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(lensCx, lensCy, lensR, 0, TWO_PI);
+    ctx.fillStyle = "#FAFAF8";
+    ctx.fill();
+    ctx.save();
+    ctx.clip();
+
+    ctx.save();
+    ctx.globalAlpha = 0.032;
+    drawKinetiaIsotype(lensCx, lensCy - 55, 118, KINETIA_DARK);
+    ctx.restore();
+
+    ctx.translate(lensCx, lensCy);
+
+    // -----------------------------------------------------------------
+    // TOP STATUS + SECTION A–A ORIENTATION BRIDGE (OVERVIEW <-> CUTAWAY)
+    // -----------------------------------------------------------------
+    let headTxt = "";
+    let headCol = INK;
+    if (state.phase === "LOAD") {
+      headTxt = `RATED LOAD · ${state.iRms.toFixed(1)} A · δ = ${state.deltaMm.toFixed(2)} mm`;
+      headCol = GREEN;
+    } else if (state.phase === "THERMAL") {
+      headTxt = state.cleared
+        ? `THERMAL TRIP · 0.0 A · δ = ${state.deltaMm.toFixed(2)} mm`
+        : `OVERLOAD 1.45× · t = ${state.tThRealSec.toFixed(0)} s · δ = ${state.deltaMm.toFixed(2)} mm`;
+      headCol = RED;
+    } else if (state.phase === "MAGNETIC") {
+      headTxt = state.tMagRealMs < 2.0
+        ? `NEW COLD TEST (30 °C) · 10× · t = ${state.tMagRealMs.toFixed(1)} ms`
+        : (state.arcTransferred
+          ? `SHORT CIRCUIT · t = ${state.tMagRealMs.toFixed(1)} ms · 12 SUB-ARCS`
+          : `SHORT CIRCUIT · t = ${state.tMagRealMs.toFixed(1)} ms · SOLENOID`);
+      headCol = BLUE;
+    } else if (state.phase === "CLEARED") {
+      headTxt = "CLEARED · 0.0 A · < 10 ms";
+      headCol = GREEN;
+    } else {
+      headTxt = state.cleared ? "RESETTING · RE-COCKING TOGGLE" : `RATED LOAD · ${state.iRms.toFixed(1)} A`;
+      headCol = MUTED;
+    }
+    labelHalo(headTxt, 0, -271, 12.6, headCol, "center", "700", BRAND_FONT);
+    labelHalo("SECTION A–A  ·  90° side cutaway", 0, -254, 10.2, KINETIA_DARK, "center", "700", BRAND_FONT);
+    labelHalo("← DIN rail (rear)", -120, -236, 10.4, MUTED, "left", "600", SERIF);
+    labelHalo("front switch →", 168, -236, 10.4, MUTED, "right", "600", SERIF);
+
+    // -----------------------------------------------------------------
+    // 1. MOLDED INSULATING PA66 HOUSING CAVITY, BARRIERS & REAR DIN RAIL
+    // -----------------------------------------------------------------
+    const cavG = ctx.createLinearGradient(-176, -220, 168, 220);
+    cavG.addColorStop(0, "#EAEEF3");
+    cavG.addColorStop(0.5, "#F6F8FA");
+    cavG.addColorStop(1, "#E0E6ED");
+    ctx.fillStyle = cavG;
+    ctx.beginPath();
+    ctx.moveTo(-176, -220);
+    ctx.lineTo(142, -220);
+    ctx.lineTo(142, -86);
+    ctx.lineTo(168, -86);
+    ctx.lineTo(168, 86);
+    ctx.lineTo(142, 86);
+    ctx.lineTo(142, 220);
+    ctx.lineTo(-176, 220);
+    ctx.closePath();
+    ctx.fill();
+
+    // Inner depth shadow bevel
+    ctx.strokeStyle = "rgba(34, 42, 52, 0.22)";
+    ctx.lineWidth = 4.5;
+    ctx.strokeRect(-162, -206, 290, 412);
+
+    // Vertical de-ionized gas exhaust ducts (top & bottom rear — deep smoked recessed flue)
+    const ductG = ctx.createLinearGradient(-163, 0, -126, 0);
+    ductG.addColorStop(0, "#333B46");
+    ductG.addColorStop(0.5, "#525D6B");
+    ductG.addColorStop(1, "#2F3742");
+    ctx.fillStyle = ductG;
+    ctx.fillRect(-163, -220, 37, 162);
+    ctx.fillRect(-163, 66, 37, 154);
+
+    // Subtle vertical exhaust channel ribbing + vent mouth depth shading
+    ctx.save();
+    ctx.strokeStyle = "rgba(255, 255, 255, 0.08)";
+    ctx.lineWidth = 0.9;
+    [-153, -144.5, -136].forEach(dx => {
+      ctx.beginPath();
+      ctx.moveTo(dx, -218); ctx.lineTo(dx, -60);
+      ctx.moveTo(dx, 68);   ctx.lineTo(dx, 218);
+      ctx.stroke();
+    });
+    const topVentShadow = ctx.createLinearGradient(0, -220, 0, -196);
+    topVentShadow.addColorStop(0, "rgba(18, 22, 28, 0.42)");
+    topVentShadow.addColorStop(1, "rgba(18, 22, 28, 0)");
+    ctx.fillStyle = topVentShadow;
+    ctx.fillRect(-163, -220, 37, 24);
+    const botVentShadow = ctx.createLinearGradient(0, 220, 0, 196);
+    botVentShadow.addColorStop(0, "rgba(18, 22, 28, 0.42)");
+    botVentShadow.addColorStop(1, "rgba(18, 22, 28, 0)");
+    ctx.fillStyle = botVentShadow;
+    ctx.fillRect(-163, 196, 37, 24);
+    ctx.strokeStyle = "rgba(18, 22, 28, 0.62)";
+    ctx.lineWidth = 1.1;
+    ctx.strokeRect(-163, -220, 37, 162);
+    ctx.strokeRect(-163, 66, 37, 154);
+    ctx.restore();
+
+    // Arc chute insulating cavity & rear melamine slotted plate retainer
+    ctx.fillStyle = "#8A929D";
+    ctx.strokeStyle = "#2F353D";
+    ctx.lineWidth = 1.2;
+    ctx.fillRect(-163, -58, 95, 124);
+    ctx.strokeRect(-163, -58, 95, 124);
+
+    ctx.fillStyle = "#C7B596";
+    ctx.strokeStyle = "#4B4132";
+    ctx.lineWidth = 1.1;
+    ctx.fillRect(-158, -56, 13, 120);
+    ctx.strokeRect(-158, -56, 13, 120);
+
+    // Dielectric molded pedestal supporting Fixed Contact block (grounded)
+    hatchSection([
+      { x: -56, y: 50 }, { x: -20, y: 50 }, { x: -20, y: 74 },
+      { x: -56, y: 74 }
+    ], "#B8AE9E", "#7E7464", 8, 0.95, "#484136", 1.15);
+
+    // Dielectric molded cradle supporting Solenoid U-yoke (anchored to lower housing floor)
+    hatchSection([
+      { x: -34, y: 158 }, { x: 26, y: 158 }, { x: 26, y: 168 },
+      { x: -34, y: 168 }
+    ], "#B8AE9E", "#7E7464", 8, 0.95, "#484136", 1.15);
+    ctx.fillStyle = "#B8C0CA";
+    ctx.strokeStyle = "#58616D";
+    ctx.lineWidth = 1.05;
+    ctx.fillRect(-30, 168, 8, 40);
+    ctx.strokeRect(-30, 168, 8, 40);
+
+    // Dielectric molded mount block for Bimetal top holder bracket
+    ctx.fillStyle = "#BCC2CA";
+    ctx.strokeStyle = "#565F6B";
+    ctx.lineWidth = 1.05;
+    ctx.beginPath();
+    ctx.roundRect(42, -172, 29, 28, 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Recessed structural stiffening ribs inside backplate
+    ctx.strokeStyle = "rgba(74, 82, 92, 0.26)";
+    ctx.lineWidth = 1.1;
+    [[-64, -176, 128, -176], [-64, 174, 128, 174], [32, -176, 32, -76]].forEach(r => {
+      ctx.beginPath();
+      ctx.moveTo(r[0], r[1]);
+      ctx.lineTo(r[2], r[3]);
+      ctx.stroke();
+    });
+
+    // Grounded stamped-steel mechanism chassis plate (anchors pivA, latchPiv, springAnchor, tripBar slot)
+    ctx.save();
+    const traceChassis = (ox = 0, oy = 0) => {
+      ctx.beginPath();
+      ctx.moveTo(30 + ox, -14 + oy);
+      ctx.lineTo(42 + ox, -26 + oy);
+      ctx.lineTo(58 + ox, -74 + oy);
+      ctx.lineTo(94 + ox, -84 + oy);
+      ctx.lineTo(130 + ox, -84 + oy);
+      ctx.lineTo(132 + ox, 50 + oy);
+      ctx.lineTo(64 + ox, 50 + oy);
+      ctx.lineTo(30 + ox, 18 + oy);
+      ctx.closePath();
+    };
+    traceChassis(2.5, 2.5);
+    ctx.fillStyle = "rgba(22, 28, 36, 0.16)";
+    ctx.fill();
+
+    const chG = ctx.createLinearGradient(28, -86, 134, 52);
+    chG.addColorStop(0, "rgba(178, 191, 204, 0.96)");
+    chG.addColorStop(0.5, "rgba(154, 168, 184, 0.96)");
+    chG.addColorStop(1, "rgba(126, 142, 159, 0.96)");
+    traceChassis(0, 0);
+    ctx.fillStyle = chG;
+    ctx.fill();
+    ctx.strokeStyle = "#37404A";
+    ctx.lineWidth = 1.35;
+    ctx.stroke();
+
+    // Machined horizontal guide slot in chassis plate for dielectric trip bar
+    ctx.fillStyle = "#3D454F";
+    ctx.strokeStyle = "#1D2228";
+    ctx.lineWidth = 0.95;
+    ctx.beginPath();
+    ctx.roundRect(62, -67.5, 42, 8.5, 4);
+    ctx.fill();
+    ctx.stroke();
+    // 3 brass-insert molded rivets grounding chassis plate to housing backplate
+    drawRivet(124, -76, 3.2, "#D4B15B");
+    drawRivet(124, 42, 3.2, "#D4B15B");
+    drawRivet(72, 42, 3.2, "#D4B15B");
+    ctx.restore();
+
+    // Rear DIN TH35-7.5 top-hat rail cross-section + fixed upper hook + spring-loaded lower latch clip
+    ctx.save();
+    const rG = ctx.createLinearGradient(-192, -60, -176, 60);
+    rG.addColorStop(0, "#AEB7C2");
+    rG.addColorStop(0.5, "#E0E5EC");
+    rG.addColorStop(1, "#7B8490");
+    ctx.fillStyle = rG;
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.25;
+    ctx.beginPath();
+    ctx.moveTo(-192, -60); ctx.lineTo(-186, -60); ctx.lineTo(-186, -42);
+    ctx.lineTo(-179, -42); ctx.lineTo(-179, 42);  ctx.lineTo(-186, 42);
+    ctx.lineTo(-186, 60);  ctx.lineTo(-192, 60);
+    ctx.lineTo(-192, 44);  ctx.lineTo(-182, 44);  ctx.lineTo(-182, -44);
+    ctx.lineTo(-192, -44);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = "#48505A";
+    ctx.fillRect(-185, -57, 10, 12);
+    ctx.strokeRect(-185, -57, 10, 12);
+    ctx.fillRect(-185, 44, 10, 18);
+    ctx.strokeRect(-185, 44, 10, 18);
+    ctx.fillStyle = "#6C7580";
+    ctx.fillRect(-176, 56, 13, 6);
+    ctx.strokeRect(-176, 56, 13, 6);
+    drawHelicalSpring(-174, 51, -162, 51, 4, 2.8, 0.95, "flat");
+    ctx.restore();
+
+    // -----------------------------------------------------------------
+    // 2. CONTINUOUS ELECTRICAL COPPER PATHS (ZERO FLOATING GAPS)
+    // -----------------------------------------------------------------
+    const bimTopX = 56, bimTopY = -160;
+    const bimLen = 96; // 32 mm * 3.0 px/mm
+    const deflPx = state.deltaMm * 7.8;
+    const bimTipX = bimTopX + deflPx;
+    const bimTipY = bimTopY + bimLen; // -64
+
+    // Exact rigid moving contact arm geometry (verified over 841 frames @ 60 fps)
+    const pivA = { x: 40, y: 2 };
+    const tipClosed = { x: -36, y: 31 };
+    const armLen = Math.hypot(tipClosed.x - pivA.x, tipClosed.y - pivA.y); // 81.34 px
+    const angClosed = Math.atan2(tipClosed.y - pivA.y, tipClosed.x - pivA.x); // 159.1 deg
+    const angOpen = angClosed + (52 * Math.PI) / 180; // 211.1 deg
+    const armAng = lerp(angClosed, angOpen, state.armFrac);
+
+    // Moving AgSnO2 pad center on local -Y side (facing DOWN onto fixed contact at closed!)
+    const padFaceClosed = {
+      x: pivA.x + (armLen - 3) * Math.cos(angClosed) + 8.2 * Math.sin(angClosed),
+      y: pivA.y + (armLen - 3) * Math.sin(angClosed) - 8.2 * Math.cos(angClosed)
+    };
+    const padTipOpen = {
+      x: pivA.x + (armLen - 3) * Math.cos(angOpen) + 8.2 * Math.sin(angOpen),
+      y: pivA.y + (armLen - 3) * Math.sin(angOpen) - 8.2 * Math.cos(angOpen)
+    };
+    const padTipMoving = {
+      x: pivA.x + (armLen - 3) * Math.cos(armAng) + 8.2 * Math.sin(armAng),
+      y: pivA.y + (armLen - 3) * Math.sin(armAng) - 8.2 * Math.cos(armAng)
+    };
+
+    // (a) L1 IN fixed blade (4, -183) -> Upper Arc Runner & Chute Ceiling (-152, -56)
+    const upperRunnerPts = [
+      { x: 4, y: -183 },
+      { x: -20, y: -162 },
+      { x: -46, y: -148 },
+      { x: -46, y: -68 },
+      { x: -56, y: -56 },
+      { x: -152, y: -56 }
+    ];
+    drawCopperPath(upperRunnerPts, 5.4, AMBER, "#F4CF7A");
+
+    // Sculpted upper copper arc horn sweeping opposite open blade tip (-30, -40)
+    drawCopperPath([
+      { x: -46, y: -70 },
+      { x: -44, y: -52 },
+      { x: -37, y: -46 }
+    ], 4.4, AMBER, "#F4CF7A");
+
+    // (b) L1 IN fixed blade (32, -183) -> Bimetal bolted top clamp (56, -162)
+    const l1ToBimPts = [
+      { x: 32, y: -183 },
+      { x: 56, y: -170 },
+      { x: bimTopX, y: bimTopY - 2 }
+    ];
+    drawCopperPath(l1ToBimPts, 5.2, AMBER, "#F4CF7A");
+
+    // (c) Lower Arc Runner: continuous out of fixed copper contact block (-44, 48) -> chute floor (-152, 64)
+    const lowerRunnerPts = [
+      { x: -44, y: 48 },
+      { x: -60, y: 58 },
+      { x: -72, y: 64 },
+      { x: -152, y: 64 }
+    ];
+    drawCopperPath(lowerRunnerPts, 5.4, AMBER, "#F4CF7A");
+
+    // (d) Fixed contact block (-30, 51) -> Brazed solenoid upper inlet turn (-17, 91.5)
+    const fixedToSolPts = [
+      { x: -30, y: 51 },
+      { x: -30, y: 80 },
+      { x: -24, y: 91.5 },
+      { x: -17, y: 91.5 }
+    ];
+    drawCopperPath(fixedToSolPts, 5.2, AMBER, "#F4CF7A");
+
+    // (e) Solenoid bottom coil turn (13, 148.2) -> L2 OUT fixed blade (18, 183)
+    const solToL2Pts = [
+      { x: 13, y: 148.2 },
+      { x: 18, y: 158 },
+      { x: 18, y: 183 }
+    ];
+    drawCopperPath(solToL2Pts, 5.4, AMBER, "#F4CF7A");
+
+    // Forged copper fixed contact block seated flush on phenolic pedestal
+    ctx.fillStyle = AMBER;
+    ctx.strokeStyle = "#4E3403";
+    ctx.lineWidth = 1.25;
+    ctx.beginPath();
+    ctx.roundRect(-50, 42, 30, 12, 2);
+    ctx.fill();
+    ctx.stroke();
+    drawRivet(-44, 48, 2.2, "#E8D298");
+
+    // Fixed AgSnO2 silver-tin oxide contact pad meeting closed moving pad flush
+    ctx.fillStyle = "#DCE2EA";
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.0;
+    ctx.beginPath();
+    ctx.roundRect(padFaceClosed.x - 7, padFaceClosed.y, 14, 4.4, 1.0);
+    ctx.fill();
+    ctx.stroke();
+
+    // -----------------------------------------------------------------
+    // 3. ARC CHUTE — 11 FERROMAGNETIC PLATES IN SLOTTED MELAMINE CHEEK
+    // -----------------------------------------------------------------
+    const plateY = [];
+    for (let i = 0; i < CFG.splitterPlates; i++) {
+      const py = -46 + i * 10; // -46 .. +54 (11 plates, 12 air gaps)
+      plateY.push(py);
+      ctx.fillStyle = "#5B5141";
+      ctx.fillRect(-156, py - 2.2, 11, 4.4);
+      const pg = ctx.createLinearGradient(-154, py - 1.5, -72, py + 1.5);
+      pg.addColorStop(0, "#636B76");
+      pg.addColorStop(0.5, "#D8DFE7");
+      pg.addColorStop(1, "#4E555F");
+      ctx.fillStyle = pg;
+      ctx.strokeStyle = "#2E3339";
+      ctx.lineWidth = 0.85;
+      ctx.fillRect(-154, py - 1.5, 82, 3.0);
+      ctx.strokeRect(-154, py - 1.5, 82, 3.0);
+      ctx.fillStyle = "#EBF0F5";
+      ctx.fillRect(-75, py - 1.1, 2.5, 2.2);
+    }
+    // Insulated retaining tie-pin tying rear bosses of all 11 plates
+    ctx.fillStyle = "#8C7D65";
+    ctx.strokeStyle = "#483E30";
+    ctx.lineWidth = 0.9;
+    ctx.fillRect(-151.5, -56, 3.0, 120);
+    ctx.strokeRect(-151.5, -56, 3.0, 120);
+
+    // -----------------------------------------------------------------
+    // 4. BOLTED DUAL-ALLOY BIMETAL STRIP & JOULE AURA
+    // -----------------------------------------------------------------
+    if (state.bimHeatNorm > 0.25 && !state.arcTransferred) {
+      ctx.save();
+      const hg = ctx.createRadialGradient(bimTopX + deflPx * 0.5, bimTopY + bimLen * 0.55, 6, bimTopX + deflPx * 0.5, bimTopY + bimLen * 0.55, 42);
+      hg.addColorStop(0, `rgba(200, 50, 40, ${(0.34 * state.bimHeatNorm).toFixed(3)})`);
+      hg.addColorStop(1, "rgba(200, 50, 40, 0)");
+      ctx.fillStyle = hg;
+      ctx.beginPath();
+      ctx.arc(bimTopX + deflPx * 0.5, bimTopY + bimLen * 0.55, 42, 0, TWO_PI);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    const segsBim = 14;
+    const drawBimetalLayer = (offsetL, offsetR, fillCol) => {
+      ctx.beginPath();
+      for (let i = 0; i <= segsBim; i++) {
+        const s = i / segsBim;
+        const bx = bimTopX + deflPx * (s * s) + offsetL;
+        const by = bimTopY + bimLen * s;
+        i === 0 ? ctx.moveTo(bx, by) : ctx.lineTo(bx, by);
+      }
+      for (let i = segsBim; i >= 0; i--) {
+        const s = i / segsBim;
+        const bx = bimTopX + deflPx * (s * s) + offsetR;
+        const by = bimTopY + bimLen * s;
+        ctx.lineTo(bx, by);
+      }
+      ctx.closePath();
+      ctx.fillStyle = fillCol;
+      ctx.fill();
+    };
+    ctx.save();
+    ctx.globalAlpha = state.arcTransferred ? 0.52 : 1.0;
+    drawBimetalLayer(-4.2, 0.0, RED);  // LEFT: Ni-Mn-Fe high-alpha
+    drawBimetalLayer(0.0, 4.2, BLUE);  // RIGHT: Fe-36Ni Invar low-alpha
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.15;
+    ctx.beginPath();
+    for (let i = 0; i <= segsBim; i++) {
+      const s = i / segsBim;
+      const x = bimTopX + deflPx * (s * s) - 4.2;
+      const y = bimTopY + bimLen * s;
+      i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
+    }
+    for (let i = segsBim; i >= 0; i--) {
+      const s = i / segsBim;
+      const x = bimTopX + deflPx * (s * s) + 4.2;
+      const y = bimTopY + bimLen * s;
+      ctx.lineTo(x, y);
+    }
+    ctx.closePath();
+    ctx.stroke();
+    ctx.strokeStyle = "rgba(255,255,255,0.45)";
+    ctx.lineWidth = 0.7;
+    ctx.beginPath();
+    for (let i = 0; i <= segsBim; i++) {
+      const s = i / segsBim;
+      ctx.lineTo(bimTopX + deflPx * (s * s), bimTopY + bimLen * s);
+    }
+    ctx.stroke();
+    ctx.restore();
+
+    // Bolted top clamp bracket (extends to y = -146 to receive calibration screw adjuster cleanly)
+    ctx.fillStyle = "#8C95A2";
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.roundRect(45, -166, 22, 20, 2);
+    ctx.fill();
+    ctx.stroke();
+    drawRivet(56, -158, 3.6, "#D4B15B");
+
+    // -----------------------------------------------------------------
+    // 5. GUIDED TRIP BAR, SPRING-LOADED LATCH PAWL & RIGID TOGGLE-KNEE
+    // -----------------------------------------------------------------
+    // Exact constant-length 2-link toggle-knee (L1 = 44.0, L2 = 40.0 px, 0.000 px error over 841 frames)
+    const togPiv = { x: 146, y: -6 };
+    const togAng = lerp(-30, 30, state.toggleFrac) * (Math.PI / 180);
+    const crankPin = {
+      x: togPiv.x + 24 * Math.cos(togAng + Math.PI),
+      y: togPiv.y + 24 * Math.sin(togAng + Math.PI)
+    };
+    const L_closed = { x: 66, y: -24 };
+    const rL = Math.hypot(L_closed.x - pivA.x, L_closed.y - pivA.y);
+    const dAngL = Math.atan2(L_closed.y - pivA.y, L_closed.x - pivA.x) - angClosed;
+    const armLug = {
+      x: pivA.x + rL * Math.cos(armAng + dAngL),
+      y: pivA.y + rL * Math.sin(armAng + dAngL)
+    };
+    const springLug = {
+      x: pivA.x + rL * 0.72 * Math.cos(armAng + dAngL),
+      y: pivA.y + rL * 0.72 * Math.sin(armAng + dAngL)
+    };
+    const kneePin = circleCircleIntersect(crankPin, 44.0, armLug, 40.0, true);
+
+    // Insulated trip bar sliding horizontally inside machined chassis guide slot
+    const bimRightX = bimTipX + 4.2;
+    const tripBarPush = Math.max(
+      state.tripBarFrac * 2.58,
+      state.phase === "THERMAL" ? Math.max(0, bimRightX - 68.2) : 0
+    );
+    const tbLeft = 68.2 + tripBarPush;
+    const tbRight = 96.5 + tripBarPush;
+    ctx.fillStyle = "#2E343B";
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.05;
+    ctx.beginPath();
+    ctx.roundRect(tbLeft, -66.0, tbRight - tbLeft, 5.6, 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillRect(tbLeft, -70.0, 4.2, 13.6);
+    ctx.strokeRect(tbLeft, -70.0, 4.2, 13.6);
+
+    // Top-pivoted spring-loaded Trip-Free Latch Pawl (lifts CCW cleanly off knee roller K)
+    const latchPiv = { x: 103, y: -76 };
+    const latchTiltCCW = state.latchReleased ? -0.42 : -state.tripBarFrac * 0.28;
+    drawHelicalSpring(121, -76, 108, -72, 4, 2.2, 0.85, "flat");
+    ctx.save();
+    ctx.translate(latchPiv.x, latchPiv.y);
+    ctx.rotate(latchTiltCCW);
+    const pawlG = ctx.createLinearGradient(-8, -4, 8, 40);
+    pawlG.addColorStop(0, "#E2E6EC");
+    pawlG.addColorStop(1, "#9BA4B0");
+    ctx.fillStyle = pawlG;
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.15;
+    ctx.beginPath();
+    ctx.moveTo(-6, -5);
+    ctx.lineTo(6, -5);
+    ctx.lineTo(7, 37);
+    ctx.lineTo(1, 39.5);
+    ctx.lineTo(-4, 34);
+    ctx.lineTo(-6.5, 13);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+    drawRivet(latchPiv.x, latchPiv.y, 3.0, "#C4CBD4");
+
+    // Main extension return spring anchored firmly to chassis rivet (116, 42) -> carrier lug S
+    const springAnchor = { x: 116, y: 42 };
+    drawHelicalSpring(springAnchor.x, springAnchor.y, springLug.x, springLug.y, 8, 3.6, 1.1, "hook");
+    drawRivet(springAnchor.x, springAnchor.y, 3.2, "#9AA3B0");
+
+    // Rigid 2-link toggle-knee (constant L1=44.0, L2=40.0 px)
+    drawMachinedLink(crankPin.x, crankPin.y, kneePin.x, kneePin.y, 4.2, "#CBD3DC");
+    drawMachinedLink(kneePin.x, kneePin.y, armLug.x, armLug.y, 4.2, "#CBD3DC");
+    drawMovingJoint(kneePin.x, kneePin.y, 3.8, state.latchReleased ? RED : BLUE);
+
+    // -----------------------------------------------------------------
+    // 6. BRAIDED FLEXIBLE COPPER SHUNT (Bimetal Tip -> Brazed Arm Hub)
+    // -----------------------------------------------------------------
+    ctx.save();
+    ctx.globalAlpha = state.arcTransferred ? 0.45 : 1.0;
+    const shuntEnd = { x: 45, y: 1.5 };
+    ctx.beginPath();
+    ctx.moveTo(bimTipX, bimTipY);
+    ctx.bezierCurveTo(bimTipX - 10, -34, 48, -16, shuntEnd.x, shuntEnd.y);
+    ctx.strokeStyle = "#5E3F04";
+    ctx.lineWidth = 6.2;
+    ctx.lineCap = "round";
+    ctx.stroke();
+    ctx.strokeStyle = AMBER;
+    ctx.lineWidth = 4.4;
+    ctx.stroke();
+    ctx.strokeStyle = "#F5D98E";
+    ctx.lineWidth = 1.4;
+    ctx.setLineDash([2.5, 4.5]);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.fillStyle = "#D4B15B";
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 0.95;
+    ctx.fillRect(bimTipX - 5.0, bimTipY - 4.0, 10.0, 8.5);
+    ctx.strokeRect(bimTipX - 5.0, bimTipY - 4.0, 10.0, 8.5);
+    ctx.beginPath();
+    ctx.roundRect(shuntEnd.x - 3.5, shuntEnd.y - 3.8, 7.0, 7.6, 1.5);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+
+    // -----------------------------------------------------------------
+    // 7. VERTICAL SOLENOID (FLANGED BOBBIN, 10 TURNS, COAXIAL HAMMER PIN)
+    // -----------------------------------------------------------------
+    const solX = -4;
+    if (state.iRms > 5) {
+      const fluxOp = clamp((state.iMult - 0.6) / 9.4, 0.08, 0.85);
+      ctx.save();
+      ctx.strokeStyle = `rgba(36, 107, 206, ${fluxOp.toFixed(3)})`;
+      ctx.lineWidth = state.phase === "MAGNETIC" ? 2.2 : 1.1;
+      ctx.setLineDash([4, 4]);
+      ctx.lineDashOffset = -state.t * (state.phase === "MAGNETIC" ? 42 : 12);
+      [-1, 1].forEach(side => {
+        ctx.beginPath();
+        ctx.ellipse(solX + side * 26, 121, 12, 36, 0, 0, TWO_PI);
+        ctx.stroke();
+      });
+      ctx.setLineDash([]);
+      ctx.restore();
+    }
+
+    // Steel magnetic U-yoke seated flush on cradle shelf (y = 158)
+    const yokeG = ctx.createLinearGradient(solX - 24, 83, solX + 24, 158);
+    yokeG.addColorStop(0, "#A5AEB9");
+    yokeG.addColorStop(1, "#707884");
+    ctx.fillStyle = yokeG;
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.15;
+    ctx.fillRect(solX - 24, 83, 48, 4.5);
+    ctx.strokeRect(solX - 24, 83, 48, 4.5);
+    ctx.fillRect(solX - 24, 153.5, 48, 4.5);
+    ctx.strokeRect(solX - 24, 153.5, 48, 4.5);
+    ctx.fillRect(solX + 19.5, 87.5, 4.5, 66);
+    ctx.strokeRect(solX + 19.5, 87.5, 4.5, 66);
+
+    // Flanged dark phenolic insulating bobbin
+    ctx.fillStyle = "#48443F";
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 0.85;
+    ctx.fillRect(solX - 13, 87.5, 26, 66);
+    ctx.fillRect(solX - 19.5, 87.5, 39, 2.2);
+    ctx.fillRect(solX - 19.5, 151.3, 39, 2.2);
+
+    // Fixed upper iron pole piece + bronze guide bushing
+    const poleG = ctx.createLinearGradient(solX - 11, 0, solX + 11, 0);
+    poleG.addColorStop(0, "#5F6773");
+    poleG.addColorStop(0.4, "#CDD4DE");
+    poleG.addColorStop(1, "#4B525C");
+    ctx.fillStyle = poleG;
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.0;
+    ctx.fillRect(solX - 11, 87.5, 22, 14.5);
+    ctx.strokeRect(solX - 11, 87.5, 22, 14.5);
+    ctx.fillStyle = "#C9A142";
+    ctx.fillRect(solX - 4.0, 81.5, 8.0, 6.2);
+    ctx.strokeRect(solX - 4.0, 81.5, 8.0, 6.2);
+
+    // Physical non-piercing hammer pin clamped tangentially to moving arm underside anvil (local y = -6.2)
+    const anvilNx = Math.sin(armAng);
+    const anvilNy = -Math.cos(armAng); // positive downward toward pin dome (r = 2.7)
+    const anvilPx = pivA.x + 47 * Math.cos(armAng) + 6.2 * Math.sin(armAng);
+    const anvilPy = pivA.y + 47 * Math.sin(armAng) - 6.2 * Math.cos(armAng);
+    const anvilContactPinY = anvilPy + (2.7 - (solX - anvilPx) * anvilNx) / anvilNy;
+    const pinRawTopY = 33.0 - state.plungerFrac * 17.5;
+    const pinTopY = Math.max(pinRawTopY, anvilContactPinY);
+    const plungerTopY = 120.0 - state.plungerFrac * 17.5 + (pinTopY - pinRawTopY);
+    const plungerH = 29;
+
+    ctx.fillStyle = state.phase === "MAGNETIC" && !state.cleared ? "rgba(36, 107, 206, 0.34)" : "rgba(255,255,255,0.16)";
+    ctx.fillRect(solX - 10, 102, 20, Math.max(0, plungerTopY - 102));
+
+    ctx.fillStyle = poleG;
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.1;
+    ctx.fillRect(solX - 10.5, plungerTopY, 21, plungerH);
+    ctx.strokeRect(solX - 10.5, plungerTopY, 21, plungerH);
+
+    ctx.fillStyle = "#D4AF49";
+    ctx.strokeStyle = "#4E3403";
+    ctx.lineWidth = 0.95;
+    ctx.fillRect(solX - 2.6, pinTopY, 5.2, plungerTopY - pinTopY);
+    ctx.strokeRect(solX - 2.6, pinTopY, 5.2, plungerTopY - pinTopY);
+    ctx.beginPath();
+    ctx.arc(solX, pinTopY, 2.7, Math.PI, 0);
+    ctx.fill();
+    ctx.stroke();
+
+    drawHelicalSpring(solX, plungerTopY + plungerH, solX, 153.5, 4, 4.4, 1.1, "flat");
+
+    for (let i = 0; i < CFG.solTurns; i++) {
+      const ty = 91.5 + i * 6.3;
+      const wg = ctx.createLinearGradient(0, ty - 2.6, 0, ty + 2.6);
+      wg.addColorStop(0, "#F8DC91");
+      wg.addColorStop(0.5, state.phase === "MAGNETIC" && !state.cleared ? "#E88B14" : AMBER);
+      wg.addColorStop(1, "#8A5E08");
+      ctx.fillStyle = wg;
+      ctx.strokeStyle = "#4E3403";
+      ctx.lineWidth = 0.85;
+      ctx.beginPath();
+      ctx.roundRect(solX - 18.5, ty - 2.5, 37, 5.0, 2.4);
+      ctx.fill();
+      ctx.stroke();
+    }
+
+    // -----------------------------------------------------------------
+    // 8. UNIFIED MOVING ARM CARRIER (BELLCRANK + COPPER BLADE + ANVIL)
+    // -----------------------------------------------------------------
+    ctx.save();
+    const crkG = ctx.createLinearGradient(pivA.x, pivA.y, armLug.x, armLug.y);
+    crkG.addColorStop(0, "#DCE1E8");
+    crkG.addColorStop(1, "#9EA7B3");
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.15;
+    ctx.fillStyle = crkG;
+    const lugAng = Math.atan2(armLug.y - pivA.y, armLug.x - pivA.x);
+    ctx.translate(pivA.x, pivA.y);
+    ctx.rotate(lugAng);
+    ctx.beginPath();
+    ctx.roundRect(-5, -6.5, rL + 10, 13, 5.5);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+    drawMovingJoint(armLug.x, armLug.y, 3.2, INK);
+    drawRivet(springLug.x, springLug.y, 2.3, "#E2E6EC");
+
+    ctx.save();
+    ctx.translate(pivA.x, pivA.y);
+    ctx.rotate(armAng);
+    const armG = ctx.createLinearGradient(0, -4.5, 0, 4.5);
+    armG.addColorStop(0, "#F6D98D");
+    armG.addColorStop(0.55, AMBER);
+    armG.addColorStop(1, "#8A5D0A");
+    ctx.fillStyle = armG;
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.25;
+    ctx.beginPath();
+    ctx.roundRect(-9, -4.2, armLen + 11, 8.4, 3);
+    ctx.fill();
+    ctx.stroke();
+    // Hardened steel striker anvil facing solenoid hammer pin
+    ctx.fillStyle = "#8D96A3";
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 0.9;
+    ctx.fillRect(39, -6.2, 16, 2.2);
+    ctx.strokeRect(39, -6.2, 16, 2.2);
+    // Moving AgSnO2 pad on UNDERSIDE (local y = -8.2..-4.2) meeting fixed pad flush!
+    ctx.fillStyle = "#DCE2EA";
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 0.95;
+    ctx.beginPath();
+    ctx.roundRect(armLen - 9, -8.2, 12, 4.0, 1.0);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+    drawMovingJoint(pivA.x, pivA.y, 4.8, AMBER);
+
+    // -----------------------------------------------------------------
+    // 9. ANIMATED CURRENT FLOW DASHES (BIMETAL BYPASS VISUALLY CLEAR)
+    // -----------------------------------------------------------------
+    if (!state.cleared && state.iRms > 1.0) {
+      if (state.arcTransferred) {
+        drawCurrentFlowDash(upperRunnerPts, 4.5, "#3891FF", 2.6, true);
+        drawCurrentFlowDash(lowerRunnerPts.slice().reverse(), 4.5, "#3891FF", 2.6, true);
+        drawCurrentFlowDash(fixedToSolPts, 4.5, "#3891FF", 2.6, true);
+        drawCurrentFlowDash(solToL2Pts, 4.5, "#3891FF", 2.6, true);
+      } else {
+        const flowCol = state.phase === "MAGNETIC" ? "#3891FF" : (state.phase === "THERMAL" ? "#FF5C50" : "#22A06B");
+        const flowSpd = state.phase === "MAGNETIC" ? 4.2 : (state.phase === "THERMAL" ? 2.1 : 1.15);
+        drawCurrentFlowDash(l1ToBimPts, flowSpd, flowCol, 2.3, true);
+        drawCurrentFlowDash(
+          [{ x: bimTopX, y: bimTopY }, { x: bimTopX + deflPx * 0.25, y: bimTopY + bimLen * 0.5 }, { x: bimTipX, y: bimTipY }],
+          flowSpd, flowCol, 2.1, true
+        );
+        const shuntFlowPts = [];
+        const p0x = bimTipX, p0y = bimTipY, p1x = bimTipX - 10, p1y = -34, p2x = 48, p2y = -16, p3x = shuntEnd.x, p3y = shuntEnd.y;
+        for (let i = 0; i <= 10; i++) {
+          const u = i / 10, mu = 1 - u;
+          shuntFlowPts.push({
+            x: mu * mu * mu * p0x + 3 * mu * mu * u * p1x + 3 * mu * u * u * p2x + u * u * u * p3x,
+            y: mu * mu * mu * p0y + 3 * mu * mu * u * p1y + 3 * mu * u * u * p2y + u * u * u * p3y
+          });
+        }
+        drawCurrentFlowDash(shuntFlowPts, flowSpd, flowCol, 2.0, true);
+        drawCurrentFlowDash([shuntEnd, pivA, padTipMoving], flowSpd, flowCol, 2.1, true);
+        drawCurrentFlowDash(fixedToSolPts, flowSpd, flowCol, 2.3, true);
+        drawCurrentFlowDash(solToL2Pts, flowSpd, flowCol, 2.3, true);
+      }
+    }
+
+    // -----------------------------------------------------------------
+    // 10. ELECTRIC ARC, 12 SUB-ARCS, SPARKS & DE-IONIZED GAS EXHAUST
+    // -----------------------------------------------------------------
+    if (state.arcActive) {
+      if (state.arcMode === "chute") {
+        const gapBounds = [-56, ...plateY, 64];
+        for (let g = 0; g < CFG.arcGaps; g++) {
+          const yA = gapBounds[g] + (g === 0 ? 2 : 1.6);
+          const yB = gapBounds[g + 1] - (g === CFG.arcGaps - 1 ? 2 : 1.6);
+          const xPos = -112 + Math.sin(state.t * 36 + g * 1.1) * 18;
+          drawArcZigzag(xPos, yA, xPos + Math.cos(state.t * 28 + g) * 6, yB, g * 2, state.arcIntensity, "#FFFFFF", "#FF6E2E", 1.85);
+        }
+        ctx.save();
+        const pg = ctx.createRadialGradient(-112, 4, 8, -112, 4, 70);
+        pg.addColorStop(0, `rgba(255, 224, 150, ${(0.38 * state.arcIntensity).toFixed(3)})`);
+        pg.addColorStop(0.55, `rgba(255, 110, 48, ${(0.22 * state.arcIntensity).toFixed(3)})`);
+        pg.addColorStop(1, "rgba(255, 90, 40, 0)");
+        ctx.fillStyle = pg;
+        ctx.fillRect(-150, -56, 80, 120);
+        ctx.restore();
+        drawArcZigzag(-37, -45, -72, -52, 18, state.arcIntensity * 0.58, "#FFFFFF", "#5CA8FF", 1.5);
+        drawArcZigzag(padFaceClosed.x, padFaceClosed.y, -72, 58, 21, state.arcIntensity * 0.58, "#FFFFFF", "#5CA8FF", 1.5);
+      } else {
+        const gCol = state.arcMode === "thermal" ? "#FF8038" : "#4A9BFF";
+        drawArcZigzag(padFaceClosed.x, padFaceClosed.y, padTipMoving.x, padTipMoving.y, 0, state.arcIntensity, "#FFFFFF", gCol, state.arcMode === "thermal" ? 1.8 : 2.5);
+      }
+      SPARK_SEEDS.forEach(sp => {
+        const life = ((state.t * 3.8 + sp.u) % 1);
+        const sx = lerp(-32, -124, life * sp.spd);
+        const sy = 14 + Math.sin(sp.ang) * life * 58;
+        ctx.save();
+        ctx.globalAlpha = (1 - life) * state.arcIntensity * 0.85;
+        ctx.fillStyle = state.arcMode === "thermal" ? "#FFAF54" : "#FFF3C4";
+        ctx.beginPath();
+        ctx.arc(sx, sy, sp.r, 0, TWO_PI);
+        ctx.fill();
+        ctx.restore();
+      });
+    }
+
+    if (state.gasIntensity > 0.02) {
+      GAS_SEEDS.forEach(gs => {
+        const prog = ((state.t * 1.4 + gs.u) % 1);
+        const gx = -144 + gs.lane * (9 + prog * 5);
+        const gy = gs.top ? lerp(-60, -226, prog) : lerp(68, 232, prog);
+        ctx.save();
+        ctx.globalAlpha = Math.sin(prog * Math.PI) * state.gasIntensity * 0.62;
+        ctx.fillStyle = prog > 0.72 ? "#D7DEE7" : (state.arcMode === "chute" ? "#F5AA5B" : "#E6ECF3");
+        ctx.beginPath();
+        ctx.arc(gx, gy, gs.sz * (1 + prog * 0.75), 0, TWO_PI);
+        ctx.fill();
+        ctx.restore();
+      });
+    }
+
+    // -----------------------------------------------------------------
+    // 11. HATCHED HOUSING WALLS, CALIBRATION SCREW & SCULPTED SWITCH
+    // -----------------------------------------------------------------
+    const WALL_BG = "#C2C6CC";
+    const WALL_HATCH = "#6C737E";
+    // 1) Rear left wall above chute
+    hatchSection([{ x: -176, y: -220 }, { x: -163, y: -220 }, { x: -163, y: -58 }, { x: -176, y: -58 }], WALL_BG, WALL_HATCH, 9, 1.15, INK, 1.75);
+    // 2) Top-center cap + exhaust baffle skirt
+    hatchSection([
+      { x: -126, y: -220 }, { x: -12, y: -220 }, { x: -12, y: -206 },
+      { x: -64, y: -206 },  { x: -64, y: -58 },  { x: -72, y: -58 },
+      { x: -72, y: -206 },  { x: -126, y: -206 }
+    ], WALL_BG, WALL_HATCH, 9, 1.15, INK, 1.75);
+    // 3a) Top-right wall above calibration screw port (y = -220..-159)
+    hatchSection([
+      { x: 48, y: -220 },  { x: 142, y: -220 }, { x: 142, y: -159 },
+      { x: 128, y: -159 }, { x: 128, y: -206 }, { x: 48, y: -206 }
+    ], WALL_BG, WALL_HATCH, 9, 1.15, INK, 1.75);
+    // 3b) Upper right wall below calibration port + escutcheon shoulder with I/O window pocket
+    hatchSection([
+      { x: 128, y: -141 }, { x: 142, y: -141 }, { x: 142, y: -86 },
+      { x: 168, y: -86 },  { x: 168, y: -66 },  { x: 146, y: -66 },
+      { x: 146, y: -46 },  { x: 168, y: -46 },  { x: 168, y: -40 },
+      { x: 128, y: -40 }
+    ], WALL_BG, WALL_HATCH, 9, 1.15, INK, 1.75);
+    // 4) Lower IEC escutcheon shoulder + bottom-right wall
+    hatchSection([
+      { x: 128, y: 30 },   { x: 168, y: 30 },   { x: 168, y: 86 },
+      { x: 142, y: 86 },   { x: 142, y: 220 },  { x: 48, y: 220 },
+      { x: 48, y: 206 },   { x: 128, y: 206 }
+    ], WALL_BG, WALL_HATCH, 9, 1.15, INK, 1.75);
+    // 5) Bottom-center cap + lower exhaust baffle skirt
+    hatchSection([
+      { x: -126, y: 206 }, { x: -72, y: 206 },  { x: -72, y: 66 },
+      { x: -64, y: 66 },   { x: -64, y: 206 },  { x: -12, y: 206 },
+      { x: -12, y: 220 },  { x: -126, y: 220 }
+    ], WALL_BG, WALL_HATCH, 9, 1.15, INK, 1.75);
+    // 6) Rear left wall below chute
+    hatchSection([{ x: -176, y: -58 }, { x: -163, y: -58 }, { x: -163, y: 220 }, { x: -176, y: 220 }], WALL_BG, WALL_HATCH, 9, 1.15, INK, 1.75);
+    // Bordes continuos (sin hatch) de las aberturas superiores e inferiores para los cables L1 IN / L2 OUT
+    ctx.save();
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.65;
+    ctx.beginPath();
+    // Abertura superior (L1 IN: x = -12..48, y = -220 y -206)
+    ctx.moveTo(-12, -220); ctx.lineTo(48, -220);
+    ctx.moveTo(-12, -206); ctx.lineTo(48, -206);
+    // Abertura inferior (L2 OUT: x = -12..48, y = 206 y 220)
+    ctx.moveTo(-12, 206);  ctx.lineTo(48, 206);
+    ctx.moveTo(-12, 220);  ctx.lineTo(48, 220);
+    ctx.stroke();
+    ctx.restore();
+
+    // Exhaust baffle louver slats at top & bottom rear vents (framed rim + metallic highlight)
+    ctx.strokeStyle = "rgba(22, 24, 26, 0.65)";
+    ctx.lineWidth = 1.25;
+    ctx.beginPath();
+    ctx.moveTo(-163, -220); ctx.lineTo(-126, -220);
+    ctx.moveTo(-163, 220);  ctx.lineTo(-126, 220);
+    ctx.stroke();
+    for (let lx = -158; lx <= -130; lx += 7) {
+      ctx.strokeStyle = "#CFD6DE";
+      ctx.lineWidth = 1.0;
+      ctx.beginPath();
+      ctx.moveTo(lx + 1.1, -220); ctx.lineTo(lx - 0.9, -210);
+      ctx.moveTo(lx - 0.9, 210); ctx.lineTo(lx + 1.1, 220);
+      ctx.stroke();
+      ctx.strokeStyle = "#16181A";
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.moveTo(lx, -220); ctx.lineTo(lx - 2, -210);
+      ctx.moveTo(lx - 2, 210); ctx.lineTo(lx, 220);
+      ctx.stroke();
+    }
+
+    // Threaded brass calibration set-screw seated visibly inside right-wall cutout (y = -159..-141)
+    ctx.save();
+    ctx.fillStyle = "#8F98A4";
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.0;
+    ctx.fillRect(114, -159, 28, 18);
+    ctx.strokeRect(114, -159, 28, 18);
+    const scG = ctx.createLinearGradient(0, -153, 0, -147);
+    scG.addColorStop(0, "#F2D78B");
+    scG.addColorStop(0.5, "#C79628");
+    scG.addColorStop(1, "#7B5B10");
+    ctx.fillStyle = scG;
+    ctx.strokeStyle = "#4E3403";
+    ctx.lineWidth = 0.9;
+    ctx.fillRect(68, -153, 72, 6);
+    ctx.strokeRect(68, -153, 72, 6);
+    ctx.strokeStyle = "rgba(78, 52, 3, 0.45)";
+    ctx.lineWidth = 0.75;
+    for (let tx = 72; tx <= 136; tx += 4.5) {
+      ctx.beginPath();
+      ctx.moveTo(tx, -153);
+      ctx.lineTo(tx, -147);
+      ctx.stroke();
+    }
+    ctx.fillStyle = "#ECEAE4";
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 0.9;
+    ctx.fillRect(66, -154.5, 4.0, 9);
+    ctx.strokeRect(66, -154.5, 4.0, 9);
+    ctx.fillStyle = scG;
+    ctx.fillRect(108, -155.5, 6, 11);
+    ctx.strokeRect(108, -155.5, 6, 11);
+    ctx.fillStyle = "#B83028"; // red tamper-seal lacquer cap on outer wall recess
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 0.85;
+    ctx.beginPath();
+    ctx.roundRect(137, -155, 6, 10, 1.5);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+
+    // Integrated front I / O indicator flag window (matches overview RED I / GREEN O!)
+    const isOpen = state.toggleFrac > 0.5;
+    ctx.save();
+    ctx.fillStyle = "#2A2E34";
+    ctx.fillRect(146, -66, 20, 20);
+    ctx.fillStyle = isOpen ? GREEN : RED;
+    ctx.fillRect(154, -64, 11, 16);
+    ctx.strokeStyle = "rgba(255,255,255,0.6)";
+    ctx.lineWidth = 1.0;
+    ctx.beginPath();
+    ctx.moveTo(164.5, -63.5);
+    ctx.lineTo(164.5, -48.5);
+    ctx.stroke();
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.1;
+    ctx.strokeRect(146, -66, 22, 20);
+    ctx.fillStyle = "#FFFFFF";
+    ctx.font = `700 8.5px ${BRAND_FONT}`;
+    ctx.textAlign = "center";
+    ctx.fillText(isOpen ? "O" : "I", 159.5, -53);
+    ctx.restore();
+
+    // Sculpted IEC rotary toggle drum seal + flared ergonomic thumb switch handle
+    ctx.save();
+    const drumG = ctx.createRadialGradient(togPiv.x + 8, togPiv.y - 6, 4, togPiv.x, togPiv.y, 35);
+    drumG.addColorStop(0, "#505862");
+    drumG.addColorStop(0.6, "#2D3239");
+    drumG.addColorStop(1, "#16191D");
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(128, -40, 46, 70);
+    ctx.clip();
+    ctx.fillStyle = drumG;
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.3;
+    ctx.beginPath();
+    ctx.arc(togPiv.x, togPiv.y, 34, 0, TWO_PI);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+
+    // One-piece toggle lever extending inward to crankPin (-24, 0) and outward to paddle tip (+75)
+    ctx.save();
+    ctx.translate(togPiv.x, togPiv.y);
+    ctx.rotate(togAng);
+    const levG = ctx.createLinearGradient(0, -10, 0, 10);
+    levG.addColorStop(0, "#5A626D");
+    levG.addColorStop(0.45, "#2C3138");
+    levG.addColorStop(1, "#121417");
+    ctx.fillStyle = levG;
+    ctx.strokeStyle = "#0B0D0F";
+    ctx.lineWidth = 1.35;
+    ctx.beginPath();
+    ctx.moveTo(-26, -6.0);
+    ctx.lineTo(24, -6.0);
+    ctx.quadraticCurveTo(44, -6.5, 62, -10.5);
+    ctx.lineTo(70, -10.5);
+    ctx.quadraticCurveTo(75, -10.5, 75, -4.5);
+    ctx.lineTo(75, 4.5);
+    ctx.quadraticCurveTo(75, 10.5, 70, 10.5);
+    ctx.lineTo(62, 10.5);
+    ctx.quadraticCurveTo(44, 6.5, 24, 6.0);
+    ctx.lineTo(-26, 6.0);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.strokeStyle = "rgba(255, 255, 255, 0.34)";
+    ctx.lineWidth = 1.05;
+    [54, 60, 66].forEach(rx => {
+      ctx.beginPath();
+      ctx.moveTo(rx, -7.2);
+      ctx.lineTo(rx, 7.2);
+      ctx.stroke();
+    });
+    ctx.fillStyle = isOpen ? GREEN : RED;
+    ctx.fillRect(69.5, -7.5, 4.5, 15.0);
+    ctx.restore();
+
+    // Visible crank pin coupling toggle drum straight into toggle-knee link C->K (on top!)
+    drawMovingJoint(crankPin.x, crankPin.y, 3.3, AMBER);
+    drawMovingJoint(togPiv.x, togPiv.y, 4.2, "#8C95A2");
+
+    // Curved toggle travel arc with ON / OFF directional arrows
+    ctx.strokeStyle = "rgba(22, 24, 26, 0.38)";
+    ctx.lineWidth = 1.15;
+    ctx.setLineDash([3, 3]);
+    ctx.beginPath();
+    ctx.arc(togPiv.x, togPiv.y, 82, -0.54, 0.54);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    drawArrow(togPiv.x + 82 * Math.cos(-0.46), togPiv.y + 82 * Math.sin(-0.46),
+              togPiv.x + 82 * Math.cos(-0.56), togPiv.y + 82 * Math.sin(-0.56), isOpen ? MUTED : RED, 1.3, 5.2);
+    drawArrow(togPiv.x + 82 * Math.cos(0.46), togPiv.y + 82 * Math.sin(0.46),
+              togPiv.x + 82 * Math.cos(0.56), togPiv.y + 82 * Math.sin(0.56), isOpen ? GREEN : MUTED, 1.3, 5.2);
+    ctx.restore();
+
+    // (Opcional) Sombra sutil del fondo interior de la abertura circular
+    ctx.fillStyle = "rgba(22, 24, 26, 0.05)";
+    ctx.fillRect(-12, -220, 60, 14);
+    ctx.fillRect(-12, 206, 60, 14);
+
+    // Wired L1 IN (top) & L2 OUT (bottom) cage clamp terminals
+    drawLocalCageTerminal(18, -194, true);
+    drawLocalCageTerminal(18, 194, false);
+
+    // Subtle force & deflection vector cues
+    if (state.phase === "MAGNETIC" && state.plungerFrac > 0.12 && !state.cleared) {
+      drawArrow(solX - 18, 42, solX - 18, 10, BLUE, 2.2, 7.5);
+    }
+    if (state.phase === "THERMAL" && state.deltaMm > 0.9 && !state.cleared) {
+      drawArrow(bimTipX + 2, bimTipY - 14, bimTipX + 18, bimTipY - 14, RED, 2.0, 6.5);
+    }
+
+    // -----------------------------------------------------------------
+    // 12. PERIPHERAL CALLOUT LABELS & NON-CROSSING LEADERS (ALL r <= 311 px)
+    // -----------------------------------------------------------------
+    labelHalo("Top exhaust", -186, -152, 11.4, MUTED, "right", "600");
+    labelHalo("vent duct", -186, -138, 11.0, MUTED, "right", "400");
+    drawLeader([{ x: -182, y: -147 }, { x: -148, y: -147 }], "#16181A", true, "rgba(250, 250, 248, 0.88)");
+
+    labelHalo("11 plates", -186, -86, 11.4, INK, "right", "700");
+    labelHalo("(12 gaps)", -186, -72, 11.0, MUTED, "right", "400");
+    drawLeader([{ x: -182, y: -79 }, { x: -148, y: -42 }]);
+
+    labelHalo("TH35-7.5", -196, -2, 10.6, MUTED, "right", "600");
+    labelHalo("DIN rail", -196, 11, 10.4, MUTED, "right", "400");
+
+    labelHalo("Arc runners", -186, 94, 11.4, INK, "right", "700");
+    labelHalo("bypass bimetal", -186, 108, 10.8, state.arcTransferred ? GREEN : MUTED, "right", state.arcTransferred ? "700" : "400");
+    drawLeader([{ x: -182, y: 98 }, { x: -112, y: 64 }], state.arcTransferred ? GREEN : "rgba(22,24,26,0.50)");
+
+    labelHalo("Bottom", -186, 158, 11.4, MUTED, "right", "600");
+    labelHalo("exhaust", -186, 172, 11.0, MUTED, "right", "400");
+    drawLeader([{ x: -182, y: 164 }, { x: -148, y: 164 }], "#16181A", true, "rgba(250, 250, 248, 0.88)");
+
+    labelHalo("L1 IN", 64, -214, 11.6, INK, "left", "700");
+    labelHalo("comb busbar", 64, -200, 10.6, MUTED, "left", "400");
+    drawLeader([{ x: 60, y: -206 }, { x: 42, y: -196 }]);
+
+    labelHalo("L2 OUT", 64, 206, 11.6, INK, "left", "700");
+    labelHalo("load cable", 64, 220, 10.6, MUTED, "left", "400");
+    drawLeader([{ x: 60, y: 206 }, { x: 42, y: 196 }]);
+
+    labelHalo("Calib. screw", 156, -158, 11.2, MUTED, "left", "600");
+    drawLeader([{ x: 152, y: -158 }, { x: 141, y: -150 }]);
+
+    labelHalo("Bimetal strip", 156, -124, 11.4, state.arcTransferred ? GREEN : INK, "left", "700");
+    labelHalo(state.arcTransferred ? "BYPASSED (0 A)" : "Ni-Mn-Fe / Fe-36Ni", 156, -110, 10.6, state.arcTransferred ? GREEN : MUTED, "left", state.arcTransferred ? "700" : "400");
+    drawLeader([{ x: 152, y: -120 }, { x: 63, y: -120 }], state.arcTransferred ? GREEN : "rgba(22,24,26,0.50)");
+
+    labelHalo("Trip-free", 174, -85, 11.2, INK, "left", "700");
+    labelHalo("latch & knee", 174, -70, 10.6, MUTED, "left", "400");
+    drawLeader([{ x: 170, y: -79 }, { x: 110, y: -68 }]);
+
+    labelHalo("ON · I", 224, -42, 11.8, isOpen ? MUTED : RED, "left", isOpen ? "600" : "700", BRAND_FONT);
+    labelHalo("FRONT", 238, -10, 10.4, KINETIA_DARK, "left", "700", BRAND_FONT);
+    labelHalo("SWITCH", 238, 3, 10.4, KINETIA_DARK, "left", "700", BRAND_FONT);
+    labelHalo("OFF · O", 224, 34, 11.8, isOpen ? GREEN : MUTED, "left", isOpen ? "700" : "600", BRAND_FONT);
+
+    labelHalo("Braided shunt", 162, 80, 11.2, MUTED, "left", "600");
+    drawLeader([{ x: 158, y: 76 }, { x: 96, y: 76 }, { x: 48, y: 2 }]);
+
+    labelHalo("Solenoid (10t)", 156, 118, 11.4, state.phase === "MAGNETIC" && !state.cleared ? BLUE : INK, "left", "700");
+    labelHalo("Ø6 mm · g = 4.0 mm", 156, 132, 10.6, MUTED, "left", "400");
+    labelHalo("hammer pin", 156, 146, 10.6, MUTED, "left", "400");
+    drawLeader([{ x: 152, y: 122 }, { x: 18, y: 122 }]);
+
+    // Brief visual cut cue at t = 8.20 s (start of independent cold 30 °C short-circuit test)
+    if (state.phase === "MAGNETIC" && state.tMagRealMs < 0.9) {
+      ctx.save();
+      ctx.globalAlpha = 0.55 * (1 - state.tMagRealMs / 0.9);
+      ctx.fillStyle = "#FAFAF8";
+      ctx.fillRect(-lensR, -228, lensR * 2, lensR + 228);
+      ctx.restore();
+    }
+
+    ctx.restore(); // End lens clip
+
+    // Outer circular magnifying lens bezel & focus pulse ring
+    if (state.focusPulse > 0.02) {
+      ctx.save();
+      ctx.strokeStyle = state.phase === "MAGNETIC"
+        ? `rgba(36, 107, 206, ${(0.52 * state.focusPulse).toFixed(3)})`
+        : `rgba(200, 50, 40, ${(0.52 * state.focusPulse).toFixed(3)})`;
+      ctx.lineWidth = 4.2;
+      ctx.beginPath();
+      ctx.arc(lensCx, lensCy, lensR + 5 * state.focusPulse, 0, TWO_PI);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 2.3;
+    ctx.beginPath();
+    ctx.arc(lensCx, lensCy, lensR, 0, TWO_PI);
+    ctx.stroke();
+
+    ctx.restore();
+  }
+  // PART 3 / 3: renderLiveEquations(), renderTelemetryPanel() (TCC log-log), initEpisodeAudio(), updateEpisodeAudio()
+
+  // =========================================================================
+  // 3. BAND 4 — LIVE EQUATIONS (y = 1232, 1286; Regla E SAFE_W = 810 px)
+  // =========================================================================
+  function renderLiveEquations(state) {
+    const line1Y = 1232;
+    const line2Y = 1286;
+
+    if (state.phase === "MAGNETIC") {
+      const iLabel = state.cleared ? "0.0 A" : (state.iRms.toFixed(0) + " A");
+      const niVal = state.cleared ? "0" : Math.round(state.ampTurns).toString();
+      const segs1 = state.cleared
+        ? [
+            { text: "F_{avg} = μ_{0} A_{c} (NI)^{2} / (2 g^{2}) = ", color: INK },
+            { text: "0.00 N", color: GREEN, weight: "700" },
+            { text: "  ·  I = ", color: MUTED },
+            { text: iLabel, color: GREEN, weight: "700" }
+          ]
+        : [
+            { text: "F_{avg} = μ_{0} A_{c} (NI)^{2} / (2 g^{2}) = ", color: INK },
+            { text: state.fAvgN.toFixed(2) + " N", color: BLUE, weight: "700" },
+            { text: "  (F_{pk} = " + state.fPkN.toFixed(2) + " N)", color: BLUE }
+          ];
+
+      const segs2 = state.arcTransferred
+        ? [
+            { text: "NI = " + niVal + " At", color: BLUE, weight: "600" },
+            { text: "  |  B_{pk} = " + state.bPkT.toFixed(2) + " T", color: INK },
+            { text: "  |  ΔT_{SC} = " + state.dTK.toFixed(2) + " K", color: GREEN, weight: "700" },
+            { text: "  ·  " + CFG.arcGaps + " gaps (" + state.vArcTotal + " V)", color: RED }
+          ]
+        : [
+            { text: "NI = " + niVal + " At", color: BLUE, weight: "600" },
+            { text: "  |  B_{rms} = " + state.bRmsT.toFixed(2) + " T", color: INK },
+            { text: "  |  ΔT_{SC} = " + state.dTK.toFixed(2) + " K", color: MUTED },
+            { text: "  (δ = " + state.deltaMm.toFixed(2) + " mm)", color: MUTED }
+          ];
+
+      drawFittedRichCentered(segs1, line1Y, 34, 21, SAFE_W);
+      drawFittedRichCentered(segs2, line2Y, 30, 19, SAFE_W);
+      return;
+    }
+
+    if (state.phase === "CLEARED") {
+      drawFittedRichCentered([
+        { text: "Cleared in < 10 ms  ·  I = ", color: INK },
+        { text: "0.0 A", color: GREEN, weight: "700" },
+        { text: "  ·  V_{arc} = 240–360 V > " + Math.round(CFG.uPeakV) + " V_{pk}", color: MUTED }
+      ], line1Y, 32, 20, SAFE_W);
+
+      drawFittedRichCentered([
+        { text: "Adiabatic bimetal ΔT_{SC} = ", color: MUTED },
+        { text: state.dTK.toFixed(2) + " K", color: GREEN, weight: "700" },
+        { text: "  (0.01 mm)  ·  runner bypassed strip", color: MUTED }
+      ], line2Y, 29, 19, SAFE_W);
+      return;
+    }
+
+    if (state.phase === "THERMAL") {
+      const iStr = state.cleared ? "0.0 A" : state.iRms.toFixed(1) + " A";
+      const segs1 = state.cleared
+        ? [
+            { text: "THERMAL TRIP · I = ", color: RED, weight: "700" },
+            { text: iStr, color: GREEN, weight: "700" },
+            { text: "  |  t_{trip} = " + CFG.tTrip145WarmSec.toFixed(1) + " s", color: INK },
+            { text: "  (ΔT = " + state.dTK.toFixed(1) + " K)", color: RED }
+          ]
+        : [
+            { text: "P_{J} = I^{2} R_{bim} = (" + iStr + ")^{2}(" + (CFG.rBimOhm * 1000).toFixed(1) + " mΩ) = ", color: INK },
+            { text: state.pJouleW.toFixed(2) + " W", color: RED, weight: "700" },
+            { text: "  →  ΔT = " + state.dTK.toFixed(1) + " K", color: RED }
+          ];
+
+      const segs2 = [
+        { text: "δ = (3/4) Δα (L^{2}/h) ΔT = ", color: INK },
+        { text: state.deltaMm.toFixed(2) + " mm", color: state.deltaMm >= CFG.deltaTripMm ? RED : INK, weight: "700" },
+        { text: " / " + CFG.deltaTripMm.toFixed(2) + " mm", color: MUTED },
+        { text: "  |  F_{avg} = " + state.fAvgN.toFixed(2) + " N", color: BLUE }
+      ];
+
+      drawFittedRichCentered(segs1, line1Y, 33, 21, SAFE_W);
+      drawFittedRichCentered(segs2, line2Y, 30, 19, SAFE_W);
+      return;
+    }
+
+    // LOAD & RESET
+    drawFittedRichCentered([
+      { text: "P_{J} = I^{2} R_{bim} = (" + state.iRms.toFixed(1) + " A)^{2}(" + (CFG.rBimOhm * 1000).toFixed(1) + " mΩ) = ", color: INK },
+      { text: state.pJouleW.toFixed(2) + " W", color: GREEN, weight: "700" },
+      { text: "  →  ΔT = " + state.dTK.toFixed(1) + " K", color: MUTED }
+    ], line1Y, 33, 21, SAFE_W);
+
+    drawFittedRichCentered([
+      { text: "δ = " + state.deltaMm.toFixed(2) + " mm < " + CFG.deltaTripMm.toFixed(2) + " mm", color: INK },
+      { text: "  |  F_{avg} = " + state.fAvgN.toFixed(2) + " N < " + CFG.fSpringN.toFixed(2) + " N", color: BLUE }
+    ], line2Y, 31, 20, SAFE_W);
+  }
+
+  // =========================================================================
+  // 4. BAND 5 — IEC 60898-1 LOG-LOG TIME-CURRENT CURVE (TCC) TELEMETRY
+  // =========================================================================
+  // Qualitative reference melting shape for a single-use gG fuse (illustrative comparison only)
+  const TCC_GG_REF = [
+    [1.62, 3600], [2.0, 400], [2.5, 95], [3.0, 30], [4.0, 8.0],
+    [5.0, 3.0], [7.0, 0.95], [10.0, 0.30], [15.0, 0.09],
+    [20.0, 0.042], [30.0, 0.016], [48.0, 0.006]
+  ];
+
+  function renderTelemetryPanel(state) {
+    const gx = CFG.chartX; // 192
+    const gy = CFG.chartY; // 1380
+    const gw = CFG.chartW; // 696
+    const gh = CFG.chartH; // 335
+
+    const logM0 = Math.log10(CFG.tccMinMult); // log10(0.9)
+    const logM1 = Math.log10(CFG.tccMaxMult); // log10(55)
+    const logT0 = Math.log10(CFG.tccMinSec);  // log10(0.005)
+    const logT1 = Math.log10(CFG.tccMaxSec);  // log10(7200)
+
+    const mapX = (m) => gx + ((Math.log10(clamp(m, CFG.tccMinMult, CFG.tccMaxMult)) - logM0) / (logM1 - logM0)) * gw;
+    const mapY = (sec) => gy + gh - ((Math.log10(clamp(sec, CFG.tccMinSec, CFG.tccMaxSec)) - logT0) / (logT1 - logT0)) * gh;
+
+    ctx.save();
+
+    // Header label + compact horizontal legend above plot frame (y = 1366)
+    drawRichMathText("Trip time  t (s) — log scale", gx, gy - 14, 15.5, INK, "700", "normal", "left");
+
+    const drawLegItem = (rightX, color, dash, text) => {
+      ctx.save();
+      ctx.font = `400 13.5px ${SERIF}`;
+      const tw = ctx.measureText(text).width;
+      ctx.fillStyle = MUTED;
+      ctx.textAlign = "right";
+      ctx.fillText(text, rightX, gy - 14);
+      const lineRight = rightX - tw - 6;
+      const lineLeft = lineRight - 18;
+      ctx.strokeStyle = color;
+      ctx.lineWidth = dash.length ? 1.8 : 2.5;
+      ctx.setLineDash(dash);
+      ctx.beginPath();
+      ctx.moveTo(lineLeft, gy - 18.5);
+      ctx.lineTo(lineRight, gy - 18.5);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.restore();
+      return lineLeft - 14;
+    };
+    let lx = gx + gw;
+    lx = drawLegItem(lx, "#6C757D", [4, 3], "gG fuse (illustr.)");
+    lx = drawLegItem(lx, BLUE, [], "C mag. 5–10×");
+    drawLegItem(lx, RED, [], "Warm thermal");
+
+    // Plot interior background
+    ctx.fillStyle = "#FCFDFD";
+    ctx.fillRect(gx, gy, gw, gh);
+
+    // -----------------------------------------------------------------
+    // A. IEC 60898-1 TOLERANCE SHADED BANDS
+    // -----------------------------------------------------------------
+    // Thermal band (1.13x .. 1.45x I_n)
+    ctx.fillStyle = "rgba(200, 50, 40, 0.09)";
+    ctx.fillRect(mapX(CFG.mInt), gy, mapX(CFG.mIt) - mapX(CFG.mInt), gh);
+
+    // Type C magnetic instantaneous band (5.0x .. 10.0x I_n)
+    ctx.fillStyle = "rgba(36, 107, 206, 0.10)";
+    ctx.fillRect(mapX(CFG.mMagMin), gy, mapX(CFG.mMagMax) - mapX(CFG.mMagMin), gh);
+
+    // Instantaneous cleared shelf (> 10x, <= 10 ms)
+    ctx.fillStyle = "rgba(36, 107, 206, 0.06)";
+    ctx.fillRect(mapX(CFG.mMagMax), mapY(0.01), gx + gw - mapX(CFG.mMagMax), gy + gh - mapY(0.01));
+
+    // -----------------------------------------------------------------
+    // B. LOG-LOG GRIDLINES & TICKS
+    // -----------------------------------------------------------------
+    const yTicks = [
+      { v: 0.01, lbl: "10 ms" },
+      { v: 0.1,  lbl: "0.1 s" },
+      { v: 1,    lbl: "1 s" },
+      { v: 10,   lbl: "10 s" },
+      { v: 100,  lbl: "100 s" },
+      { v: 3600, lbl: "1 h" }
+    ];
+    yTicks.forEach(tk => {
+      const yy = mapY(tk.v);
+      ctx.strokeStyle = (tk.v === 0.01 || tk.v === 3600) ? "rgba(22, 24, 26, 0.18)" : "rgba(22, 24, 26, 0.08)";
+      ctx.lineWidth = (tk.v === 0.01 || tk.v === 3600) ? 1.1 : 0.9;
+      ctx.setLineDash((tk.v === 3600 || tk.v === 0.01) ? [4, 4] : []);
+      ctx.beginPath();
+      ctx.moveTo(gx, yy);
+      ctx.lineTo(gx + gw, yy);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      ctx.fillStyle = MUTED;
+      ctx.font = `400 13px ${SERIF}`;
+      ctx.textAlign = "right";
+      ctx.fillText(tk.lbl, gx - 9, yy + 4.5);
+    });
+
+    const xTicks = [
+      { v: 1,    lbl: "1×" },
+      { v: 1.45, lbl: "1.45×" },
+      { v: 2,    lbl: "2×" },
+      { v: 3,    lbl: "3×" },
+      { v: 5,    lbl: "5×" },
+      { v: 10,   lbl: "10×" },
+      { v: 20,   lbl: "20×" },
+      { v: 50,   lbl: "50×" }
+    ];
+    xTicks.forEach(tk => {
+      const xx = mapX(tk.v);
+      ctx.strokeStyle = (tk.v === 5 || tk.v === 10 || tk.v === 1.45) ? "rgba(22, 24, 26, 0.16)" : "rgba(22, 24, 26, 0.07)";
+      ctx.lineWidth = 0.9;
+      ctx.beginPath();
+      ctx.moveTo(xx, gy);
+      ctx.lineTo(xx, gy + gh);
+      ctx.stroke();
+
+      ctx.fillStyle = (tk.v === 1.45 || tk.v === 5 || tk.v === 10) ? INK : MUTED;
+      ctx.font = `${(tk.v === 1.45 || tk.v === 5 || tk.v === 10) ? "700" : "400"} 13px ${SERIF}`;
+      ctx.textAlign = "center";
+      ctx.fillText(tk.lbl, xx, gy + gh + 20);
+    });
+
+    // Subtle 1.13x non-trip vertical marker
+    const x113 = mapX(CFG.mInt);
+    ctx.strokeStyle = "rgba(200, 50, 40, 0.36)";
+    ctx.lineWidth = 1.0;
+    ctx.setLineDash([3, 3]);
+    ctx.beginPath();
+    ctx.moveTo(x113, gy);
+    ctx.lineTo(x113, gy + gh);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // -----------------------------------------------------------------
+    // C. CURVES: gG FUSE (QUALITATIVE), COLD & WARM THERMAL, C MAG KNEE
+    // -----------------------------------------------------------------
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(gx, gy, gw, gh);
+    ctx.clip();
+
+    // 1) Qualitative gG fuse melting shape (dashed slate gray)
+    ctx.strokeStyle = "#6C757D";
+    ctx.lineWidth = 2.0;
+    ctx.setLineDash([6, 5]);
+    ctx.beginPath();
+    TCC_GG_REF.forEach((pt, idx) => {
+      const px = mapX(pt[0]);
+      const py = mapY(pt[1]);
+      idx === 0 ? ctx.moveTo(px, py) : ctx.lineTo(px, py);
+    });
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // 2) Modeled thermal curves (exact single-source-of-truth from evalThermalTripTimeSec)
+    const buildThermalCurve = (mult0, mStop) => {
+      const pts = [];
+      for (let i = 0; i <= 70; i++) {
+        const m = 1.385 * Math.pow(mStop / 1.385, i / 70);
+        const tt = evalThermalTripTimeSec(m, mult0);
+        if (isFinite(tt) && tt <= CFG.tccMaxSec * 1.1) {
+          pts.push({ x: mapX(m), y: mapY(tt) });
+        }
+      }
+      return pts;
+    };
+
+    // Cold start (0 -> trip, dashed muted red)
+    const coldPts = buildThermalCurve(0.0, CFG.mMagMax);
+    ctx.strokeStyle = "rgba(200, 50, 40, 0.58)";
+    ctx.lineWidth = 1.8;
+    ctx.setLineDash([5, 4]);
+    ctx.beginPath();
+    coldPts.forEach((p, i) => (i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Warm start (1.00x -> trip, solid crimson)
+    const warmPts = buildThermalCurve(1.0, CFG.mMagMax);
+    ctx.strokeStyle = RED;
+    ctx.lineWidth = 2.8;
+    ctx.beginPath();
+    warmPts.forEach((p, i) => (i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
+    ctx.stroke();
+
+    // 3) Type C magnetic knee (5x lower drop dashed, 10x upper guarantee solid)
+    ctx.strokeStyle = "rgba(36, 107, 206, 0.55)";
+    ctx.lineWidth = 1.8;
+    ctx.setLineDash([4, 3]);
+    ctx.beginPath();
+    ctx.moveTo(mapX(CFG.mMagMin), mapY(evalThermalTripTimeSec(CFG.mMagMin, 0.0)));
+    ctx.lineTo(mapX(CFG.mMagMin), mapY(0.008));
+    ctx.lineTo(mapX(CFG.tccMaxMult), mapY(0.008));
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    ctx.strokeStyle = BLUE;
+    ctx.lineWidth = 3.0;
+    ctx.beginPath();
+    ctx.moveTo(mapX(CFG.mMagMax), mapY(evalThermalTripTimeSec(CFG.mMagMax, 1.0)));
+    ctx.lineTo(mapX(CFG.mMagMax), mapY(0.01));
+    ctx.lineTo(mapX(CFG.tccMaxMult), mapY(0.01));
+    ctx.stroke();
+
+    // Calibrated check point: 1.45x warm = 180.1 s
+    const px145 = mapX(CFG.mIt);
+    const py180 = mapY(CFG.tTrip145WarmSec);
+    ctx.fillStyle = "#FFFFFF";
+    ctx.strokeStyle = RED;
+    ctx.lineWidth = 2.0;
+    ctx.beginPath();
+    ctx.arc(px145, py180, 4.2, 0, TWO_PI);
+    ctx.fill();
+    ctx.stroke();
+
+    // Haloed in-plot labels (transparent background, true STIX subscripts)
+    const tagHalo = (txt, x, y, col, align = "left", weight = "600", sz = 12.0) => {
+      ctx.save();
+      ctx.font = `${weight} ${sz}px ${SERIF}`;
+      ctx.textAlign = align;
+      ctx.lineJoin = "round";
+      ctx.strokeStyle = "rgba(252, 253, 253, 0.94)";
+      ctx.lineWidth = 3.0;
+      ctx.strokeText(txt, x, y);
+      ctx.fillStyle = col;
+      ctx.fillText(txt, x, y);
+      ctx.restore();
+    };
+
+    const tagRichHalo = (richStr, x, y, col, align = "center", weight = "400", sz = 11.4) => {
+      ctx.save();
+      ctx.lineJoin = "round";
+      ctx.strokeStyle = "rgba(252, 253, 253, 0.94)";
+      ctx.lineWidth = 3.0;
+      // Stroke tokens with halo first
+      const tokens = parseRichTokens(richStr);
+      const baseF = `normal ${weight} ${sz}px ${SERIF}`;
+      const subF = `normal ${weight} ${Math.round(sz * 0.68)}px ${SERIF}`;
+      let cx = x;
+      if (align !== "left") {
+        const w = measureRichText(richStr, sz, weight, "normal", SERIF);
+        cx = align === "center" ? x - w / 2 : x - w;
+      }
+      ctx.textAlign = "left";
+      for (const tk of tokens) {
+        const dy = tk.type === "sub" ? sz * 0.22 : (tk.type === "sup" ? -sz * 0.34 : 0);
+        ctx.font = tk.type === "text" ? baseF : subF;
+        ctx.strokeText(tk.val, cx, y + dy);
+        cx += ctx.measureText(tk.val).width;
+      }
+      drawRichMathText(richStr, x, y, sz, col, weight, "normal", align, SERIF);
+      ctx.restore();
+    };
+
+    // Thermal band bottom tag (keeps top-left open for 1.00x LOAD dot)
+    tagHalo("thermal", mapX(1.28), gy + gh - 30, RED, "center", "600", 11.0);
+    tagHalo("1.13–1.45×", mapX(1.28), gy + gh - 15, RED, "center", "400", 10.6);
+
+    // 180.1 s (warm) callout placed cleanly below warm curve with subtle leader
+    ctx.strokeStyle = "rgba(200, 50, 40, 0.55)";
+    ctx.lineWidth = 1.0;
+    ctx.beginPath();
+    ctx.moveTo(px145, py180 + 5);
+    ctx.lineTo(px145, py180 + 49);
+    ctx.stroke();
+    tagHalo(CFG.tTrip145WarmSec.toFixed(1) + " s (warm)", px145 - 2, py180 + 62, RED, "left", "700", 11.6);
+
+    // Cold-start dashed thermal curve tag (wide-open space above 5x–7x segment)
+    tagHalo("cold start", mapX(6.2), mapY(6.5) - 12, "rgba(200, 50, 40, 0.85)", "center", "400", 11.2);
+
+    // Magnetic band header
+    tagHalo("Type C magnetic", mapX(7.05), gy + 20, BLUE, "center", "700", 11.6);
+    tagRichHalo("5×–10× I_{n}", mapX(7.05), gy + 36, BLUE, "center", "400", 11.2);
+
+    // gG fuse & MCB < 10 ms labels
+    tagHalo("gG fuse (single-use)", mapX(11.5), mapY(0.20) - 12, "#555A60", "left", "600", 11.4);
+    tagHalo("MCB < 10 ms", mapX(21.0), mapY(0.01) - 8, BLUE, "left", "700", 11.6);
+
+    // -----------------------------------------------------------------
+    // D. LIVE OPERATING MARKER (SYNCHRONIZED TO state.tccMult, tccTimeSec)
+    // -----------------------------------------------------------------
+    const mX = mapX(state.tccMult);
+    const mY = mapY(state.tccTimeSec);
+    const mCol = state.phase === "MAGNETIC"
+      ? BLUE
+      : (state.phase === "THERMAL" ? RED : GREEN);
+
+    // Vertical trace guide during thermal climb or magnetic drop
+    if (state.phase === "THERMAL" || state.phase === "MAGNETIC") {
+      ctx.save();
+      ctx.strokeStyle = state.phase === "MAGNETIC" ? "rgba(36, 107, 206, 0.45)" : "rgba(200, 50, 40, 0.45)";
+      ctx.lineWidth = 1.5;
+      ctx.setLineDash([3, 3]);
+      ctx.beginPath();
+      ctx.moveTo(mX, gy + gh);
+      ctx.lineTo(mX, mY);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.restore();
+    }
+
+    // Pulsing concentric beacon
+    const pWave = 0.5 + 0.5 * Math.sin(state.t * 8.0);
+    ctx.fillStyle = state.phase === "MAGNETIC"
+      ? `rgba(36, 107, 206, ${(0.22 + 0.14 * pWave).toFixed(3)})`
+      : (state.phase === "THERMAL"
+          ? `rgba(200, 50, 40, ${(0.22 + 0.14 * pWave).toFixed(3)})`
+          : `rgba(35, 122, 91, ${(0.20 + 0.10 * pWave).toFixed(3)})`);
+    ctx.beginPath();
+    ctx.arc(mX, mY, 10 + 4 * pWave, 0, TWO_PI);
+    ctx.fill();
+
+    ctx.fillStyle = mCol;
+    ctx.strokeStyle = "#FFFFFF";
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.arc(mX, mY, 6.2, 0, TWO_PI);
+    ctx.fill();
+    ctx.stroke();
+
+    // Dynamic marker readout placed to avoid static callouts in every phase
+    const dotLbl = state.phase === "LOAD"
+      ? "1.00× (no trip)"
+      : (state.phase === "THERMAL"
+          ? `${state.tThRealSec.toFixed(0)} s`
+          : (state.phase === "MAGNETIC"
+              ? `${state.tMagRealMs.toFixed(1)} ms`
+              : (state.phase === "CLEARED" ? "CLEARED" : "reset")));
+
+    const lblAlign = (state.phase === "THERMAL" || mX > gx + gw - 90) ? "right" : "left";
+    const lblDx = lblAlign === "left" ? 11 : -11;
+    const lblDy = state.phase === "LOAD" ? 22 : (mY < gy + 24 ? 14 : -8);
+    tagHalo(dotLbl, mX + lblDx, mY + lblDy, mCol, lblAlign, "700", 12.0);
+
+    ctx.restore(); // End plot rect clip
+
+    // Outer plot border
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.65;
+    ctx.strokeRect(gx, gy, gw, gh);
+
+    // X-axis title
+    drawRichMathText(
+      "Current multiple   I / I_{n}  (log scale · I_{n} = " + CFG.iRatedA.toFixed(1) + " A)",
+      gx + gw * 0.5, gy + gh + 48, 16.5, INK, "600", "normal", "center"
+    );
+
+    ctx.restore();
+  }
+
+  // =========================================================================
+  // 5. PROCEDURAL EPISODE AUDIO HOOKS (LIVE & OFFLINE-SAFE DETERMINISTIC)
+  // =========================================================================
+  let epAudio = null;
+
+  function initEpisodeAudio(ac, master) {
+    // Cleanly stop any prior continuous nodes on the same live AudioContext (e.g., post-MP4 export re-init)
+    if (epAudio && epAudio.ctx === ac) {
+      ["hum50", "hum100", "thSrc", "arcSrc"].forEach(k => {
+        try { if (epAudio[k]) epAudio[k].stop(); } catch (_) {}
+      });
+    }
+
+    // Deterministic noise buffer (mulberry32 PRNG)
+    const sr = ac.sampleRate || 48000;
+    const len = sr * 2;
+    const noiseBuf = ac.createBuffer(1, len, sr);
+    const data = noiseBuf.getChannelData(0);
+    const rng = mulberry32(340299);
+    for (let i = 0; i < len; i++) {
+      data[i] = rng() * 2 - 1;
+    }
+
+    // 1) 50 Hz fundamental + 100 Hz magnetostrictive lamination hum
+    const hum50 = ac.createOscillator();
+    hum50.type = "sine";
+    hum50.frequency.value = CFG.freqHz;
+
+    const hum100 = ac.createOscillator();
+    hum100.type = "triangle";
+    hum100.frequency.value = CFG.freqHz * 2.0;
+
+    const humMix50 = ac.createGain();
+    humMix50.gain.value = 0.65;
+    const humMix100 = ac.createGain();
+    humMix100.gain.value = 0.35;
+
+    const humFilt = ac.createBiquadFilter();
+    humFilt.type = "lowpass";
+    humFilt.frequency.value = 220;
+    humFilt.Q.value = 0.8;
+
+    const humGain = ac.createGain();
+    humGain.gain.value = 0.0;
+
+    hum50.connect(humMix50);
+    hum100.connect(humMix100);
+    humMix50.connect(humFilt);
+    humMix100.connect(humFilt);
+    humFilt.connect(humGain);
+    humGain.connect(master);
+
+    // 2) Thermal Joule warming hiss (bandpass 1.8 kHz)
+    const thSrc = ac.createBufferSource();
+    thSrc.buffer = noiseBuf;
+    thSrc.loop = true;
+
+    const thFilt = ac.createBiquadFilter();
+    thFilt.type = "bandpass";
+    thFilt.frequency.value = 1800;
+    thFilt.Q.value = 1.4;
+
+    const thGain = ac.createGain();
+    thGain.gain.value = 0.0;
+
+    thSrc.connect(thFilt);
+    thFilt.connect(thGain);
+    thGain.connect(master);
+
+    // 3) Electric arc plasma crackle / de-ion chute hiss
+    const arcSrc = ac.createBufferSource();
+    arcSrc.buffer = noiseBuf;
+    arcSrc.loop = true;
+
+    const arcFilt = ac.createBiquadFilter();
+    arcFilt.type = "bandpass";
+    arcFilt.frequency.value = 2600;
+    arcFilt.Q.value = 1.2;
+
+    const arcGain = ac.createGain();
+    arcGain.gain.value = 0.0;
+
+    arcSrc.connect(arcFilt);
+    arcFilt.connect(arcGain);
+    arcGain.connect(master);
+
+    hum50.start(0);
+    hum100.start(0);
+    thSrc.start(0);
+    arcSrc.start(0);
+
+    epAudio = {
+      ctx: ac,
+      master,
+      noiseBuf,
+      hum50,
+      hum100,
+      thSrc,
+      arcSrc,
+      humFilt,
+      humGain,
+      thGain,
+      arcFilt,
+      arcGain
+    };
+  }
+
+  function triggerArcPop(ac, master, noiseBuf, peakGain = 0.16, centerHz = 1900, dur = 0.055) {
+    const src = ac.createBufferSource();
+    src.buffer = noiseBuf;
+
+    const bp = ac.createBiquadFilter();
+    bp.type = "bandpass";
+    bp.frequency.setValueAtTime(centerHz, ac.currentTime);
+    bp.Q.value = 1.0;
+
+    const g = ac.createGain();
+    const now = ac.currentTime;
+    g.gain.setValueAtTime(0.0005, now);
+    g.gain.linearRampToValueAtTime(peakGain, now + 0.004);
+    g.gain.exponentialRampToValueAtTime(0.0005, now + dur);
+
+    src.connect(bp);
+    bp.connect(g);
+    g.connect(master);
+    src.start(now, (now * 0.37) % 1.2, dur + 0.01);
+  }
+
+  function updateEpisodeAudio(state, ac, now, prevT) {
+    if (!epAudio || epAudio.ctx !== ac) return;
+
+    const active = !paused && manualHold === null;
+    const t = state.t;
+
+    if (!active) {
+      epAudio.humGain.gain.setTargetAtTime(0.0, now, 0.03);
+      epAudio.thGain.gain.setTargetAtTime(0.0, now, 0.03);
+      epAudio.arcGain.gain.setTargetAtTime(0.0, now, 0.03);
+      return;
+    }
+
+    // 1) 50/100 Hz electromagnetic hum proportional to RMS current
+    let targetHum = 0.0;
+    let targetHumHz = 220;
+    if (state.phase === "LOAD") {
+      targetHum = 0.016;
+      targetHumHz = 200;
+    } else if (state.phase === "THERMAL" && !state.cleared) {
+      targetHum = 0.036;
+      targetHumHz = 280;
+    } else if (state.phase === "MAGNETIC" && !state.cleared) {
+      targetHum = 0.14;
+      targetHumHz = 680;
+    } else if (state.phase === "RESET" && state.iRms > 1.0) {
+      targetHum = 0.012;
+      targetHumHz = 200;
+    }
+    epAudio.humGain.gain.setTargetAtTime(targetHum, now, 0.025);
+    epAudio.humFilt.frequency.setTargetAtTime(targetHumHz, now, 0.025);
+
+    // 2) Thermal Joule warming hiss (3.6 -> 7.2 s)
+    const targetTh = (state.phase === "THERMAL" && !state.cleared && t < CFG.tThermHeatEnd)
+      ? lerp(0.004, 0.026, clamp((t - CFG.tLoadEnd) / (CFG.tThermHeatEnd - CFG.tLoadEnd), 0, 1))
+      : 0.0;
+    epAudio.thGain.gain.setTargetAtTime(targetTh, now, 0.04);
+
+    // 3) Electric arc plasma crackle during separation & de-ion splitter transfer
+    const targetArc = state.arcActive
+      ? (state.arcMode === "chute"
+          ? 0.22 * state.arcIntensity
+          : (state.arcMode === "magnetic" ? 0.17 * state.arcIntensity : 0.055 * state.arcIntensity))
+      : 0.0;
+    const targetArcHz = state.arcMode === "chute" ? 3100 : (state.arcMode === "magnetic" ? 2400 : 1650);
+    epAudio.arcGain.gain.setTargetAtTime(targetArc, now, 0.015);
+    epAudio.arcFilt.frequency.setTargetAtTime(targetArcHz, now, 0.02);
+
+    // 4) Discrete edge-triggered one-shots (loop-safe via prevT < th && t >= th)
+    const crossed = (th, id) => {
+      if (prevT < th && t >= th && soundEngine.lastDetentId !== id) {
+        soundEngine.lastDetentId = id;
+        return true;
+      }
+      return false;
+    };
+
+    if (crossed(CFG.tLoadEnd, "thermal_start")) {
+      playOpticalFocusPing(false);
+    } else if (crossed(CFG.tThermHeatEnd, "thermal_trip")) {
+      playMechanicalDetent(980, 195, 0.22);
+      triggerArcPop(ac, epAudio.master, epAudio.noiseBuf, 0.08, 1750, 0.08);
+    } else if (crossed(CFG.tThermEnd, "mag_onset")) {
+      playOpticalFocusPing(true);
+    } else if (crossed(8.85, "solenoid_hammer")) {
+      // t_real = 2.6 ms: iron plunger strike
+      playMechanicalDetent(1320, 145, 0.30);
+    } else if (crossed(9.45, "arc_transfer_chute")) {
+      // t_real = 5.0 ms: arc snaps onto runners -> 11-plate de-ion chute
+      triggerArcPop(ac, epAudio.master, epAudio.noiseBuf, 0.24, 2900, 0.095);
+    } else if (crossed(CFG.tMagActiveEnd, "fault_cleared")) {
+      playMechanicalDetent(520, 220, 0.09);
+    } else if (crossed(13.5, "toggle_reset")) {
+      playMechanicalDetent(840, 240, 0.14);
+    }
+  }
+  // ==================== [END ZONE 3: EPISODE MODULE] ====================
+  // === [INJECT_ZONE_3_HERE] ===
+
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>
