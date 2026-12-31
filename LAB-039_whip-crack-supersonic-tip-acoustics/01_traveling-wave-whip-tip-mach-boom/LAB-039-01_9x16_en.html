@@ -1,0 +1,4543 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>LAB-039-01_9x16_en — KINE lab | by KINETIA (SUpersonic Whip Crack)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=STIX+Two+Text:ital,wght@0,400;0,600;0,700;1,400&family=Space+Grotesk:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    width: 100%;
+    height: 100%;
+    background: #111315;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+  }
+  canvas {
+    width: auto;
+    height: auto;
+    max-width: 100vw;
+    max-height: min(100dvh, 1920px);
+    aspect-ratio: 9 / 16;
+    display: block;
+    background: #FFFFFF;
+    box-shadow: 0 24px 64px rgba(0, 0, 0, 0.7);
+  }
+</style>
+</head>
+<body>
+<canvas id="scene" width="1080" height="1920"></canvas>
+
+<script>
+(() => {
+  // ==================== [ZONE 1: LOCKED CORE — NO TOCAR EN ITERACIONES] ====================
+  const canvas = document.getElementById("scene");
+  const ctx = canvas.getContext("2d");
+
+  const SERIF = "'STIX Two Text', 'Latin Modern Roman', 'CMU Serif', 'Times New Roman', Georgia, serif";
+  const BRAND_FONT = "'Space Grotesk', system-ui, -apple-system, sans-serif";
+
+  // Regla E: Safe horizontal band for 9:16 Reels (object-fit: cover safe margins)
+  const SAFE_LEFT = 135;
+  const SAFE_RIGHT = 945;
+  const SAFE_W = SAFE_RIGHT - SAFE_LEFT; // 810 px
+  const CENTER_X = 540;
+
+  // Standard Molde A lens geometry
+  const LENS_CX = 540;
+  const LENS_CY = 842;
+  const LENS_R = 338;
+
+  // KINETIA & Editorial Technical Palette
+  const BG = "#FFFFFF";
+  const INK = "#16181A";
+  const MUTED = "#555A60";
+  const FAINT = "#D8DADF";
+  const BLUE = "#246BCE";
+  const RED = "#C83228";
+  const AMBER = "#D99B16";
+  const HATCH_BG = "#F1EFE9";
+  const HATCH_LINE = "#C7C2B6";
+
+  const KINETIA_DARK = "#1F3A34";
+  const KINETIA_MID = "#4D7C71";
+  const KINETIA_LIGHT = "#6BA395";
+
+  // Simulation runtime state
+  let simTime = 0;
+  let paused = false;
+  let manualHold = null;
+  let lastTs = null;
+  let exporting = false;
+  let isRecording = false;
+
+  // Deterministic PRNG (use instead of Math.random() inside getStateAtTime/render*)
+  function mulberry32(seed) {
+    let a = seed >>> 0;
+    return function() {
+      a |= 0;
+      a = (a + 0x6D2B79F5) | 0;
+      let t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  // =========================================================================
+  // 0. TEXT FIT & INLINE SUBSCRIPT/SUPERSCRIPT ENGINE (_Ellipsis / ^Ellipsis)
+  // =========================================================================
+  function parseRichTokens(str) {
+    const tokens = [];
+    const s = String(str ?? "");
+    let i = 0;
+    let buf = "";
+    const flush = () => { if (buf) { tokens.push({ type: "text", val: buf }); buf = ""; } };
+    while (i < s.length) {
+      if ((s[i] === "_" || s[i] === "^") && s[i + 1] === "{") {
+        const end = s.indexOf("}", i + 2);
+        if (end !== -1) {
+          flush();
+          tokens.push({ type: s[i] === "_" ? "sub" : "sup", val: s.slice(i + 2, end) });
+          i = end + 1;
+          continue;
+        }
+      }
+      buf += s[i++];
+    }
+    flush();
+    return tokens;
+  }
+
+  function measureRichText(str, px, weight = "400", style = "normal", fontFamily = SERIF) {
+    const tokens = parseRichTokens(str);
+    const baseFont = `${style} ${weight} ${px}px ${fontFamily}`;
+    const scriptFont = `${style} ${weight} ${Math.round(px * 0.68)}px ${fontFamily}`;
+    let total = 0;
+    for (const tk of tokens) {
+      ctx.font = tk.type === "text" ? baseFont : scriptFont;
+      total += ctx.measureText(tk.val).width;
+    }
+    return total;
+  }
+
+  function drawRichMathText(str, x, y, px, color = INK, weight = "400", style = "normal", align = "left", fontFamily = SERIF) {
+    const tokens = parseRichTokens(str);
+    const baseFont = `${style} ${weight} ${px}px ${fontFamily}`;
+    const scriptFont = `${style} ${weight} ${Math.round(px * 0.68)}px ${fontFamily}`;
+    let cx = x;
+    if (align !== "left") {
+      const w = measureRichText(str, px, weight, style, fontFamily);
+      cx = align === "center" ? x - w / 2 : x - w;
+    }
+    ctx.save();
+    ctx.textAlign = "left";
+    ctx.fillStyle = color;
+    for (const tk of tokens) {
+      if (tk.type === "text") {
+        ctx.font = baseFont;
+        ctx.fillText(tk.val, cx, y);
+        cx += ctx.measureText(tk.val).width;
+      } else {
+        const dy = tk.type === "sub" ? px * 0.22 : -px * 0.34;
+        ctx.font = scriptFont;
+        ctx.fillText(tk.val, cx, y + dy);
+        cx += ctx.measureText(tk.val).width;
+      }
+    }
+    ctx.restore();
+    return cx;
+  }
+
+  function fitCenteredText(text, y, startPx, minPx, color = INK, maxW = SAFE_W, weight = "400", style = "normal", fontFamily = SERIF) {
+    const str = String(text ?? "");
+    const hasRich = str.includes("_{") || str.includes("^{");
+    let px = startPx;
+    ctx.save();
+    while (px > minPx) {
+      const w = hasRich
+        ? measureRichText(str, px, weight, style, fontFamily)
+        : (() => { ctx.font = `${style} ${weight} ${px}px ${fontFamily}`; return ctx.measureText(str).width; })();
+      if (w <= maxW) break;
+      px -= 1;
+    }
+    if (hasRich) {
+      drawRichMathText(str, CENTER_X, y, px, color, weight, style, "center", fontFamily);
+    } else {
+      ctx.font = `${style} ${weight} ${px}px ${fontFamily}`;
+      ctx.textAlign = "center";
+      ctx.fillStyle = color;
+      ctx.fillText(str, CENTER_X, y);
+    }
+    ctx.restore();
+    return px;
+  }
+
+  function drawFittedRichCentered(segments, y, startPx, minPx, maxW = SAFE_W) {
+    let px = startPx;
+    const totalW = (size) => segments.reduce((acc, seg) =>
+      acc + measureRichText(seg.text, size, seg.weight || "400", seg.style || "normal", seg.font || SERIF), 0);
+    while (px > minPx && totalW(px) > maxW) px -= 1;
+    let cx = CENTER_X - totalW(px) / 2;
+    for (const seg of segments) {
+      cx = drawRichMathText(seg.text, cx, y, px, seg.color || INK, seg.weight || "400", seg.style || "normal", "left", seg.font || SERIF);
+    }
+    return px;
+  }
+
+  // =========================================================================
+  // 1. PROCEDURAL FOLEY SOUND ENGINE (CORE + OPTIONAL ZONE 3 HOOKS)
+  // =========================================================================
+  const soundEngine = {
+    ctx: null,
+    masterGain: null,
+    mediaDest: null,
+    epBus: null,
+    enabled: false,
+    prevSimTime: 0,
+    lastDetentId: ""
+  };
+
+  function initAudioEngine(forcedCtx) {
+    const isOffline = !!forcedCtx;
+    if (!soundEngine.ctx || isOffline) {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      const ac = forcedCtx || new AudioCtx();
+
+      const master = ac.createGain();
+      master.gain.value = 0.78;
+      master.connect(ac.destination);
+
+      let mediaDest = null;
+      if (typeof ac.createMediaStreamDestination === "function") {
+        mediaDest = ac.createMediaStreamDestination();
+        master.connect(mediaDest);
+      }
+
+      const epBus = ac.createGain();
+      epBus.gain.value = 1.0;
+      epBus.connect(master);
+
+      if (typeof initEpisodeAudio === "function") {
+        try {
+          initEpisodeAudio(ac, epBus);
+        } catch (err) {
+          console.warn("initEpisodeAudio falló:", err);
+          if (!isOffline) {
+            if (typeof ac.close === "function") ac.close().catch(() => {});
+            return;
+          }
+        }
+      }
+
+      soundEngine.ctx = ac;
+      soundEngine.masterGain = master;
+      soundEngine.mediaDest = mediaDest;
+      soundEngine.epBus = epBus;
+    }
+
+    if (!isOffline) {
+      if (soundEngine.ctx.state === "suspended") {
+        soundEngine.ctx.resume();
+      }
+      if (soundEngine.masterGain) {
+        soundEngine.masterGain.gain.setTargetAtTime(0.78, soundEngine.ctx.currentTime, 0.04);
+      }
+    }
+    soundEngine.enabled = true;
+  }
+
+  function playMechanicalDetent(freq = 920, bodyFreq = 210, gainLevel = 0.16) {
+    if (!soundEngine.enabled || !soundEngine.ctx) return;
+    const ac = soundEngine.ctx;
+    const now = ac.currentTime;
+
+    const osc = ac.createOscillator();
+    const g = ac.createGain();
+    osc.type = "sine";
+    osc.frequency.setValueAtTime(freq, now);
+    osc.frequency.exponentialRampToValueAtTime(freq * 0.28, now + 0.028);
+
+    g.gain.setValueAtTime(gainLevel, now);
+    g.gain.exponentialRampToValueAtTime(0.0008, now + 0.032);
+
+    osc.connect(g);
+    g.connect(soundEngine.masterGain);
+    osc.start(now);
+    osc.stop(now + 0.035);
+
+    const bodyOsc = ac.createOscillator();
+    const bodyG = ac.createGain();
+    bodyOsc.type = "triangle";
+    bodyOsc.frequency.setValueAtTime(bodyFreq, now);
+    bodyOsc.frequency.exponentialRampToValueAtTime(95, now + 0.048);
+
+    bodyG.gain.setValueAtTime(gainLevel * 0.85, now);
+    bodyG.gain.exponentialRampToValueAtTime(0.0008, now + 0.052);
+
+    bodyOsc.connect(bodyG);
+    bodyG.connect(soundEngine.masterGain);
+    bodyOsc.start(now);
+    bodyOsc.stop(now + 0.056);
+  }
+
+  function playOpticalFocusPing(isHighBrake = false) {
+    if (!soundEngine.enabled || !soundEngine.ctx) return;
+    const ac = soundEngine.ctx;
+    const now = ac.currentTime;
+
+    const baseFreq = isHighBrake ? 880 : 740;
+    const osc = ac.createOscillator();
+    const g = ac.createGain();
+    osc.type = "sine";
+    osc.frequency.setValueAtTime(baseFreq, now);
+    osc.frequency.exponentialRampToValueAtTime(baseFreq * 1.22, now + 0.15);
+
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(0.052, now + 0.018);
+    g.gain.exponentialRampToValueAtTime(0.0005, now + 0.22);
+
+    osc.connect(g);
+    g.connect(soundEngine.masterGain);
+    osc.start(now);
+    osc.stop(now + 0.24);
+  }
+
+  function updateSoundEffects(state) {
+    if (!soundEngine.enabled || !soundEngine.ctx) return;
+    if (soundEngine.ctx.state === "suspended") return;
+
+    const ac = soundEngine.ctx;
+    const now = ac.currentTime;
+    const t = state.t;
+    const prevT = soundEngine.prevSimTime;
+
+    if (!paused && manualHold === null && prevT > t) {
+      soundEngine.lastDetentId = "";
+    }
+    if (typeof updateEpisodeAudio === "function") {
+      updateEpisodeAudio(state, ac, now, prevT);
+    }
+    soundEngine.prevSimTime = t;
+  }
+
+  // =========================================================================
+  // 2. OFFICIAL BRAND LOCKUP: "KINE lab | by [Isotype] KINETIA" (REGLA E)
+  // =========================================================================
+  function traceExactKinetiaTriangle(cx, cy, apothem, cornerR, rotDeg, ccw = false) {
+    const rotRad = (rotDeg * Math.PI) / 180;
+    const dc = 2 * apothem - 2 * cornerR;
+    const indices = ccw ? [0, 2, 1] : [0, 1, 2];
+
+    for (let idx = 0; idx < 3; idx++) {
+      const k = indices[idx];
+      const theta = rotRad + (k * Math.PI * 2) / 3;
+      const fcx = cx + dc * Math.cos(theta);
+      const fcy = cy + dc * Math.sin(theta);
+
+      if (!ccw) {
+        const aStart = theta - Math.PI / 3;
+        const aEnd = theta + Math.PI / 3;
+        if (idx === 0) {
+          ctx.moveTo(fcx + cornerR * Math.cos(aStart), fcy + cornerR * Math.sin(aStart));
+        }
+        ctx.arc(fcx, fcy, cornerR, aStart, aEnd, false);
+      } else {
+        const aStart = theta + Math.PI / 3;
+        const aEnd = theta - Math.PI / 3;
+        if (idx === 0) {
+          ctx.moveTo(fcx + cornerR * Math.cos(aStart), fcy + cornerR * Math.sin(aStart));
+        }
+        ctx.arc(fcx, fcy, cornerR, aStart, aEnd, true);
+      }
+    }
+    ctx.closePath();
+  }
+
+  function drawKinetiaIsotype(cx, cy, aOut, color = KINETIA_DARK) {
+    const rcOut = 0.5692 * aOut;
+    const aIn = 0.4833 * aOut;
+    const rcIn = 0.2343 * aOut;
+
+    ctx.save();
+    ctx.beginPath();
+    traceExactKinetiaTriangle(cx, cy, aOut, rcOut, -90.0, false);
+    traceExactKinetiaTriangle(cx, cy, aIn, rcIn, -49.84, true);
+    ctx.fillStyle = color;
+    ctx.fill("evenodd");
+    ctx.restore();
+  }
+
+  function renderHeaderBrandLockup(x = SAFE_LEFT, y = 214) {
+    ctx.save();
+    ctx.textAlign = "left";
+
+    ctx.fillStyle = KINETIA_DARK;
+    ctx.font = `700 26px ${BRAND_FONT}`;
+    ctx.fillText("KINE", x, y);
+    const wKine = ctx.measureText("KINE").width;
+
+    ctx.fillStyle = KINETIA_MID;
+    ctx.font = `400 26px ${BRAND_FONT}`;
+    ctx.fillText(" lab", x + wKine, y);
+    const wLab = ctx.measureText(" lab").width;
+
+    const sepX = x + wKine + wLab + 14;
+    ctx.strokeStyle = KINETIA_LIGHT;
+    ctx.lineWidth = 1.9;
+    ctx.beginPath();
+    ctx.moveTo(sepX, y - 21);
+    ctx.lineTo(sepX, y + 4);
+    ctx.stroke();
+
+    const byX = sepX + 14;
+    ctx.fillStyle = KINETIA_MID;
+    ctx.font = `400 20px ${BRAND_FONT}`;
+    ctx.fillText("by", byX, y - 1.5);
+    const wBy = ctx.measureText("by").width;
+
+    const aOut = 12.6;
+    const isoCx = byX + wBy + 12 + aOut * 1.25;
+    const isoCy = y - 8.5;
+    drawKinetiaIsotype(isoCx, isoCy, aOut, KINETIA_DARK);
+
+    const kinetiaX = isoCx + aOut * 1.25 + 9;
+    ctx.fillStyle = KINETIA_DARK;
+    ctx.font = `700 26px ${BRAND_FONT}`;
+    ctx.fillText("KINETIA", kinetiaX, y);
+
+    ctx.restore();
+  }
+
+  function renderFooterEpisodeCode(x = SAFE_LEFT, baselineY = 1898) {
+    const code = (typeof CFG !== "undefined" && CFG && CFG.episodeCode) ? CFG.episodeCode : "LAB-XXX-YY";
+    ctx.save();
+    ctx.textAlign = "left";
+    ctx.fillStyle = KINETIA_MID;
+    ctx.font = `700 13.5px ${BRAND_FONT}`;
+    ctx.fillText(code, x, baselineY);
+    ctx.restore();
+  }
+
+  function renderFooterBrandStamp(rightX = SAFE_RIGHT, baselineY = 1898) {
+    ctx.save();
+
+    ctx.font = `700 13.5px ${BRAND_FONT}`;
+    const wKinetia = ctx.measureText("KINETIA").width;
+
+    const aOut = 6.4;
+    const isoHalfW = aOut * 1.25;
+
+    ctx.font = `400 11.5px ${BRAND_FONT}`;
+    const wBy = ctx.measureText("by").width;
+
+    ctx.font = `700 13.5px ${BRAND_FONT}`;
+    const wKine = ctx.measureText("KINE").width;
+    ctx.font = `400 13.5px ${BRAND_FONT}`;
+    const wLab = ctx.measureText(" lab").width;
+
+    const kinetiaX = rightX - wKinetia;
+    const isoCx = kinetiaX - 5 - isoHalfW;
+    const byX = isoCx - isoHalfW - 6 - wBy;
+    const sepX = byX - 8;
+    const labX = sepX - 8 - wLab;
+    const kineX = labX - wKine;
+
+    ctx.textAlign = "left";
+    ctx.fillStyle = KINETIA_DARK;
+    ctx.font = `700 13.5px ${BRAND_FONT}`;
+    ctx.fillText("KINE", kineX, baselineY);
+
+    ctx.fillStyle = KINETIA_MID;
+    ctx.font = `400 13.5px ${BRAND_FONT}`;
+    ctx.fillText(" lab", labX, baselineY);
+
+    ctx.strokeStyle = KINETIA_LIGHT;
+    ctx.lineWidth = 1.3;
+    ctx.beginPath();
+    ctx.moveTo(sepX, baselineY - 11);
+    ctx.lineTo(sepX, baselineY + 2);
+    ctx.stroke();
+
+    ctx.fillStyle = KINETIA_MID;
+    ctx.font = `400 11.5px ${BRAND_FONT}`;
+    ctx.fillText("by", byX, baselineY - 0.5);
+
+    drawKinetiaIsotype(isoCx, baselineY - 4.5, aOut, KINETIA_DARK);
+
+    ctx.fillStyle = KINETIA_DARK;
+    ctx.font = `700 13.5px ${BRAND_FONT}`;
+    ctx.fillText("KINETIA", kinetiaX, baselineY);
+
+    ctx.restore();
+  }
+
+  function renderHeader() {
+    if (typeof CFG === "undefined" || !CFG) return;
+    fitCenteredText(CFG.titleLine1 || "", 74, 41, 30, INK, SAFE_W, "400");
+    fitCenteredText(CFG.titleLine2 || "", 122, 41, 30, INK, SAFE_W, "400");
+    fitCenteredText(CFG.subtitle || "", 162, 22, 17, MUTED, SAFE_W, "400");
+
+    renderHeaderBrandLockup(SAFE_LEFT, 214);
+
+    if (CFG.systemName) {
+      ctx.save();
+      let sysPx = 28;
+      ctx.textAlign = "right";
+      ctx.fillStyle = INK;
+      const maxSysW = 390;
+      while (sysPx > 18) {
+        ctx.font = `700 ${sysPx}px ${SERIF}`;
+        if (ctx.measureText(CFG.systemName).width <= maxSysW) break;
+        sysPx -= 1;
+      }
+      ctx.font = `700 ${sysPx}px ${SERIF}`;
+      ctx.fillText(CFG.systemName, SAFE_RIGHT, 214);
+      ctx.restore();
+    }
+  }
+
+  function renderFooterSummary() {
+    if (typeof CFG !== "undefined" && CFG && CFG.summaryLine) {
+      fitCenteredText(CFG.summaryLine, 1854, 22, 17, MUTED, SAFE_W, "400");
+    }
+  }
+
+  // =========================================================================
+  // 3. DETERMINISTIC FRAME DISPATCH & ANIMATION LOOP
+  // =========================================================================
+  function drawFrame(state) {
+    ctx.fillStyle = BG;
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    renderHeader(state);
+    if (typeof renderMacroView === "function") renderMacroView(state, LENS_CX, LENS_CY, LENS_R);
+    if (typeof renderDetailCutaway === "function") renderDetailCutaway(state, LENS_CX, LENS_CY, LENS_R);
+    if (typeof renderLiveEquations === "function") renderLiveEquations(state);
+    if (typeof renderTelemetryPanel === "function") renderTelemetryPanel(state);
+    renderFooterSummary(state);
+    renderFooterEpisodeCode(SAFE_LEFT, 1898);
+    renderFooterBrandStamp(SAFE_RIGHT, 1898);
+  }
+
+  function loop(ts) {
+    if (exporting) { requestAnimationFrame(loop); return; }
+    if (typeof getStateAtTime !== "function" || typeof CFG === "undefined") {
+      ctx.fillStyle = BG;
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      renderHeaderBrandLockup(SAFE_LEFT, 214);
+      fitCenteredText("Paste ZONE 3 module at [INJECT_ZONE_3_HERE]", 960, 28, 18, MUTED, SAFE_W);
+      renderFooterEpisodeCode(SAFE_LEFT, 1898);
+      renderFooterBrandStamp(SAFE_RIGHT, 1898);
+      return;
+    }
+
+    if (!lastTs) lastTs = ts;
+    const dt = (ts - lastTs) / 1000;
+    lastTs = ts;
+
+    const dur = exportDuration();
+    if (!paused && manualHold === null) {
+      simTime = (simTime + dt) % dur;
+    } else if (manualHold !== null) {
+      simTime = manualHold;
+    }
+
+    const state = getStateAtTime(simTime);
+    updateSoundEffects(state);
+    drawFrame(state);
+
+    requestAnimationFrame(loop);
+  }
+
+  window.addEventListener("pointerdown", () => {
+    initAudioEngine();
+  }, { once: false });
+
+  // Fallback real-time recorder (used only when WebCodecs H.264/AAC/Opus is unavailable)
+  function startRealtimeRecording() {
+    if (isRecording || typeof getStateAtTime !== "function") return;
+    initAudioEngine();
+
+    manualHold = null;
+    paused = false;
+    simTime = 0;
+    soundEngine.prevSimTime = 0;
+    soundEngine.lastDetentId = "";
+
+    const videoStream = canvas.captureStream(60);
+    const audioTracks = soundEngine.mediaDest ? soundEngine.mediaDest.stream.getAudioTracks() : [];
+    const combinedStream = new MediaStream([
+      ...videoStream.getVideoTracks(),
+      ...audioTracks
+    ]);
+
+    const mimeTypes = [
+      "video/mp4;codecs=avc1.42E01E,mp4a.40.2",
+      "video/mp4",
+      "video/webm;codecs=vp9,opus",
+      "video/webm;codecs=vp8,opus",
+      "video/webm"
+    ];
+    const mimeType = mimeTypes.find(m => typeof MediaRecorder !== "undefined" && MediaRecorder.isTypeSupported(m)) || "";
+    const recorder = mimeType
+      ? new MediaRecorder(combinedStream, { mimeType, videoBitsPerSecond: 14000000 })
+      : new MediaRecorder(combinedStream);
+
+    const chunks = [];
+    recorder.ondataavailable = (e) => {
+      if (e.data && e.data.size > 0) chunks.push(e.data);
+    };
+    recorder.onstop = () => {
+      const actualType = recorder.mimeType || mimeType || "video/webm";
+      const ext = actualType.includes("mp4") ? ".mp4" : ".webm";
+      const blob = new Blob(chunks, { type: actualType });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = exportFileName(document.title).replace(/\.mp4$/i, ext);
+      document.body.appendChild(a);
+      a.click();
+      setTimeout(() => { document.body.removeChild(a); URL.revokeObjectURL(url); }, 1000);
+      isRecording = false;
+    };
+
+    isRecording = true;
+    recorder.start();
+    setTimeout(() => {
+      if (recorder.state !== "inactive") recorder.stop();
+    }, exportDuration() * 1000 + 80);
+  }
+
+  // =========================================================================
+  // EXPORT MP4 FOTOGRAMA A FOTOGRAMA (WebCodecs, NO en tiempo real)
+  //   - Cada frame se dibuja en su instante exacto (i/60 s) y se codifica.
+  //   - El audio se renderiza aparte (OfflineAudioContext) con el mismo motor.
+  //   - Se escribe un MP4 normal (moov al inicio): con duración y barra de avance.
+  //   Si el navegador no soporta H.264 por WebCodecs, cae al grabador en tiempo real.
+  // =========================================================================
+  class MiniMp4Muxer {
+    constructor(o) {
+      this.w = o.width; this.h = o.height; this.fps = o.fps;
+      this.audio = o.audio || null;        // { codec: "aac"|"opus", sampleRate, channels }
+      this.v = []; this.vKey = []; this.avcC = null;
+      this.a = []; this.aDur = []; this.aDesc = null;
+    }
+    static _copyDesc(d) {
+      if (!d) return null;
+      const u = (d instanceof ArrayBuffer) ? new Uint8Array(d)
+        : new Uint8Array(d.buffer, d.byteOffset || 0, d.byteLength);
+      return new Uint8Array(u);            // copia
+    }
+    addVideo(chunk, meta) {
+      const d = new Uint8Array(chunk.byteLength); chunk.copyTo(d);
+      this.v.push(d); this.vKey.push(chunk.type === "key");
+      if (!this.avcC && meta && meta.decoderConfig && meta.decoderConfig.description) {
+        this.avcC = MiniMp4Muxer._copyDesc(meta.decoderConfig.description);
+      }
+    }
+    addAudio(chunk, meta) {
+      const d = new Uint8Array(chunk.byteLength); chunk.copyTo(d);
+      this.a.push(d);
+      const sr = this.audio.sampleRate;
+      this.aDur.push(Math.max(1, Math.round((chunk.duration || 0) * sr / 1e6)) || (this.audio.codec === "aac" ? 1024 : 960));
+      if (!this.aDesc && meta && meta.decoderConfig && meta.decoderConfig.description) {
+        this.aDesc = MiniMp4Muxer._copyDesc(meta.decoderConfig.description);
+      }
+    }
+    finalize() {
+      const cat = (arrs) => {
+        let n = 0; for (const a of arrs) n += a.length;
+        const out = new Uint8Array(n); let p = 0;
+        for (const a of arrs) { out.set(a, p); p += a.length; }
+        return out;
+      };
+      const U = (x) => (x instanceof Uint8Array ? x : Uint8Array.from(x));
+      const be32 = (n) => [(n >>> 24) & 255, (n >>> 16) & 255, (n >>> 8) & 255, n & 255];
+      const be16 = (n) => [(n >>> 8) & 255, n & 255];
+      const fcc = (s) => [...s].map(c => c.charCodeAt(0));
+      const box = (type, ...parts) => {
+        const body = cat(parts.map(U));
+        const out = new Uint8Array(8 + body.length);
+        out.set(be32(out.length), 0); out.set(fcc(type), 4); out.set(body, 8);
+        return out;
+      };
+      const full = (type, ver, flags, ...parts) =>
+        box(type, [ver, (flags >> 16) & 255, (flags >> 8) & 255, flags & 255], ...parts);
+      const MATRIX = [].concat(be32(0x00010000), be32(0), be32(0), be32(0), be32(0x00010000), be32(0), be32(0), be32(0), be32(0x40000000));
+
+      const fps = this.fps, nV = this.v.length, nA = this.a.length;
+      const hasA = !!(this.audio && nA > 0);
+      const sr = hasA ? this.audio.sampleRate : 48000;
+      const vTimescale = fps * 1000, vDelta = 1000;
+      const vDurTs = nV * vDelta;
+      const vDurMs = Math.round(nV * 1000 / fps);
+      let aTotal = 0; for (const d of this.aDur) aTotal += d;
+      const aDurMs = hasA ? Math.round(aTotal * 1000 / sr) : 0;
+      const movDurMs = Math.max(vDurMs, aDurMs);
+
+      // ---- reparto en chunks de 1 s e intercalado audio/video ----
+      const vCh = []; for (let i = 0; i < nV; i++) { const c = Math.floor(i / fps); (vCh[c] = vCh[c] || []).push(i); }
+      const aCh = []; let cum = 0;
+      for (let i = 0; i < nA; i++) { const c = Math.floor(cum / sr); (aCh[c] = aCh[c] || []).push(i); cum += this.aDur[i]; }
+      const nC = Math.max(vCh.length, hasA ? aCh.length : 0);
+      const order = []; let local = 0;
+      const vOff = [], aOff = [], vCnt = [], aCnt = [];
+      const samples = [];
+      for (let c = 0; c < nC; c++) {
+        if (vCh[c]) { vOff.push(local); vCnt.push(vCh[c].length); for (const i of vCh[c]) { samples.push(this.v[i]); local += this.v[i].length; } }
+        if (hasA && aCh[c]) { aOff.push(local); aCnt.push(aCh[c].length); for (const i of aCh[c]) { samples.push(this.a[i]); local += this.a[i].length; } }
+      }
+      const mdatSize = local;
+
+      const rle = (arr) => { const out = []; for (const x of arr) { const l = out[out.length - 1]; if (l && l[1] === x) l[0]++; else out.push([1, x]); } return out; };
+      const stscBox = (counts) => {
+        const ent = []; let prev = -1;
+        counts.forEach((n, i) => { if (n !== prev) { ent.push(be32(i + 1), be32(n), be32(1)); prev = n; } });
+        return full("stsc", 0, 0, be32(ent.length / 3), ...ent);
+      };
+      const sttsBox = (pairs) => full("stts", 0, 0, be32(pairs.length), ...pairs.map(p => [].concat(be32(p[0]), be32(p[1]))));
+      const stszBox = (arrs) => full("stsz", 0, 0, be32(0), be32(arrs.length), ...arrs.map(a => be32(a.length)));
+      const stcoBox = (offs, base) => full("stco", 0, 0, be32(offs.length), ...offs.map(o => be32(base + o)));
+
+      const dinf = box("dinf", full("dref", 0, 0, be32(1), full("url ", 0, 1)));
+
+      const buildVideoTrak = (base) => {
+        const avc1 = box("avc1", new Uint8Array(6), be16(1), be16(0), be16(0), new Uint8Array(12),
+          be16(this.w), be16(this.h), be32(0x00480000), be32(0x00480000), be32(0), be16(1),
+          new Uint8Array(32), be16(0x18), be16(0xFFFF), box("avcC", this.avcC));
+        const keys = []; this.vKey.forEach((k, i) => { if (k) keys.push(i + 1); });
+        const stbl = box("stbl",
+          full("stsd", 0, 0, be32(1), avc1),
+          sttsBox([[nV, vDelta]]),
+          full("stss", 0, 0, be32(keys.length), ...keys.map(be32)),
+          stscBox(vCnt),
+          stszBox(this.v),
+          stcoBox(vOff, base));
+        return box("trak",
+          full("tkhd", 0, 7, be32(0), be32(0), be32(1), be32(0), be32(movDurMs), be32(0), be32(0), be16(0), be16(0), be16(0), be16(0), MATRIX, be32((this.w * 65536) >>> 0), be32((this.h * 65536) >>> 0)),
+          box("mdia",
+            full("mdhd", 0, 0, be32(0), be32(0), be32(vTimescale), be32(vDurTs), be16(0x55C4), be16(0)),
+            full("hdlr", 0, 0, be32(0), fcc("vide"), be32(0), be32(0), be32(0), [...fcc("VideoHandler"), 0]),
+            box("minf", full("vmhd", 0, 1, be16(0), be16(0), be16(0), be16(0)), dinf, stbl)));
+      };
+
+      const audioEntry = () => {
+        const ch = this.audio.channels;
+        let fourcc, ext;
+        if (this.audio.codec === "aac") {
+          fourcc = "mp4a";
+          let asc = this.aDesc;
+          if (!asc) {
+            const rates = [96000, 88200, 64000, 48000, 44100, 32000, 24000, 22050, 16000, 12000, 11025, 8000, 7350];
+            const idx = Math.max(0, rates.indexOf(sr));
+            asc = Uint8Array.from([(2 << 3) | (idx >> 1), ((idx & 1) << 7) | (ch << 3)]);
+          }
+          const dsi = [0x05, asc.length, ...asc];
+          const dcd = [0x04, 13 + dsi.length, 0x40, 0x15, 0, 0, 0, ...be32(192000), ...be32(128000), ...dsi];
+          const sl = [0x06, 1, 0x02];
+          const es = [0x03, 3 + dcd.length + sl.length, 0, 0, 0, ...dcd, ...sl];
+          ext = full("esds", 0, 0, es);
+        } else {
+          fourcc = "Opus";
+          let pre = 312, chn = ch;
+          const d = this.aDesc;
+          if (d && d.length >= 19 && fcc("OpusHead").every((c, i) => d[i] === c)) { chn = d[9]; pre = d[10] | (d[11] << 8); }
+          ext = box("dOps", [0, chn], be16(pre), be32(sr), be16(0), [0]);
+        }
+        return box(fourcc, new Uint8Array(6), be16(1), be32(0), be32(0), be16(ch), be16(16), be16(0), be16(0), be32((sr * 65536) >>> 0), ext);
+      };
+
+      const buildAudioTrak = (base) => {
+        const stbl = box("stbl",
+          full("stsd", 0, 0, be32(1), audioEntry()),
+          sttsBox(rle(this.aDur)),
+          stscBox(aCnt),
+          stszBox(this.a),
+          stcoBox(aOff, base));
+        return box("trak",
+          full("tkhd", 0, 7, be32(0), be32(0), be32(2), be32(0), be32(movDurMs), be32(0), be32(0), be16(0), be16(0), be16(0x0100), be16(0), MATRIX, be32(0), be32(0)),
+          box("mdia",
+            full("mdhd", 0, 0, be32(0), be32(0), be32(sr), be32(aTotal), be16(0x55C4), be16(0)),
+            full("hdlr", 0, 0, be32(0), fcc("soun"), be32(0), be32(0), be32(0), [...fcc("SoundHandler"), 0]),
+            box("minf", full("smhd", 0, 0, be16(0), be16(0)), dinf, stbl)));
+      };
+
+      const buildMoov = (base) => box("moov",
+        full("mvhd", 0, 0, be32(0), be32(0), be32(1000), be32(movDurMs), be32(0x00010000), be16(0x0100), be16(0), be32(0), be32(0), MATRIX, new Uint8Array(24), be32(hasA ? 3 : 2)),
+        buildVideoTrak(base),
+        ...(hasA ? [buildAudioTrak(base)] : []));
+
+      const ftyp = box("ftyp", fcc("isom"), be32(512), fcc("isom"), fcc("iso2"), fcc("avc1"), fcc("mp41"));
+      const moovLen = buildMoov(0).length;
+      const base = ftyp.length + moovLen + 8;
+      const moov = buildMoov(base);
+      const mdatHdr = Uint8Array.from([...be32(mdatSize + 8), ...fcc("mdat")]);
+      return new Blob([ftyp, moov, mdatHdr, ...samples], { type: "video/mp4" });
+    }
+  }
+
+  // Duracion del ciclo: usa DURATION si existe; si no, CFG.duration (Regla B)
+  function exportDuration() {
+    if (typeof DURATION !== "undefined") return DURATION;
+    return CFG.duration;
+  }
+
+  // Audio completo (14 s) con el MISMO motor de sonido, sin tiempo real.
+  async function renderOfflineAudio(sr) {
+    const oc = new OfflineAudioContext(2, Math.ceil(exportDuration() * sr), sr);
+    let fakeNow = 0;
+    Object.defineProperty(oc, "currentTime", { get: () => fakeNow, configurable: true });
+    Object.defineProperty(oc, "state", { get: () => "running", configurable: true });
+
+    const saved = Object.assign({}, soundEngine);
+    const savedFlags = { paused, manualHold, simTime };
+    try {
+      for (const k of Object.keys(soundEngine)) soundEngine[k] = null;
+      soundEngine.enabled = false; soundEngine.prevSimTime = 0; soundEngine.lastDetentId = "";
+      initAudioEngine(oc);
+      paused = false; manualHold = null;
+      const STEP = 1 / 60;
+      for (let k = 0; k * STEP < exportDuration(); k++) {
+        fakeNow = k * STEP;
+        updateSoundEffects(getStateAtTime(fakeNow));
+      }
+    } finally {
+      Object.assign(soundEngine, saved);
+      paused = savedFlags.paused; manualHold = savedFlags.manualHold; simTime = savedFlags.simTime;
+      if (soundEngine.ctx && soundEngine.masterGain && typeof initEpisodeAudio === "function") {
+        if (soundEngine.epBus) {
+          try { soundEngine.epBus.disconnect(); } catch (_) {}
+        }
+        const liveBus = soundEngine.ctx.createGain();
+        liveBus.gain.value = 1.0;
+        liveBus.connect(soundEngine.masterGain);
+        soundEngine.epBus = liveBus;
+        try { initEpisodeAudio(soundEngine.ctx, liveBus); } catch (err) {
+          console.warn("Re-init audio live falló:", err);
+        }
+      }
+    }
+    return await oc.startRendering();
+  }
+
+  // Nombre del MP4: 1) codigo LAB-XXX-YY_<formato>_<idioma> del <title>;
+  // 2) CFG.exportFilename / downloadFilename / outputFilename (sin extension);
+  // 3) CFG.episodeCode + "_9x16_en"; 4) primer segmento del <title>.
+  function exportFileName(title) {
+    const t = String(title || "");
+    const m = t.match(/LAB-\d+-\d+_[A-Za-z0-9]+_[A-Za-z0-9]+/);
+    if (m) return m[0] + ".mp4";
+    if (typeof CFG !== "undefined" && CFG) {
+      const f = CFG.exportFilename || CFG.downloadFilename || CFG.outputFilename;
+      if (f) return String(f).replace(/\.[A-Za-z0-9]+$/, "") + ".mp4";
+      if (CFG.episodeCode) return CFG.episodeCode + "_9x16_en.mp4";
+    }
+    const code = t.split(/\s+[—–-]\s+/)[0].trim().replace(/[^\w.\-]+/g, "_");
+    return (code || "kine-lab") + ".mp4";
+  }
+
+  async function exportMp4Offline() {
+    const FPS = 60, W = canvas.width, H = canvas.height, N = Math.round(exportDuration() * FPS), SR = 48000;
+
+    // --- soporte ---
+    let vCfg = null;
+    // 1080×1920 a 60 fps exige nivel H.264 ≥ 4.2 (0x2A); 5.0/5.1 como alternativas
+    for (const codec of ["avc1.64002A", "avc1.640032", "avc1.640033", "avc1.4D002A", "avc1.42E02A"]) {
+      const cfg = { codec, width: W, height: H, bitrate: 12_000_000, framerate: FPS, latencyMode: "quality", avc: { format: "avc" } };
+      try { if ((await VideoEncoder.isConfigSupported(cfg)).supported) { vCfg = cfg; break; } } catch (_) {}
+    }
+    if (!vCfg) return false;
+    let aKind = null, aCfg = null;
+    for (const [kind, codec] of [["aac", "mp4a.40.2"], ["opus", "opus"]]) {
+      const cfg = { codec, sampleRate: SR, numberOfChannels: 2, bitrate: 128000 };
+      try { if ((await AudioEncoder.isConfigSupported(cfg)).supported) { aKind = kind; aCfg = cfg; break; } } catch (_) {}
+    }
+    if (!aKind) return false;
+
+    exporting = true;
+    const baseTitle = document.title;
+    try {
+      // --- audio ---
+      document.title = "⏳ Renderizando audio…";
+      const abuf = await renderOfflineAudio(SR);
+
+      const muxer = new MiniMp4Muxer({ width: W, height: H, fps: FPS, audio: { codec: aKind, sampleRate: SR, channels: 2 } });
+      let encError = null;
+      const venc = new VideoEncoder({ output: (c, m) => muxer.addVideo(c, m), error: (e) => { encError = e; } });
+      venc.configure(vCfg);
+      const aenc = new AudioEncoder({ output: (c, m) => muxer.addAudio(c, m), error: (e) => { encError = e; } });
+      aenc.configure(aCfg);
+
+      // --- audio al encoder ---
+      const L = abuf.getChannelData(0), R = abuf.getChannelData(abuf.numberOfChannels > 1 ? 1 : 0);
+      const CH = 4800;
+      for (let off = 0; off < abuf.length; off += CH) {
+        const n = Math.min(CH, abuf.length - off);
+        const data = new Float32Array(n * 2);
+        data.set(L.subarray(off, off + n), 0); data.set(R.subarray(off, off + n), n);
+        const ad = new AudioData({ format: "f32-planar", sampleRate: SR, numberOfFrames: n, numberOfChannels: 2, timestamp: Math.round(off * 1e6 / SR), data });
+        aenc.encode(ad); ad.close();
+      }
+
+      // --- video, frame a frame ---
+      for (let i = 0; i < N; i++) {
+        if (encError) throw encError;
+        drawFrame(getStateAtTime(i / FPS));
+        const frame = new VideoFrame(canvas, { timestamp: Math.round(i * 1e6 / FPS), duration: Math.round(1e6 / FPS) });
+        venc.encode(frame, { keyFrame: i % FPS === 0 });
+        frame.close();
+        while (venc.encodeQueueSize > 6) await new Promise(r => setTimeout(r, 2));
+        if (i % 12 === 0) {
+          document.title = `⏳ Exportando MP4… ${Math.round(100 * i / N)}%`;
+          await new Promise(r => setTimeout(r, 0));   // deja respirar a la página
+        }
+      }
+      await venc.flush(); await aenc.flush();
+      venc.close(); aenc.close();
+      if (encError) throw encError;
+
+      const blob = muxer.finalize();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.style.display = "none"; a.href = url; a.download = exportFileName(baseTitle);
+      document.body.appendChild(a); a.click();
+      setTimeout(() => { document.body.removeChild(a); URL.revokeObjectURL(url); }, 1000);
+      return true;
+    } finally {
+      exporting = false; lastTs = null; simTime = 0;
+      document.title = baseTitle;
+    }
+  }
+
+  let exportBusy = false;   // bandera propia: NO toca isRecording (la usa el grabador de respaldo y, en algunos HTML, el loop)
+  async function start14sRecording() {
+    if (isRecording || exportBusy) return;
+    exportBusy = true;
+    let done = false;
+    try {
+      if (window.VideoEncoder && window.AudioEncoder && window.VideoFrame && window.AudioData && window.OfflineAudioContext) {
+        done = await exportMp4Offline();
+      }
+    } catch (err) {
+      console.warn("Export offline falló, uso grabación en tiempo real:", err);
+    }
+    exportBusy = false;
+    if (!done) startRealtimeRecording();     // respaldo: grabador en tiempo real original
+  }
+
+  // Headless keyboard shortcuts: [R] Export 14s MP4+Audio | [M] Mute | [Space] Pause | [1/2/3/0] States
+  window.addEventListener("keydown", (e) => {
+    const key = e.key.toLowerCase();
+    const holds = (typeof CFG !== "undefined" && CFG && Array.isArray(CFG.holdTimes))
+      ? CFG.holdTimes
+      : [0.8, 5.5, 10.0];
+
+    if (key === "r") {
+      start14sRecording();
+    } else if (key === "m") {
+      if (!soundEngine.ctx) {
+        initAudioEngine();
+      } else if (soundEngine.enabled) {
+        soundEngine.enabled = false;
+        if (soundEngine.masterGain) {
+          soundEngine.masterGain.gain.setTargetAtTime(0, soundEngine.ctx.currentTime, 0.04);
+        }
+      } else {
+        initAudioEngine();
+      }
+    } else if (e.code === "Space") {
+      e.preventDefault();
+      initAudioEngine();
+      manualHold = null;
+      paused = !paused;
+    } else if (key === "1") {
+      initAudioEngine();
+      manualHold = holds[0] ?? 0.8;
+      playMechanicalDetent(760, 185, 0.14);
+    } else if (key === "2") {
+      initAudioEngine();
+      manualHold = holds[1] ?? 5.5;
+      playMechanicalDetent(820, 195, 0.14);
+    } else if (key === "3") {
+      initAudioEngine();
+      manualHold = holds[2] ?? 10.0;
+      playMechanicalDetent(720, 175, 0.17);
+    } else if (key === "0") {
+      initAudioEngine();
+      manualHold = null;
+      paused = false;
+    }
+  });
+
+  // ==================== [ZONE 2: CAD PRIMITIVES LIBRARY — REUTILIZABLE] ====================
+  function drawMovingJoint(x, y, radius = 3.2, accent = BLUE) {
+    ctx.save();
+    const grad = ctx.createRadialGradient(x - 0.9, y - 0.9, 0.5, x, y, radius);
+    grad.addColorStop(0, "#FFFFFF");
+    grad.addColorStop(1, "#C4C9D1");
+    ctx.beginPath();
+    ctx.arc(x, y, radius, 0, Math.PI * 2);
+    ctx.fillStyle = grad;
+    ctx.fill();
+    ctx.lineWidth = 1.3;
+    ctx.strokeStyle = accent;
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.arc(x, y, Math.max(1.0, radius * 0.36), 0, Math.PI * 2);
+    ctx.fillStyle = accent;
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function drawFixedGroundSupport(x, y, accent = INK) {
+    ctx.save();
+    const archR = 4.4;
+    const legDrop = 3.4;
+    const baseY = y + legDrop;
+    const baseHalfW = 6.2;
+    const baseH = 2.4;
+
+    const housingGrad = ctx.createLinearGradient(x, y - archR, x, baseY);
+    housingGrad.addColorStop(0, "#F2F4F7");
+    housingGrad.addColorStop(0.55, "#CDD3DC");
+    housingGrad.addColorStop(1, "#9EA6B2");
+
+    ctx.beginPath();
+    ctx.moveTo(x - archR, baseY);
+    ctx.lineTo(x - archR, y);
+    ctx.arc(x, y, archR, Math.PI, 0, false);
+    ctx.lineTo(x + archR, baseY);
+    ctx.closePath();
+    ctx.fillStyle = housingGrad;
+    ctx.fill();
+    ctx.lineWidth = 1.25;
+    ctx.strokeStyle = INK;
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.roundRect(x - baseHalfW, baseY, baseHalfW * 2, baseH, 0.8);
+    ctx.fillStyle = "#B8BFC9";
+    ctx.fill();
+    ctx.lineWidth = 1.2;
+    ctx.strokeStyle = INK;
+    ctx.stroke();
+
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.0;
+    [-5.1, 5.1].forEach(dx => {
+      ctx.beginPath();
+      ctx.moveTo(x + dx, baseY - 0.8);
+      ctx.lineTo(x + dx, baseY + baseH);
+      ctx.stroke();
+    });
+
+    ctx.beginPath();
+    ctx.arc(x, y, 2.75, 0, Math.PI * 2);
+    ctx.fillStyle = "#8ED1E6";
+    ctx.fill();
+    ctx.lineWidth = 1.15;
+    ctx.strokeStyle = INK;
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.arc(x, y, 1.05, 0, Math.PI * 2);
+    ctx.fillStyle = accent;
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function drawMachinedLink(ax, ay, bx, by, width = 4.2, tint = "#D9DCE2") {
+    const ang = Math.atan2(by - ay, bx - ax);
+    const len = Math.hypot(bx - ax, by - ay);
+    ctx.save();
+    ctx.translate(ax, ay);
+    ctx.rotate(ang);
+
+    const grad = ctx.createLinearGradient(0, -width / 2, 0, width / 2);
+    grad.addColorStop(0, "#F5F6F8");
+    grad.addColorStop(0.5, tint);
+    grad.addColorStop(1, "#AEB4BE");
+
+    const bossR = width * 0.96;
+    ctx.beginPath();
+    ctx.roundRect(0, -width / 2, len, width, 1.5);
+    ctx.fillStyle = grad;
+    ctx.fill();
+    ctx.lineWidth = 1.2;
+    ctx.strokeStyle = INK;
+    ctx.stroke();
+
+    [0, len].forEach(cx => {
+      ctx.beginPath();
+      ctx.arc(cx, 0, bossR, 0, Math.PI * 2);
+      ctx.fillStyle = grad;
+      ctx.fill();
+      ctx.lineWidth = 1.2;
+      ctx.strokeStyle = INK;
+      ctx.stroke();
+    });
+    ctx.restore();
+  }
+
+  function computeParallelInsetTriangle(ccwVerts, insetDist) {
+    const lines = [];
+    for (let i = 0; i < 3; i++) {
+      const a = ccwVerts[i];
+      const b = ccwVerts[(i + 1) % 3];
+      const dx = b.x - a.x;
+      const dy = b.y - a.y;
+      const len = Math.hypot(dx, dy);
+      const nx = -dy / len;
+      const ny = dx / len;
+      lines.push({ px: a.x + insetDist * nx, py: a.y + insetDist * ny, dx, dy });
+    }
+    const inner = [];
+    for (let i = 0; i < 3; i++) {
+      const l1 = lines[(i + 2) % 3];
+      const l2 = lines[i];
+      const denom = l1.dx * l2.dy - l1.dy * l2.dx;
+      const t = ((l2.px - l1.px) * l2.dy - (l2.py - l1.py) * l2.dx) / denom;
+      inner.push({ x: l1.px + t * l1.dx, y: l1.py + t * l1.dy });
+    }
+    return inner;
+  }
+
+  function drawTernaryLink(p3, p4, p6, barWidth = 4.2) {
+    const cross = (p4.x - p3.x) * (p6.y - p3.y) - (p4.y - p3.y) * (p6.x - p3.x);
+    const verts = cross > 0 ? [p3, p4, p6] : [p3, p6, p4];
+    const halfW = barWidth * 0.5;
+    const bossR = 4.0;
+    const innerVerts = computeParallelInsetTriangle(verts, halfW);
+
+    const minX = Math.min(p3.x, p4.x, p6.x) - bossR;
+    const maxX = Math.max(p3.x, p4.x, p6.x) + bossR;
+    const minY = Math.min(p3.y, p4.y, p6.y) - bossR;
+    const maxY = Math.max(p3.y, p4.y, p6.y) + bossR;
+
+    const grad = ctx.createLinearGradient(minX, minY, maxX, maxY);
+    grad.addColorStop(0, "#E7EBE9");
+    grad.addColorStop(0.5, "#C4D1CD");
+    grad.addColorStop(1, "#9CB1AB");
+
+    const traceBar = (a, b) => {
+      const ang = Math.atan2(b.y - a.y, b.x - a.x);
+      const nx = -Math.sin(ang) * halfW;
+      const ny = Math.cos(ang) * halfW;
+      ctx.moveTo(a.x + nx, a.y + ny);
+      ctx.lineTo(b.x + nx, b.y + ny);
+      ctx.lineTo(b.x - nx, b.y - ny);
+      ctx.lineTo(a.x - nx, a.y - ny);
+      ctx.closePath();
+    };
+
+    ctx.save();
+    ctx.beginPath();
+    traceBar(verts[0], verts[1]);
+    traceBar(verts[1], verts[2]);
+    traceBar(verts[2], verts[0]);
+    verts.forEach(v => {
+      ctx.moveTo(v.x + bossR, v.y);
+      ctx.arc(v.x, v.y, bossR, 0, Math.PI * 2);
+    });
+    ctx.fillStyle = grad;
+    ctx.fill();
+
+    ctx.beginPath();
+    ctx.moveTo(innerVerts[0].x, innerVerts[0].y);
+    ctx.lineTo(innerVerts[1].x, innerVerts[1].y);
+    ctx.lineTo(innerVerts[2].x, innerVerts[2].y);
+    ctx.closePath();
+    ctx.fillStyle = "#FAFAF8";
+    ctx.fill();
+
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.25;
+    for (let i = 0; i < 3; i++) {
+      const a = verts[i];
+      const b = verts[(i + 1) % 3];
+      const ang = Math.atan2(b.y - a.y, b.x - a.x);
+      const ox = Math.sin(ang) * halfW;
+      const oy = -Math.cos(ang) * halfW;
+      ctx.beginPath();
+      ctx.moveTo(a.x + ox, a.y + oy);
+      ctx.lineTo(b.x + ox, b.y + oy);
+      ctx.stroke();
+    }
+
+    verts.forEach((v, i) => {
+      const prev = verts[(i + 2) % 3];
+      const next = verts[(i + 1) % 3];
+      const angIn = Math.atan2(v.y - prev.y, v.x - prev.x);
+      const angOut = Math.atan2(next.y - v.y, next.x - v.x);
+      ctx.beginPath();
+      ctx.arc(v.x, v.y, bossR, angIn - Math.PI / 2, angOut - Math.PI / 2, false);
+      ctx.stroke();
+    });
+
+    ctx.beginPath();
+    ctx.moveTo(innerVerts[0].x, innerVerts[0].y);
+    ctx.lineTo(innerVerts[1].x, innerVerts[1].y);
+    ctx.lineTo(innerVerts[2].x, innerVerts[2].y);
+    ctx.closePath();
+    ctx.strokeStyle = KINETIA_DARK;
+    ctx.lineWidth = 1.15;
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  function drawHydraulicActuator(ax, ay, bx, by, barrelLenPx, mode = "blue") {
+    const ang = Math.atan2(by - ay, bx - ax);
+    const totalLen = Math.hypot(bx - ax, by - ay);
+    const activeCol = mode === "red" ? RED : BLUE;
+    const barrelFill = mode === "red" ? "#F3C6C2" : "#C6DCF9";
+
+    ctx.save();
+    ctx.translate(ax, ay);
+    ctx.rotate(ang);
+
+    const rodGrad = ctx.createLinearGradient(0, -1.9, 0, 1.9);
+    rodGrad.addColorStop(0, "#FFFFFF");
+    rodGrad.addColorStop(0.45, activeCol);
+    rodGrad.addColorStop(1, "#1B2838");
+
+    ctx.beginPath();
+    ctx.roundRect(barrelLenPx - 3, -1.9, Math.max(0, totalLen - barrelLenPx + 3), 3.8, 1.3);
+    ctx.fillStyle = rodGrad;
+    ctx.fill();
+    ctx.lineWidth = 1.15;
+    ctx.strokeStyle = INK;
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.arc(totalLen, 0, 4.2, 0, Math.PI * 2);
+    ctx.fillStyle = "#D8DCE2";
+    ctx.fill();
+    ctx.lineWidth = 1.2;
+    ctx.strokeStyle = INK;
+    ctx.stroke();
+
+    const barGrad = ctx.createLinearGradient(0, -4.8, 0, 4.8);
+    barGrad.addColorStop(0, "#FFFFFF");
+    barGrad.addColorStop(0.35, barrelFill);
+    barGrad.addColorStop(1, activeCol);
+
+    ctx.beginPath();
+    ctx.roundRect(8, -4.8, Math.max(2, barrelLenPx - 8), 9.6, 1.8);
+    ctx.fillStyle = barGrad;
+    ctx.fill();
+    ctx.lineWidth = 1.25;
+    ctx.strokeStyle = INK;
+    ctx.stroke();
+
+    ctx.fillStyle = "#9AA1AB";
+    ctx.fillRect(0, -2.8, 9, 5.6);
+    ctx.strokeRect(0, -2.8, 9, 5.6);
+
+    ctx.fillStyle = "#3A4048";
+    ctx.fillRect(barrelLenPx - 4.5, -5.5, 5.5, 11.0);
+    ctx.strokeRect(barrelLenPx - 4.5, -5.5, 5.5, 11.0);
+
+    [13, barrelLenPx - 11].forEach(px => {
+      if (px > 10 && px < barrelLenPx - 6) {
+        ctx.fillStyle = "#5C636E";
+        ctx.fillRect(px - 1.8, -6.8, 3.6, 2.0);
+        ctx.strokeRect(px - 1.8, -6.8, 3.6, 2.0);
+      }
+    });
+    ctx.restore();
+  }
+
+  function drawHatchPolygon(pts, bg = HATCH_BG, lineCol = HATCH_LINE, step = 16, lw = 1.5, strokeCol = INK, strokeW = 2.1) {
+    if (!pts || pts.length < 3) return;
+    let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+    for (const p of pts) {
+      if (p.x < minX) minX = p.x;
+      if (p.x > maxX) maxX = p.x;
+      if (p.y < minY) minY = p.y;
+      if (p.y > maxY) maxY = p.y;
+    }
+    ctx.save();
+    ctx.beginPath();
+    pts.forEach((p, i) => i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y));
+    ctx.closePath();
+    ctx.fillStyle = bg;
+    ctx.fill();
+    ctx.save();
+    ctx.clip();
+    ctx.strokeStyle = lineCol;
+    ctx.lineWidth = lw;
+    const span = maxY - minY;
+    for (let s = minX - span; s <= maxX + span; s += step) {
+      ctx.beginPath();
+      ctx.moveTo(s, minY);
+      ctx.lineTo(s - span, maxY);
+      ctx.stroke();
+    }
+    ctx.restore();
+    if (strokeW > 0) {
+      ctx.strokeStyle = strokeCol;
+      ctx.lineWidth = strokeW;
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  function drawSpring(ax, ay, bx, by, coils = 8, radius = 10, wireW = 2.2, coreCol = "#D9DCE2") {
+    const ang = Math.atan2(by - ay, bx - ax);
+    const len = Math.hypot(bx - ax, by - ay);
+    const lead = Math.min(10, len * 0.14);
+    const bodyLen = Math.max(4, len - lead * 2);
+    const plateH = Math.max(4, radius * 0.35);
+
+    ctx.save();
+    ctx.translate(ax, ay);
+    ctx.rotate(ang);
+
+    const traceCoils = () => {
+      ctx.beginPath();
+      ctx.moveTo(lead, 0);
+      for (let i = 0; i < coils; i++) {
+        const x1 = lead + ((i + 0.25) / coils) * bodyLen;
+        const x2 = lead + ((i + 0.75) / coils) * bodyLen;
+        ctx.lineTo(x1, -radius);
+        ctx.lineTo(x2, radius);
+      }
+      ctx.lineTo(len - lead, 0);
+    };
+
+    ctx.lineJoin = "round";
+    ctx.lineCap = "round";
+    traceCoils();
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = wireW + 1.8;
+    ctx.stroke();
+
+    traceCoils();
+    ctx.strokeStyle = coreCol;
+    ctx.lineWidth = wireW;
+    ctx.stroke();
+
+    // End spring seats / retainers
+    ctx.fillStyle = "#B8BFC9";
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.25;
+    ctx.fillRect(0, -radius * 1.15, plateH, radius * 2.3);
+    ctx.strokeRect(0, -radius * 1.15, plateH, radius * 2.3);
+    ctx.fillRect(len - plateH, -radius * 1.15, plateH, radius * 2.3);
+    ctx.strokeRect(len - plateH, -radius * 1.15, plateH, radius * 2.3);
+    ctx.restore();
+  }
+
+  function drawValveBlock(x, y, w, h, mode = "neutral", spoolShift = 0, label = "") {
+    const activeCol = mode === "red" ? RED : (mode === "blue" ? BLUE : MUTED);
+    const chFill = mode === "red" ? "rgba(200, 50, 40, 0.22)" : (mode === "blue" ? "rgba(36, 107, 206, 0.22)" : "rgba(85, 90, 96, 0.14)");
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.roundRect(x, y, w, h, 4);
+    ctx.fillStyle = "#F4F5F7";
+    ctx.fill();
+    ctx.lineWidth = 2.0;
+    ctx.strokeStyle = INK;
+    ctx.stroke();
+
+    // Internal hydraulic gallery passage
+    const cy = y + h * 0.5;
+    const chH = Math.max(8, h * 0.28);
+    ctx.fillStyle = chFill;
+    ctx.fillRect(x + 2, cy - chH / 2, w - 4, chH);
+
+    // Moving valve spool
+    const spoolW = w * 0.34;
+    const maxShift = (w - spoolW) * 0.32;
+    const sx = x + (w - spoolW) * 0.5 + Math.max(-1, Math.min(1, spoolShift)) * maxShift;
+    const spoolGrad = ctx.createLinearGradient(0, cy - chH * 0.65, 0, cy + chH * 0.65);
+    spoolGrad.addColorStop(0, "#E4E8EE");
+    spoolGrad.addColorStop(0.5, "#9AA3B0");
+    spoolGrad.addColorStop(1, "#4E5663");
+    ctx.fillStyle = spoolGrad;
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.3;
+    ctx.beginPath();
+    ctx.roundRect(sx, cy - chH * 0.65, spoolW, chH * 1.3, 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Top/bottom ports
+    ctx.fillStyle = activeCol;
+    [x + w * 0.28, x + w * 0.72].forEach(px => {
+      ctx.fillRect(px - 5, y - 4, 10, 6);
+      ctx.strokeRect(px - 5, y - 4, 10, 6);
+    });
+
+    if (label) {
+      ctx.fillStyle = INK;
+      ctx.font = `700 13px ${SERIF}`;
+      ctx.textAlign = "center";
+      ctx.fillText(label, x + w * 0.5, y + h - 6);
+    }
+    ctx.restore();
+  }
+
+  function drawGear(cx, cy, teeth, pitchR, rotRad = 0, fill = "#C9CFD8", stroke = INK, boreR = 0) {
+    const z = Math.max(6, Math.round(teeth));
+    const mod = (2 * pitchR) / z;
+    const rOut = pitchR + mod * 0.85;
+    const rRoot = Math.max(4, pitchR - mod * 1.1);
+    const step = (Math.PI * 2) / z;
+
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(rotRad);
+
+    ctx.beginPath();
+    for (let i = 0; i < z; i++) {
+      const a = i * step;
+      const a0 = a - step * 0.34;
+      const a1 = a - step * 0.20;
+      const a2 = a + step * 0.20;
+      const a3 = a + step * 0.34;
+      const p0x = rRoot * Math.cos(a0), p0y = rRoot * Math.sin(a0);
+      if (i === 0) ctx.moveTo(p0x, p0y);
+      else ctx.lineTo(p0x, p0y);
+      ctx.lineTo(rOut * Math.cos(a1), rOut * Math.sin(a1));
+      ctx.lineTo(rOut * Math.cos(a2), rOut * Math.sin(a2));
+      ctx.lineTo(rRoot * Math.cos(a3), rRoot * Math.sin(a3));
+    }
+    ctx.closePath();
+
+    const grad = ctx.createRadialGradient(-pitchR * 0.2, -pitchR * 0.2, rRoot * 0.1, 0, 0, rOut);
+    grad.addColorStop(0, "#F5F7FA");
+    grad.addColorStop(0.55, fill);
+    grad.addColorStop(1, "#8D96A3");
+    ctx.fillStyle = grad;
+    ctx.fill();
+    ctx.lineWidth = 1.4;
+    ctx.strokeStyle = stroke;
+    ctx.stroke();
+
+    // Pitch circle reference
+    ctx.save();
+    ctx.setLineDash([3, 3]);
+    ctx.strokeStyle = "rgba(22, 24, 26, 0.32)";
+    ctx.lineWidth = 1.0;
+    ctx.beginPath();
+    ctx.arc(0, 0, pitchR, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+
+    const innerBore = boreR > 0 ? boreR : rRoot * 0.32;
+    ctx.beginPath();
+    ctx.arc(0, 0, innerBore, 0, Math.PI * 2);
+    ctx.fillStyle = "#FAFAF8";
+    ctx.fill();
+    ctx.lineWidth = 1.3;
+    ctx.strokeStyle = stroke;
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  function drawArrow(x1, y1, x2, y2, color, lw = 2.8, head = 9.5) {
+    const ang = Math.atan2(y2 - y1, x2 - x1);
+    ctx.save();
+    ctx.strokeStyle = color;
+    ctx.fillStyle = color;
+    ctx.lineWidth = lw;
+    ctx.beginPath();
+    ctx.moveTo(x1, y1);
+    ctx.lineTo(x2, y2);
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.moveTo(x2, y2);
+    ctx.lineTo(x2 - head * Math.cos(ang - 0.38), y2 - head * Math.sin(ang - 0.38));
+    ctx.lineTo(x2 - head * Math.cos(ang + 0.38), y2 - head * Math.sin(ang + 0.38));
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function getExternalTangents(x1, y1, r1, x2, y2, r2) {
+    const dx = x2 - x1;
+    const dy = y2 - y1;
+    const D = Math.hypot(dx, dy);
+    const theta = Math.atan2(dy, dx);
+    const cosAlpha = Math.max(-1, Math.min(1, (r1 - r2) / D));
+    const alpha = Math.acos(cosAlpha);
+
+    const phi1 = theta + alpha;
+    const phi2 = theta - alpha;
+
+    return [
+      {
+        a: { x: x1 + r1 * Math.cos(phi1), y: y1 + r1 * Math.sin(phi1) },
+        b: { x: x2 + r2 * Math.cos(phi1), y: y2 + r2 * Math.sin(phi1) }
+      },
+      {
+        a: { x: x1 + r1 * Math.cos(phi2), y: y1 + r1 * Math.sin(phi2) },
+        b: { x: x2 + r2 * Math.cos(phi2), y: y2 + r2 * Math.sin(phi2) }
+      }
+    ];
+  }
+
+  // ==================== [ZONE 3: EPISODE MODULE — EDITABLE] ====================
+  // === ZONE 3: EPISODE MODULE — LAB-039-01 (PART 1/4) ===
+// Paste Parts 1..4 sequentially into // === [INJECT_ZONE_3_HERE] === of zone1_shell_9x16.html
+// Target <title> prefix: "LAB-039-01_9x16_en — KINE lab | by KINETIA"
+// Modeling mode: Calibrated Analytical Energy-Transfer Design (generic braided tapered whip)
+
+const CFG = {
+  episodeCode: "LAB-039-01",
+  format: "9x16",
+  lang: "en",
+  titleLine1: "Why a leather whip cracks so loudly:",
+  titleLine2: "raw handle speed, or a supersonic tip boom?",
+  subtitle: "2.40 m tapered whip · 100:1 mass taper · 20 °C air (a = 343.2 m/s) · Analytical model",
+  systemName: "Supersonic Whip Crack",
+  summaryLine: "Funneling 16.9 J into 0.11 g pushes the cracker to Mach 1.62, firing a miniature sonic boom.",
+
+  // Cycle & hold keyframes (read by keys 1, 2, 3 in ZONE 1)
+  duration: 14.0,
+  holdTimes: [2.9, 6.9, 11.4],
+  tRamp1End: 2.4,
+  tHold1End: 3.6,
+  tRamp2End: 6.2,
+  tHold2End: 7.6,
+  tRamp3End: 10.6,
+  tHold3End: 12.6,
+
+  // Key wave positions u = s / L
+  uPos1: 0.500,
+  uPos2: 0.900,
+  uPos3: 0.985,
+
+  // Dry sea-level air @ 20.0 °C
+  tempC: 20.0,
+  tempK: 293.15,
+  p1kPa: 101.325,
+  rhoAir: 1.204,
+  gamma: 1.40,
+  rGas: 287.05,
+  soundSpeed: 343.2, // sqrt(1.40 * 287.05 * 293.15) = 343.23 -> audited 343.2 m/s
+
+  // Generic tapered whip geometry (flexible length excluding 0.22 m / ~120 g rigid handle)
+  whipLen: 2.40,
+  handleLen: 0.22,
+  crackerLen: 0.036, // last 3.6 cm replaceable fall/cracker cord
+  rhoEff: 900.0,
+  mu0: 0.300,        // kg/m at base (d0 = 20.6 mm)
+  muTip: 0.0030,     // kg/m at tip  (dTip = 2.1 mm) — 100:1 linear density taper
+  v0: 15.0,          // initial upper-branch velocity (m/s)
+  lossCoeff: 0.40,   // explicit drag/hysteresis efficiency: eta(u) = 1 - 0.40 * u^2
+
+  // Telemetry plot bounds (Band 5, Rule E safe inside x = 135..945)
+  yLeftMax: 1.80,
+  yRightMax: 100.0,
+  gx: 192,
+  gy: 1380,
+  gw: 696,
+  gh: 335,
+  xTicks: [0.0, 0.25, 0.50, 0.75, 1.00],
+  yLeftTicks: [0.0, 0.5, 1.0, 1.5],
+  yRightTicks: [0, 50, 100],
+
+  // Palette extensions aligned to LAB-032-01 / kine-lab-v2
+  leatherDark: "#5C4028",
+  leatherMid: "#8B603A",
+  leatherAmber: "#D99B16",
+  leatherGold: "#E8B744",
+  steelLight: "#DFE3E8",
+  steelDark: "#6E747C",
+  farFieldNote: "1–2 m: ~135–145 dB SPL"
+};
+
+function clampVal(v, lo, hi) {
+  return v < lo ? lo : (v > hi ? hi : v);
+}
+
+function smoothStep01(x) {
+  const c = clampVal(x, 0, 1);
+  return c * c * (3 - 2 * c);
+}
+
+function lerpVal(a, b, t) {
+  return a + (b - a) * t;
+}
+
+// Analytical physical quantities at normalized position u = s / L in [0, 0.995]
+function evalWhipPhysics(uRaw) {
+  const u = clampVal(uRaw, 0, 0.995);
+  const xi = 1.0 - u;
+  const dMu = CFG.mu0 - CFG.muTip;
+  const muLin = CFG.muTip + dMu * xi * xi; // kg/m
+  const mFlex = CFG.whipLen * (CFG.muTip + dMu / 3.0); // 0.2448 kg
+  const mRem = CFG.whipLen * (CFG.muTip * xi + (dMu / 3.0) * xi * xi * xi); // kg
+  const diamM = 2.0 * Math.sqrt(muLin / (Math.PI * CFG.rhoEff)); // m
+  const e0 = 0.5 * mFlex * CFG.v0 * CFG.v0; // 27.54 J
+  const eta = 1.0 - CFG.lossCoeff * u * u;
+  const energyJ = e0 * eta;
+  const vTip = Math.sqrt((2.0 * energyJ) / mRem); // upper moving strand speed (m/s)
+  const vLoop = 0.5 * vTip; // hairpin fold speed (m/s)
+  const mach = vTip / CFG.soundSpeed;
+  const tensionN = 0.25 * muLin * vTip * vTip; // reaction T = mu_lin * V_loop^2 (N)
+  const lossPct = (1.0 - eta) * 100.0;
+
+  let machAngleDeg = 90.0;
+  let bowPratio = 1.0;
+  let deltaPskPa = 0.0;
+  if (mach >= 1.0) {
+    machAngleDeg = (Math.asin(clampVal(1.0 / mach, 0, 1)) * 180.0) / Math.PI;
+    bowPratio = 1.0 + ((2.0 * CFG.gamma) / (CFG.gamma + 1.0)) * (mach * mach - 1.0);
+    deltaPskPa = (bowPratio - 1.0) * CFG.p1kPa;
+  }
+
+  return {
+    u,
+    xi,
+    s: u * CFG.whipLen,
+    remLenM: (1.0 - u) * CFG.whipLen,
+    muLin,
+    mFlex,
+    mRem,
+    mRemFrac: mRem / mFlex,
+    mRemGrams: mRem * 1000.0,
+    diamMm: diamM * 1000.0,
+    e0,
+    eta,
+    energyJ,
+    lossPct,
+    vTip,
+    vLoop,
+    mach,
+    speedMult: vTip / CFG.v0,
+    tensionN,
+    machAngleDeg,
+    bowPratio,
+    deltaPskPa
+  };
+}
+
+// Deterministic 400-interval trapezoidal integration table for t_real(u) = int ds / V_loop(s)
+const WHIP_T_STEPS = 400;
+const WHIP_T_MAX_U = 0.990;
+const WHIP_T_TABLE = (() => {
+  const arr = new Float64Array(WHIP_T_STEPS + 1);
+  const du = WHIP_T_MAX_U / WHIP_T_STEPS;
+  const ds = CFG.whipLen * du;
+  let prevInvV = 1.0 / evalWhipPhysics(0).vLoop;
+  arr[0] = 0.0;
+  for (let i = 1; i <= WHIP_T_STEPS; i++) {
+    const ui = i * du;
+    const invV = 1.0 / evalWhipPhysics(ui).vLoop;
+    arr[i] = arr[i - 1] + 0.5 * (prevInvV + invV) * ds;
+    prevInvV = invV;
+  }
+  return arr;
+})();
+
+function getRealTimeSec(uRaw) {
+  const u = clampVal(uRaw, 0, WHIP_T_MAX_U);
+  const fIdx = (u / WHIP_T_MAX_U) * WHIP_T_STEPS;
+  const i0 = Math.min(WHIP_T_STEPS - 1, Math.floor(fIdx));
+  const frac = fIdx - i0;
+  return lerpVal(WHIP_T_TABLE[i0], WHIP_T_TABLE[i0 + 1], frac);
+}
+
+// Exact sonic crossing position u where M = 1.00 (binary search on monotonic M(u))
+const WHIP_U_SONIC = (() => {
+  let lo = 0.80, hi = 0.99;
+  for (let i = 0; i < 36; i++) {
+    const mid = 0.5 * (lo + hi);
+    if (evalWhipPhysics(mid).mach < 1.0) lo = mid;
+    else hi = mid;
+  }
+  return 0.5 * (lo + hi);
+})();
+
+// Precomputed reference markers & curve samples for telemetry panel
+const WHIP_REF_POS1 = evalWhipPhysics(CFG.uPos1);
+const WHIP_REF_POS2 = evalWhipPhysics(CFG.uPos2);
+const WHIP_REF_SONIC = evalWhipPhysics(WHIP_U_SONIC);
+const WHIP_REF_POS3 = evalWhipPhysics(CFG.uPos3);
+
+const WHIP_SLOWMO = {
+  p1: Math.round(CFG.tRamp1End / Math.max(1e-6, getRealTimeSec(CFG.uPos1))),
+  p2: Math.round((CFG.tRamp2End - CFG.tHold1End) / Math.max(1e-6, getRealTimeSec(CFG.uPos2) - getRealTimeSec(CFG.uPos1))),
+  p3: Math.round((CFG.tRamp3End - CFG.tHold2End) / Math.max(1e-6, getRealTimeSec(CFG.uPos3) - getRealTimeSec(CFG.uPos2)))
+};
+
+const WHIP_CURVE_SAMPLES = (() => {
+  const pts = [];
+  for (let i = 0; i <= 140; i++) {
+    const u = i <= 100 ? (i / 100) * 0.90 : 0.90 + ((i - 100) / 40) * 0.0895;
+    const p = evalWhipPhysics(u);
+    pts.push({ u, mach: p.mach, mPct: p.mRemFrac * 100.0 });
+  }
+  return pts;
+})();
+
+function formatSlowMo(factor) {
+  if (factor >= 1000) {
+    const rounded = Math.round(factor / 100) * 100;
+    return "~" + rounded.toLocaleString("en-US") + "× slower";
+  }
+  return "~" + Math.round(factor) + "× slower";
+}
+
+function getStateAtTime(tRaw) {
+  const t = ((tRaw % CFG.duration) + CFG.duration) % CFG.duration;
+  let u = 0.0;
+  let phase = 1;
+  let holdIdx = -1;
+  let isResetting = false;
+  let slowMoFactor = WHIP_SLOWMO.p1;
+  let transitionPulse = 0.0;
+
+  if (t < CFG.tRamp1End) {
+    u = CFG.uPos1 * (t / CFG.tRamp1End);
+    phase = 1;
+    slowMoFactor = WHIP_SLOWMO.p1;
+  } else if (t < CFG.tHold1End) {
+    u = CFG.uPos1;
+    phase = 1;
+    holdIdx = 0;
+    slowMoFactor = WHIP_SLOWMO.p1;
+    transitionPulse = Math.exp(-Math.pow((t - CFG.tRamp1End) / 0.25, 2));
+  } else if (t < CFG.tRamp2End) {
+    const frac = (t - CFG.tHold1End) / (CFG.tRamp2End - CFG.tHold1End);
+    u = lerpVal(CFG.uPos1, CFG.uPos2, frac);
+    phase = 2;
+    slowMoFactor = WHIP_SLOWMO.p2;
+  } else if (t < CFG.tHold2End) {
+    u = CFG.uPos2;
+    phase = 2;
+    holdIdx = 1;
+    slowMoFactor = WHIP_SLOWMO.p2;
+    transitionPulse = Math.exp(-Math.pow((t - CFG.tRamp2End) / 0.25, 2));
+  } else if (t < CFG.tRamp3End) {
+    const frac = (t - CFG.tHold2End) / (CFG.tRamp3End - CFG.tHold2End);
+    u = lerpVal(CFG.uPos2, CFG.uPos3, frac);
+    phase = 3;
+    slowMoFactor = WHIP_SLOWMO.p3;
+  } else if (t < CFG.tHold3End) {
+    u = CFG.uPos3;
+    phase = 3;
+    holdIdx = 2;
+    slowMoFactor = WHIP_SLOWMO.p3;
+    transitionPulse = Math.exp(-Math.pow((t - CFG.tRamp3End) / 0.28, 2));
+  } else {
+    const frac = smoothStep01((t - CFG.tHold3End) / (CFG.duration - CFG.tHold3End));
+    u = CFG.uPos3 * (1.0 - frac);
+    phase = u >= CFG.uPos2 ? 3 : (u >= CFG.uPos1 ? 2 : 1);
+    isResetting = true;
+    slowMoFactor = u >= CFG.uPos2 ? WHIP_SLOWMO.p3 : (u >= CFG.uPos1 ? WHIP_SLOWMO.p2 : WHIP_SLOWMO.p1);
+  }
+
+  const phys = evalWhipPhysics(u);
+  const tRealSec = getRealTimeSec(u);
+  const regime = phys.mach >= 1.0
+    ? "SUPERSONIC BOOM"
+    : (phys.mach >= 0.45 ? "TRANSONIC" : "SUBSONIC");
+  const sonicFlash = phys.mach >= 1.0 && !isResetting
+    ? Math.exp(-Math.pow((phys.mach - 1.0) / 0.14, 2))
+    : 0.0;
+
+  return {
+    t,
+    phase,
+    holdIdx,
+    isResetting,
+    slowMoFactor,
+    slowMoLabel: formatSlowMo(slowMoFactor),
+    transitionPulse,
+    sonicFlash,
+    tRealSec,
+    tRealMs: tRealSec * 1000.0,
+    regime,
+    u: phys.u,
+    xi: phys.xi,
+    s: phys.s,
+    remLenM: phys.remLenM,
+    muLin: phys.muLin,
+    mFlex: phys.mFlex,
+    mRem: phys.mRem,
+    mRemFrac: phys.mRemFrac,
+    mRemGrams: phys.mRemGrams,
+    diamMm: phys.diamMm,
+    e0: phys.e0,
+    eta: phys.eta,
+    energyJ: phys.energyJ,
+    lossPct: phys.lossPct,
+    vTip: phys.vTip,
+    vLoop: phys.vLoop,
+    M: phys.mach,
+    mach: phys.mach,
+    speedMult: phys.speedMult,
+    tensionN: phys.tensionN,
+    machAngleDeg: phys.machAngleDeg,
+    bowPratio: phys.bowPratio,
+    deltaPskPa: phys.deltaPskPa
+  };
+}
+// --- [END OF PART 1/4 — paste Part 2/4 immediately below] ---
+// === ZONE 3: EPISODE MODULE — LAB-039-01 (PART 2/4) ===
+
+function drawClampedText(text, x, y, startPx, minPx, color, align, maxW, weight, fontFamily) {
+  const fam = fontFamily || SERIF;
+  const w = weight || "400";
+  let px = startPx;
+  ctx.save();
+  ctx.font = w + " " + px + "px " + fam;
+  while (px > minPx && ctx.measureText(text).width > maxW) {
+    px -= 0.5;
+    ctx.font = w + " " + px + "px " + fam;
+  }
+  ctx.textAlign = align || "left";
+  ctx.textBaseline = "middle";
+  ctx.fillStyle = color;
+  ctx.fillText(text, x, y);
+  ctx.restore();
+}
+
+function drawRoundedRectPath(x, y, w, h, r) {
+  const rr = Math.min(r, w * 0.5, h * 0.5);
+  ctx.beginPath();
+  ctx.moveTo(x + rr, y);
+  ctx.lineTo(x + w - rr, y);
+  ctx.quadraticCurveTo(x + w, y, x + w, y + rr);
+  ctx.lineTo(x + w, y + h - rr);
+  ctx.quadraticCurveTo(x + w, y + h, x + w - rr, y + h);
+  ctx.lineTo(x + rr, y + h);
+  ctx.quadraticCurveTo(x, y + h, x, y + h - rr);
+  ctx.lineTo(x, y + rr);
+  ctx.quadraticCurveTo(x, y, x + rr, y);
+  ctx.closePath();
+}
+
+// Compute tapered ribbon polyline points for one branch & overlay proportional diamond braid hatch
+// === PATCH 1/3: MOTOR 3D CAD (REEMPLAZA drawBraidedSegment) ===
+const v3Sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+const v3Add = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
+const v3Scale = (a, s) => [a[0] * s, a[1] * s, a[2] * s];
+const v3Dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const v3Cross = (a, b) => [
+  a[1] * b[2] - a[2] * b[1],
+  a[2] * b[0] - a[0] * b[2],
+  a[0] * b[1] - a[1] * b[0]
+];
+const v3Norm = (a) => {
+  const m = Math.hypot(a[0], a[1], a[2]) || 1;
+  return [a[0] / m, a[1] / m, a[2] / m];
+};
+
+// Right-handed 3D camera (+X right, +Y up, +Z toward viewer)
+function makeCam3D(originX, originY, az, el, camDist, scale) {
+  const ca = Math.cos(az), sa = Math.sin(az);
+  const ce = Math.cos(el), se = Math.sin(el);
+  const D = [sa * ce, se, ca * ce];           // points toward camera
+  const R = [ca, 0, -sa];                     // screen right
+  const U = [-sa * se, ce, -ca * se];         // screen up
+  return {
+    originX, originY, D, R, U, camDist, scale,
+    proj(p) {
+      const rx = v3Dot(p, R);
+      const ry = v3Dot(p, U);
+      const depth = v3Dot(p, D);
+      const persp = camDist / Math.max(120, camDist - depth);
+      return {
+        x: originX + rx * scale * persp,
+        y: originY - ry * scale * persp,
+        depth,
+        persp
+      };
+    }
+  };
+}
+
+const LIGHT_KEY = v3Norm([-0.34, 0.78, 0.53]);
+const LIGHT_RIM = v3Norm([0.55, -0.14, -0.82]);
+
+function shadeSurfaceRGB(base, n, viewDir, specPow, specStr, alpha) {
+  const ndl = Math.max(0, v3Dot(n, LIGHT_KEY));
+  const rim = Math.max(0, v3Dot(n, LIGHT_RIM));
+  const H = v3Norm(v3Add(LIGHT_KEY, viewDir));
+  const spec = specStr * Math.pow(Math.max(0, v3Dot(n, H)), specPow);
+  const lum = 0.30 + 0.62 * ndl + 0.16 * rim;
+  const r = clampVal(Math.round(base[0] * lum + 255 * spec), 0, 255);
+  const g = clampVal(Math.round(base[1] * lum + 250 * spec), 0, 255);
+  const b = clampVal(Math.round(base[2] * lum + 240 * spec), 0, 255);
+  return alpha === undefined
+    ? "rgb(" + r + "," + g + "," + b + ")"
+    : "rgba(" + r + "," + g + "," + b + "," + alpha.toFixed(3) + ")";
+}
+
+// Parallel-transport (Bishop) frame so braided cross-sections never twist around the hairpin
+function buildBishopFrame(pts) {
+  const n = pts.length;
+  const T = new Array(n);
+  const N = new Array(n);
+  const B = new Array(n);
+  for (let i = 0; i < n; i++) {
+    const p0 = pts[Math.max(0, i - 1)];
+    const p1 = pts[Math.min(n - 1, i + 1)];
+    T[i] = v3Norm(v3Sub(p1, p0));
+  }
+  const ref0 = Math.abs(v3Dot(T[0], [0, 0, 1])) < 0.88 ? [0, 0, 1] : [0, 1, 0];
+  N[0] = v3Norm(v3Cross(T[0], ref0));
+  B[0] = v3Norm(v3Cross(T[0], N[0]));
+  for (let i = 1; i < n; i++) {
+    const d = v3Dot(N[i - 1], T[i]);
+    let nx = v3Sub(N[i - 1], v3Scale(T[i], d));
+    const len = Math.hypot(nx[0], nx[1], nx[2]);
+    if (len < 1e-4) {
+      const alt = Math.abs(v3Dot(T[i], [0, 0, 1])) < 0.88 ? [0, 0, 1] : [0, 1, 0];
+      nx = v3Cross(T[i], alt);
+    }
+    N[i] = v3Norm(nx);
+    B[i] = v3Norm(v3Cross(T[i], N[i]));
+  }
+  return { T, N, B };
+}
+
+// Push depth-sorted 3D braided tube quads + optional splice/cut-face caps
+function pushTube3D(queue, cam, samples, nSegs, opts) {
+  if (samples.length < 2) return;
+  const pts = samples.map((s) => s.p);
+  const fr = buildBishopFrame(pts);
+  const rings = [];
+  const norms = [];
+  const projRings = [];
+
+  for (let i = 0; i < samples.length; i++) {
+    const r = samples[i].r;
+    const p = samples[i].p;
+    const Ni = fr.N[i];
+    const Bi = fr.B[i];
+    const rArr = [];
+    const nArr = [];
+    const pArr = [];
+    for (let j = 0; j < nSegs; j++) {
+      const th = (j / nSegs) * Math.PI * 2;
+      const c = Math.cos(th), sn = Math.sin(th);
+      const nrm = [Ni[0] * c + Bi[0] * sn, Ni[1] * c + Bi[1] * sn, Ni[2] * c + Bi[2] * sn];
+      const vtx = [p[0] + nrm[0] * r, p[1] + nrm[1] * r, p[2] + nrm[2] * r];
+      nArr.push(nrm);
+      rArr.push(vtx);
+      pArr.push(cam.proj(vtx));
+    }
+    rings.push(rArr);
+    norms.push(nArr);
+    projRings.push(pArr);
+  }
+
+  const baseCol = opts.baseRGB;
+  const valleyCol = opts.valleyRGB;
+  const braidFreq = opts.braidFreq || 0.22;
+  const specPow = opts.specPow || 26;
+  const specStr = opts.specStr || 0.34;
+  const strokeWeave = !!opts.strokeWeave;
+  const edgeAlpha = opts.edgeAlpha || 0.24;
+
+  for (let i = 0; i < samples.length - 1; i++) {
+    const arcMid = 0.5 * ((samples[i].arcS || 0) + (samples[i + 1].arcS || 0));
+    for (let j = 0; j < nSegs; j++) {
+      const jn = (j + 1) % nSegs;
+      const n00 = norms[i][j], n01 = norms[i][jn], n11 = norms[i + 1][jn], n10 = norms[i + 1][j];
+      const nf = v3Norm([
+        n00[0] + n01[0] + n11[0] + n10[0],
+        n00[1] + n01[1] + n11[1] + n10[1],
+        n00[2] + n01[2] + n11[2] + n10[2]
+      ]);
+      if (v3Dot(nf, cam.D) < -0.22) continue;
+
+      const q0 = projRings[i][j], q1 = projRings[i][jn], q2 = projRings[i + 1][jn], q3 = projRings[i + 1][j];
+      const depth = 0.25 * (q0.depth + q1.depth + q2.depth + q3.depth);
+
+      // Interwoven diamond-plait albedo modulation wrapped around 3D cylinder
+      const thMid = ((j + 0.5) / nSegs) * Math.PI * 2;
+      const wA = Math.sin(arcMid * braidFreq + thMid * 4.0);
+      const wB = Math.sin(arcMid * braidFreq - thMid * 4.0);
+      const strandMix = 0.5 + 0.5 * (wA * wB);
+      const matRGB = [
+        lerpVal(valleyCol[0], baseCol[0], strandMix),
+        lerpVal(valleyCol[1], baseCol[1], strandMix),
+        lerpVal(valleyCol[2], baseCol[2], strandMix)
+      ];
+      const fill = shadeSurfaceRGB(matRGB, nf, cam.D, specPow, specStr);
+
+      // Subtle rim darkening at grazing silhouette edges for strong CAD form reading
+      const rimEdge = clampVal(1.0 - Math.abs(v3Dot(nf, cam.D)), 0, 1);
+      const isSilhouette = rimEdge > 0.72;
+
+      queue.push({
+        z: depth,
+        draw() {
+          ctx.beginPath();
+          ctx.moveTo(q0.x, q0.y);
+          ctx.lineTo(q1.x, q1.y);
+          ctx.lineTo(q2.x, q2.y);
+          ctx.lineTo(q3.x, q3.y);
+          ctx.closePath();
+          ctx.fillStyle = fill;
+          ctx.fill();
+          ctx.strokeStyle = isSilhouette ? "rgba(22,24,26," + (edgeAlpha + 0.30).toFixed(2) + ")" : fill;
+          ctx.lineWidth = isSilhouette ? 0.9 : 0.65;
+          ctx.stroke();
+          if (strokeWeave && ((i + j) % 2 === 0)) {
+            ctx.beginPath();
+            ctx.moveTo(q0.x, q0.y);
+            ctx.lineTo(q2.x, q2.y);
+            ctx.strokeStyle = "rgba(22,24,26," + edgeAlpha.toFixed(2) + ")";
+            ctx.lineWidth = 0.65;
+            ctx.stroke();
+          }
+        }
+      });
+    }
+  }
+
+  // Optional 3D braided cutaway end-cap (shows outer plait + inner core)
+  if (opts.capStart) {
+    const pCap = projRings[0];
+    const center = cam.proj(samples[0].p);
+    queue.push({
+      z: center.depth + 0.2,
+      draw() {
+        ctx.save();
+        ctx.beginPath();
+        pCap.forEach((pt, idx) => idx === 0 ? ctx.moveTo(pt.x, pt.y) : ctx.lineTo(pt.x, pt.y));
+        ctx.closePath();
+        ctx.fillStyle = "#47321F";
+        ctx.fill();
+        ctx.strokeStyle = INK;
+        ctx.lineWidth = 1.2;
+        ctx.stroke();
+        ctx.beginPath();
+        pCap.forEach((pt, idx) => {
+          const ix = lerpVal(center.x, pt.x, 0.48);
+          const iy = lerpVal(center.y, pt.y, 0.48);
+          if (idx === 0) ctx.moveTo(ix, iy);
+          else ctx.lineTo(ix, iy);
+        });
+        ctx.closePath();
+        ctx.fillStyle = "#2A241E";
+        ctx.fill();
+        ctx.restore();
+      }
+    });
+  }
+}
+
+function pushQuad3D(queue, cam, pts3, baseRGB, specPow, specStr, strokeCol, strokeW, alpha) {
+  const e1 = v3Sub(pts3[1], pts3[0]);
+  const e2 = v3Sub(pts3[3], pts3[0]);
+  const nRaw = v3Norm(v3Cross(e1, e2));
+  const nf = v3Dot(nRaw, cam.D) >= 0 ? nRaw : v3Scale(nRaw, -1);
+  const ps = pts3.map((p) => cam.proj(p));
+  const depth = ps.reduce((acc, q) => acc + q.depth, 0) / ps.length;
+  const fill = shadeSurfaceRGB(baseRGB, nf, cam.D, specPow || 18, specStr || 0.22, alpha);
+  queue.push({
+    z: depth,
+    draw() {
+      ctx.beginPath();
+      ps.forEach((q, idx) => idx === 0 ? ctx.moveTo(q.x, q.y) : ctx.lineTo(q.x, q.y));
+      ctx.closePath();
+      ctx.fillStyle = fill;
+      ctx.fill();
+      if (strokeCol && strokeW > 0) {
+        ctx.strokeStyle = strokeCol;
+        ctx.lineWidth = strokeW;
+        ctx.lineJoin = "round";
+        ctx.stroke();
+      }
+    }
+  });
+}
+
+function pushBox3D(queue, cam, x0, x1, y0, y1, z0, z1, baseRGB, strokeCol, strokeW) {
+  const faces = [
+    [[x0, y1, z0], [x1, y1, z0], [x1, y1, z1], [x0, y1, z1]], // top
+    [[x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1]], // front
+    [[x1, y0, z0], [x1, y0, z1], [x1, y1, z1], [x1, y1, z0]], // right
+    [[x0, y0, z0], [x0, y1, z0], [x0, y1, z1], [x0, y0, z1]]  // left
+  ];
+  for (const f of faces) {
+    pushQuad3D(queue, cam, f, baseRGB, 24, 0.28, strokeCol || INK, strokeW || 1.15);
+  }
+}
+
+function drawCastShadow3D(cam, pts3, radii, floorY, alpha, colorRGB) {
+  if (pts3.length < 2) return;
+  const col = colorRGB || "30,26,22";
+  ctx.save();
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
+  for (let pass = 0; pass < 2; pass++) {
+    ctx.strokeStyle = "rgba(" + col + "," + (pass === 0 ? alpha * 0.42 : alpha).toFixed(3) + ")";
+    for (let i = 0; i < pts3.length - 1; i++) {
+      const a = pts3[i], b = pts3[i + 1];
+      const da = Math.max(0, a[1] - floorY);
+      const db = Math.max(0, b[1] - floorY);
+      // Offset slightly away from upper-front-left key light
+      const pa = cam.proj([a[0] + da * 0.20, floorY, a[2] - da * 0.16]);
+      const pb = cam.proj([b[0] + db * 0.20, floorY, b[2] - db * 0.16]);
+      const rAvg = 0.5 * (radii[i] + radii[i + 1]) * cam.scale * 0.5 * (pa.persp + pb.persp);
+      ctx.lineWidth = Math.max(1.8, rAvg * (pass === 0 ? 3.1 : 1.75) + (da + db) * 0.045);
+      ctx.beginPath();
+      ctx.moveTo(pa.x, pa.y);
+      ctx.lineTo(pb.x, pb.y);
+      ctx.stroke();
+    }
+  }
+  ctx.restore();
+}
+
+function drawArrow3D(cam, p0, p1, color, lw, head, halo) {
+  const a = cam.proj(p0);
+  const b = cam.proj(p1);
+  if (halo) {
+    drawArrow(a.x, a.y, b.x, b.y, "rgba(255,255,255,0.88)", lw + 2.6, head + 1.8);
+  }
+  drawArrow(a.x, a.y, b.x, b.y, color, lw, head);
+}
+
+function flushQueue3D(queue) {
+  queue.sort((a, b) => a.z - b.z);
+  for (let i = 0; i < queue.length; i++) queue[i].draw();
+}
+// === END PATCH 1/3 ===
+
+
+// Safely consume ZONE 2's getExternalTangents regardless of returned tuple/object convention
+function drawOpticalTangentsSafe(x1, y1, r1, x2, y2, r2, accentColor, pulseAlpha) {
+  let segments = [];
+  if (typeof getExternalTangents === "function") {
+    const raw = getExternalTangents(x1, y1, r1, x2, y2, r2);
+    if (Array.isArray(raw)) {
+      for (const tg of raw) {
+        if (!tg) continue;
+        const ax = tg.x1 !== undefined ? tg.x1 : (tg.a ? tg.a.x : (tg[0] ? tg[0].x : NaN));
+        const ay = tg.y1 !== undefined ? tg.y1 : (tg.a ? tg.a.y : (tg[0] ? tg[0].y : NaN));
+        const bx = tg.x2 !== undefined ? tg.x2 : (tg.b ? tg.b.x : (tg[1] ? tg[1].x : NaN));
+        const by = tg.y2 !== undefined ? tg.y2 : (tg.b ? tg.b.y : (tg[1] ? tg[1].y : NaN));
+        if (Number.isFinite(ax) && Number.isFinite(ay) && Number.isFinite(bx) && Number.isFinite(by)) {
+          segments.push({ ax, ay, bx, by });
+        }
+      }
+    }
+  }
+  // Geometric guard if signature differed
+  if (segments.length < 2) {
+    const dx = x2 - x1;
+    const dy = y2 - y1;
+    const dist = Math.hypot(dx, dy);
+    if (dist > Math.abs(r2 - r1) + 1e-3) {
+      const base = Math.atan2(dy, dx);
+      const phi = Math.acos(clampVal((r1 - r2) / dist, -1, 1));
+      segments = [base + phi, base - phi].map((ang) => ({
+        ax: x1 + r1 * Math.cos(ang),
+        ay: y1 + r1 * Math.sin(ang),
+        bx: x2 + r2 * Math.cos(ang),
+        by: y2 + r2 * Math.sin(ang)
+      }));
+    }
+  }
+
+  ctx.save();
+  ctx.setLineDash([7, 6]);
+  ctx.strokeStyle = pulseAlpha > 0.15 ? accentColor : MUTED;
+  ctx.globalAlpha = 0.45 + 0.35 * pulseAlpha;
+  ctx.lineWidth = 1.65;
+  for (const seg of segments) {
+    ctx.beginPath();
+    ctx.moveTo(seg.ax, seg.ay);
+    ctx.lineTo(seg.bx, seg.by);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+// === BAND 2: MACRO SIDE VIEW (y = 255..460, whip x = 152..648, telemetry x = 708..945) ===
+// === PATCH 1/3: MANO 3D + MANGO TRENZADO + MACRO VIEW 3D (REEMPLAZA renderMacroView) ===
+function pushSphere3D(queue, cam, center, r, baseRGB, specPow, specStr, strokeCol, strokeW) {
+  const c2 = cam.proj(center);
+  const rPx = Math.max(0.8, r * cam.scale * c2.persp);
+  const litHi = shadeSurfaceRGB(baseRGB, LIGHT_KEY, cam.D, specPow || 22, specStr || 0.28);
+  const litMid = shadeSurfaceRGB(baseRGB, v3Norm([0, 0.25, 1]), cam.D, 10, 0.08);
+  const litSh = shadeSurfaceRGB(baseRGB, [-LIGHT_KEY[0], -LIGHT_KEY[1], -0.2], cam.D, 10, 0.0);
+  queue.push({
+    z: c2.depth,
+    draw() {
+      ctx.save();
+      const g = ctx.createRadialGradient(
+        c2.x - rPx * 0.30, c2.y - rPx * 0.32, rPx * 0.08,
+        c2.x, c2.y, rPx
+      );
+      g.addColorStop(0.0, litHi);
+      g.addColorStop(0.58, litMid);
+      g.addColorStop(1.0, litSh);
+      ctx.beginPath();
+      ctx.arc(c2.x, c2.y, rPx, 0, Math.PI * 2);
+      ctx.fillStyle = g;
+      ctx.fill();
+      if (strokeCol && strokeW > 0) {
+        ctx.strokeStyle = strokeCol;
+        ctx.lineWidth = strokeW;
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+  });
+}
+
+// Anatomically true 3D gripping RIGHT hand — dorsal/posterior view (knuckles facing camera)
+// Rigid right-handed mapping from reference fist (no mirror): +l -> index/thumb/collar, -l -> pinky/pommel, -v -> knuckles
+function pushHandAndHandle3D(queue, cam, state, xStart) {
+  const snapT = smoothStep01(state.u / 0.28);
+  const followRipple = (state.u > 0.14 && state.u < 0.72 && !state.isResetting)
+    ? Math.sin((state.u - 0.14) * 18.0) * 0.040 * Math.exp(-(state.u - 0.14) * 4.2)
+    : 0;
+  const recoilNorm = (state.M >= 1.0 && !state.isResetting)
+    ? smoothStep01((state.M - 1.0) / 0.35)
+    : 0;
+  const recoilShake = (state.M >= 1.0 && !state.isResetting && state.holdIdx === -1)
+    ? Math.sin(state.t * 32.0) * 0.018 * recoilNorm
+    : 0;
+
+  // Cocked wrist before flick (1.16 rad ≈ 66.5°, aligned to wrist-snap arc) -> snapped forward (0.38 rad ≈ 21.8°)
+  const handlePitch = lerpVal(1.16, 0.38, snapT) + followRipple + 0.08 * recoilNorm + recoilShake;
+  const Uh = [Math.cos(handlePitch), Math.sin(handlePitch), 0];   // pommel (-l, pinky) -> collar (+l, index/thumb)
+  const Vh = [-Math.sin(handlePitch), Math.cos(handlePitch), 0];  // toward wrist (+v) / knuckles (-v)
+  const Wh = [0, 0, 1];                                           // toward camera (+Z, back of right hand)
+
+  const gripCenter = [
+    xStart - 0.15 - 0.020 * (1 - snapT) - 0.026 * recoilNorm,
+    0.165 + 0.015 * (1 - snapT) + 0.012 * recoilNorm,
+    0.012
+  ];
+
+  const toW = (l, v, w = 0) => [
+    gripCenter[0] + Uh[0] * l + Vh[0] * v + Wh[0] * w,
+    gripCenter[1] + Uh[1] * l + Vh[1] * v + Wh[1] * w,
+    gripCenter[2] + Uh[2] * l + Vh[2] * v + Wh[2] * w
+  ];
+
+  const pPommel = toW(-0.148, 0, 0);
+  const pCollar = toW(+0.155, 0, 0);
+  const pCollarIn = toW(+0.140, 0, 0);
+
+  // 1) Braided bullwhip handle (pommel knot + leather shaft + lanyard + bolster + brass ferrule + socket)
+  const handleShaft = [];
+  for (let i = 0; i <= 10; i++) {
+    const l = lerpVal(-0.132, 0.106, i / 10);
+    const r = lerpVal(0.024, 0.0275, Math.abs(l) / 0.132);
+    handleShaft.push({ p: toW(l, 0, 0), r, arcS: l + 0.132 });
+  }
+  pushTube3D(queue, cam, handleShaft, 12, {
+    baseRGB: [110, 68, 40], valleyRGB: [52, 30, 16], braidFreq: 145, specPow: 28, specStr: 0.34, strokeWeave: true, edgeAlpha: 0.24
+  });
+
+  // Pommel Turk's head knot
+  pushTube3D(queue, cam, [
+    { p: toW(-0.154, 0, 0), r: 0.025, arcS: 0 },
+    { p: toW(-0.138, 0, 0), r: 0.034, arcS: 0.016 },
+    { p: toW(-0.122, 0, 0), r: 0.027, arcS: 0.032 }
+  ], 12, { baseRGB: [218, 160, 38], valleyRGB: [126, 80, 20], braidFreq: 185, specPow: 34, specStr: 0.42, strokeWeave: true, edgeAlpha: 0.26 });
+
+  // Hanging leather lanyard loop
+  const lanSwing = lerpVal(-0.042, 0.024, snapT) + 0.018 * recoilNorm;
+  const lanyard = [];
+  for (let i = 0; i <= 8; i++) {
+    const f = i / 8;
+    const th = f * Math.PI * 2;
+    const lx = pPommel[0] - 0.014 + Math.sin(th) * 0.014 + (0.5 - 0.5 * Math.cos(th)) * lanSwing;
+    const ly = Math.max(0.016, pPommel[1] - (0.5 - 0.5 * Math.cos(th)) * 0.058);
+    const lz = pPommel[2] + Math.sin(th) * 0.016;
+    lanyard.push({ p: [lx, ly, lz], r: 0.0058, arcS: f * 0.14 });
+  }
+  pushTube3D(queue, cam, lanyard, 8, {
+    baseRGB: [108, 66, 38], valleyRGB: [50, 28, 16], braidFreq: 120, specPow: 20, specStr: 0.22, edgeAlpha: 0.26
+  });
+
+  // Upper bolster knot + brass ferrule + socket
+  pushTube3D(queue, cam, [
+    { p: toW(0.084, 0, 0), r: 0.028, arcS: 0 },
+    { p: toW(0.102, 0, 0), r: 0.035, arcS: 0.018 },
+    { p: toW(0.118, 0, 0), r: 0.029, arcS: 0.036 }
+  ], 12, { baseRGB: [226, 168, 42], valleyRGB: [130, 82, 22], braidFreq: 185, specPow: 34, specStr: 0.44, strokeWeave: true, edgeAlpha: 0.24 });
+
+  pushTube3D(queue, cam, [
+    { p: toW(0.118, 0, 0), r: 0.027, arcS: 0 },
+    { p: toW(0.136, 0, 0), r: 0.026, arcS: 0.018 }
+  ], 12, { baseRGB: [216, 190, 128], valleyRGB: [164, 134, 78], braidFreq: 20, specPow: 54, specStr: 0.65, strokeWeave: false, edgeAlpha: 0.26 });
+
+  pushTube3D(queue, cam, [
+    { p: toW(0.136, 0, 0), r: 0.024, arcS: 0 },
+    { p: pCollar, r: 0.021, arcS: 0.020 }
+  ], 10, { baseRGB: [122, 84, 52], valleyRGB: [62, 42, 26], braidFreq: 90, specPow: 24, specStr: 0.28, strokeWeave: true, edgeAlpha: 0.22 });
+
+  // 2) Projection & hinged forearm wrist frame (forearm enters from left; hand pivots clockwise on snap)
+  const gripDepth = cam.proj(gripCenter).depth;
+  const cMid = toW(-0.002, 0.068, 0.012);
+  const fxRaw = -0.992;
+  const fyRaw = lerpVal(-0.14, 0.00, snapT);
+  const fNorm = Math.hypot(fxRaw, fyRaw) || 1;
+  const wDir = [fxRaw / fNorm, fyRaw / fNorm, 0];
+  const wUp = [wDir[1], -wDir[0], 0]; // radial/top side (+1) when wDir points left
+  const wLen = 0.130;
+  const wHw = 0.040;
+
+  const P = (l, v, w = 0) => cam.proj(toW(l, v, w));
+  const Pw = (t, sRad, wOff = 0.012) => {
+    const pCarp = toW(lerpVal(-0.048, 0.044, 0.5 * (sRad + 1.0)), 0.066, wOff);
+    const pEnd = [
+      cMid[0] + wDir[0] * wLen + wUp[0] * (sRad * wHw),
+      cMid[1] + wDir[1] * wLen + wUp[1] * (sRad * wHw),
+      cMid[2] + (wOff - 0.012)
+    ];
+    return cam.proj([
+      lerpVal(pCarp[0], pEnd[0], t),
+      lerpVal(pCarp[1], pEnd[1], t),
+      lerpVal(pCarp[2], pEnd[2], t)
+    ]);
+  };
+  const PwCap = () => cam.proj([
+    cMid[0] + wDir[0] * (wLen + 0.015),
+    cMid[1] + wDir[1] * (wLen + 0.015),
+    cMid[2]
+  ]);
+
+  const mvPt = (p) => ctx.moveTo(p.x, p.y);
+  const lnPt = (p) => ctx.lineTo(p.x, p.y);
+  const qdPt = (p1, p2) => ctx.quadraticCurveTo(p1.x, p1.y, p2.x, p2.y);
+  const cvPt = (p1, p2, p3) => ctx.bezierCurveTo(p1.x, p1.y, p2.x, p2.y, p3.x, p3.y);
+
+  const linG = (l0, v0, w0, l1, v1, w1, stops) => {
+    const a = P(l0, v0, w0), b = P(l1, v1, w1);
+    const g = ctx.createLinearGradient(a.x, a.y, b.x, b.y);
+    for (let i = 0; i < stops.length; i++) g.addColorStop(stops[i][0], stops[i][1]);
+    return g;
+  };
+  const radG = (l, v, w, rWorld, stops) => {
+    const c = P(l, v, w);
+    const r = Math.max(0.6, rWorld * cam.scale * c.persp);
+    const g = ctx.createRadialGradient(c.x, c.y, r * 0.06, c.x, c.y, r);
+    for (let i = 0; i < stops.length; i++) g.addColorStop(stops[i][0], stops[i][1]);
+    return g;
+  };
+
+  // Back layer (strictly behind handle): subtle curled fingers & thumb distal wrap on far (-Z) side
+  queue.push({
+    z: gripDepth - 0.12,
+    draw() {
+      ctx.save();
+      ctx.lineJoin = "round";
+      ctx.lineCap = "round";
+
+      // Far-side curled finger shadows peeking behind knuckle rim (-Vh)
+      ctx.beginPath();
+      mvPt(P(-0.056, -0.022, -0.020));
+      qdPt(P(-0.020, -0.044, -0.022), P(0.018, -0.048, -0.022));
+      qdPt(P(0.056, -0.044, -0.020), P(0.066, -0.018, -0.018));
+      lnPt(P(0.058, 0.012, -0.016));
+      lnPt(P(-0.054, 0.010, -0.016));
+      ctx.closePath();
+      ctx.fillStyle = "#8C5438";
+      ctx.fill();
+
+      // Far-side thumb wrap hugging behind radial side of shaft near bolster
+      ctx.beginPath();
+      mvPt(P(0.054, 0.012, -0.016));
+      cvPt(P(0.072, 0.018, -0.016), P(0.084, 0.004, -0.018), P(0.082, -0.016, -0.018));
+      cvPt(P(0.078, -0.028, -0.018), P(0.064, -0.028, -0.018), P(0.054, -0.018, -0.016));
+      ctx.closePath();
+      ctx.fillStyle = "#7D482E";
+      ctx.fill();
+      ctx.strokeStyle = "rgba(58, 30, 16, 0.55)";
+      ctx.lineWidth = 0.5;
+      ctx.stroke();
+
+      ctx.restore();
+    }
+  });
+
+  // Contact AO right on the leather handle edges where the fist closes over the shaft
+  queue.push({
+    z: gripDepth + 0.045,
+    draw() {
+      ctx.save();
+      // Pinky-side exit AO (-l)
+      ctx.beginPath();
+      mvPt(P(-0.072, -0.024, 0.024));
+      lnPt(P(-0.052, -0.024, 0.024));
+      lnPt(P(-0.052, 0.024, 0.024));
+      lnPt(P(-0.072, 0.024, 0.024));
+      ctx.closePath();
+      ctx.fillStyle = "rgba(32, 14, 6, 0.34)";
+      ctx.fill();
+
+      // Radial/thumb-side exit AO (+l) just below bolster
+      ctx.beginPath();
+      mvPt(P(0.058, -0.024, 0.024));
+      lnPt(P(0.082, -0.024, 0.024));
+      lnPt(P(0.082, 0.024, 0.024));
+      lnPt(P(0.058, 0.024, 0.024));
+      ctx.closePath();
+      ctx.fillStyle = "rgba(32, 14, 6, 0.30)";
+      ctx.fill();
+      ctx.restore();
+    }
+  });
+
+  // Front layer (strictly in front of handle): posterior/dorsal surface of RIGHT hand
+  queue.push({
+    z: gripDepth + 0.12,
+    draw() {
+      ctx.save();
+      ctx.lineJoin = "round";
+      ctx.lineCap = "round";
+
+      const traceDorsalHand = () => {
+        ctx.beginPath();
+        // Ulnar wrist border rising to ulnar styloid bump (pinky side, -l)
+        mvPt(Pw(1.0, -1.0));
+        qdPt(Pw(0.45, -0.92), P(-0.052, 0.072, 0.014));
+        // Hypothenar / 5th metacarpal edge rising to pinky knuckle
+        cvPt(P(-0.060, 0.040, 0.018), P(-0.064, 0.002, 0.022), P(-0.061, -0.028, 0.024));
+        // Four sculpted MCP knuckles (pinky -> ring -> middle tallest -> index)
+        qdPt(P(-0.050, -0.046, 0.028), P(-0.034, -0.036, 0.028)); // pinky
+        qdPt(P(-0.018, -0.054, 0.031), P(-0.002, -0.042, 0.030)); // ring
+        qdPt(P(+0.015, -0.060, 0.033), P(+0.032, -0.046, 0.031)); // middle (tallest crest)
+        qdPt(P(+0.049, -0.056, 0.030), P(+0.062, -0.036, 0.026)); // index
+        // Radial thumb bulge peeking alongside index/collar edge
+        cvPt(P(+0.070, -0.028, 0.023), P(+0.078, -0.018, 0.019), P(+0.078, -0.002, 0.018));
+        cvPt(P(+0.076, +0.016, 0.018), P(+0.064, +0.032, 0.017), P(+0.052, +0.050, 0.015));
+        // Snuffbox dip to radial carpal border -> forearm stub
+        qdPt(P(+0.048, +0.060, 0.014), Pw(0.0, 1.0));
+        qdPt(Pw(0.45, 0.94), Pw(1.0, 1.0));
+        // Smooth bare rounded wrist cap
+        qdPt(PwCap(), Pw(1.0, -1.0));
+        ctx.closePath();
+      };
+
+      // Base warm directional skin gradient (lit radial/knuckle crest -> warm mid -> shaded ulnar/wrist)
+      traceDorsalHand();
+      ctx.fillStyle = linG(0.046, -0.048, 0.032, -0.056, 0.088, 0.012, [
+        [0.00, "#F2C8A8"],
+        [0.34, "#DF9E76"],
+        [0.72, "#C07C56"],
+        [1.00, "#965A3B"]
+      ]);
+      ctx.fill();
+
+      // All internal anatomical shading strictly clipped inside dorsal hand contour
+      ctx.save();
+      traceDorsalHand();
+      ctx.clip();
+
+      // Soft cylindrical cross-shading across dorsal surface & wrist
+      ctx.fillStyle = linG(0.060, 0.036, 0.024, -0.060, 0.036, 0.020, [
+        [0.00, "rgba(255, 226, 200, 0.20)"],
+        [0.26, "rgba(255, 226, 200, 0.06)"],
+        [0.64, "rgba(96, 48, 26, 0.08)"],
+        [1.00, "rgba(68, 32, 16, 0.26)"]
+      ]);
+      ctx.fillRect(0, 0, 1080, 1920);
+
+      // Subtle roll-off shadow on foreshortened curled proximal phalanges wrapping over far edge of shaft
+      ctx.beginPath();
+      mvPt(P(-0.066, -0.028, 0.024));
+      lnPt(P(0.068, -0.038, 0.026));
+      lnPt(P(0.068, -0.068, 0.026));
+      lnPt(P(-0.066, -0.060, 0.024));
+      ctx.closePath();
+      ctx.fillStyle = "rgba(74, 34, 18, 0.24)";
+      ctx.fill();
+
+      // Three soft inter-digital cleft shadows between knuckles
+      ctx.strokeStyle = "rgba(86, 42, 24, 0.38)";
+      ctx.lineWidth = 0.56;
+      [
+        { l: -0.034, v0: -0.026, v1: -0.044 }, // pinky-ring
+        { l: -0.002, v0: -0.030, v1: -0.052 }, // ring-middle
+        { l:  0.032, v0: -0.032, v1: -0.054 }  // middle-index
+      ].forEach((cl) => {
+        ctx.beginPath();
+        mvPt(P(cl.l, cl.v0, 0.031));
+        lnPt(P(cl.l, cl.v1, 0.031));
+        ctx.stroke();
+      });
+
+      // Four converging dorsal extensor tendons (metacarpal ridges matching reference photo)
+      const tendons = [
+        { l0: -0.024, l1: -0.046, v1: -0.026, sRad: -0.58 }, // pinky
+        { l0: -0.008, l1: -0.017, v1: -0.034, sRad: -0.18 }, // ring
+        { l0:  0.008, l1:  0.015, v1: -0.040, sRad:  0.22 }, // middle
+        { l0:  0.024, l1:  0.046, v1: -0.034, sRad:  0.58 }  // index
+      ];
+      for (let i = 0; i < tendons.length; i++) {
+        const td = tendons[i];
+        const pWrist = Pw(0.42, td.sRad, 0.016);
+        const pBase = P(td.l0, 0.054, 0.022);
+        const pKn = P(td.l1, td.v1, 0.031);
+
+        // Shaded valley trough flanking ulnar side of tendon
+        ctx.strokeStyle = "rgba(104, 52, 28, 0.24)";
+        ctx.lineWidth = 0.72;
+        ctx.beginPath();
+        mvPt(Pw(0.42, td.sRad - 0.11, 0.016));
+        qdPt(P(td.l0 - 0.005, 0.048, 0.022), P(td.l1 - 0.004, td.v1 + 0.002, 0.030));
+        ctx.stroke();
+
+        // Warm lit tendon crest
+        ctx.strokeStyle = "rgba(255, 228, 206, 0.30)";
+        ctx.lineWidth = 0.62;
+        ctx.beginPath();
+        mvPt(pWrist);
+        qdPt(pBase, pKn);
+        ctx.stroke();
+      }
+
+      // Warm subcutaneous knuckle blush + crest highlights on the 4 MCP domes
+      const knuckles = [
+        { l: -0.047, v: -0.032, r: 0.014, a: 0.18 },
+        { l: -0.017, v: -0.038, r: 0.016, a: 0.22 },
+        { l:  0.015, v: -0.043, r: 0.018, a: 0.24 },
+        { l:  0.047, v: -0.038, r: 0.016, a: 0.22 }
+      ];
+      for (let i = 0; i < knuckles.length; i++) {
+        const kn = knuckles[i];
+        ctx.fillStyle = radG(kn.l, kn.v, 0.032, kn.r, [
+          [0.0, "rgba(198, 98, 76, " + kn.a.toFixed(2) + ")"],
+          [1.0, "rgba(198, 98, 76, 0.00)"]
+        ]);
+        ctx.fillRect(0, 0, 1080, 1920);
+        ctx.fillStyle = radG(kn.l + 0.002, kn.v + 0.005, 0.033, kn.r * 0.62, [
+          [0.0, "rgba(255, 234, 214, 0.36)"],
+          [1.0, "rgba(255, 234, 214, 0.00)"]
+        ]);
+        ctx.fillRect(0, 0, 1080, 1920);
+      }
+
+      // Anatomical snuffbox / thumb crease separating peeking radial thumb from index metacarpal
+      ctx.strokeStyle = "rgba(92, 48, 28, 0.34)";
+      ctx.lineWidth = 0.56;
+      ctx.beginPath();
+      mvPt(P(0.056, -0.022, 0.025));
+      qdPt(P(0.058, 0.008, 0.021), P(0.046, 0.038, 0.018));
+      ctx.stroke();
+
+      // Subtle highlight along thumb radial ridge
+      ctx.fillStyle = radG(0.069, -0.004, 0.020, 0.015, [
+        [0.0, "rgba(255, 228, 206, 0.28)"],
+        [1.0, "rgba(255, 228, 206, 0.00)"]
+      ]);
+      ctx.fillRect(0, 0, 1080, 1920);
+
+      // Ulnar styloid head bony prominence (pinky side of wrist)
+      ctx.fillStyle = radG(-0.043, 0.068, 0.016, 0.016, [
+        [0.0, "rgba(255, 226, 202, 0.34)"],
+        [1.0, "rgba(255, 226, 202, 0.00)"]
+      ]);
+      ctx.fillRect(0, 0, 1080, 1920);
+      ctx.strokeStyle = "rgba(92, 48, 28, 0.26)";
+      ctx.lineWidth = 0.50;
+      ctx.beginPath();
+      mvPt(P(-0.050, 0.076, 0.014));
+      qdPt(P(-0.038, 0.082, 0.014), P(-0.028, 0.074, 0.015));
+      ctx.stroke();
+
+      // Faint carpal wrist flexion creases (accentuated slightly after wrist snap)
+      ctx.strokeStyle = "rgba(92, 48, 28, " + (0.20 + 0.16 * snapT).toFixed(2) + ")";
+      ctx.lineWidth = 0.46;
+      ctx.beginPath();
+      mvPt(Pw(0.18, -0.82, 0.015));
+      qdPt(Pw(0.14, -0.18, 0.016), Pw(0.20, 0.44, 0.015));
+      mvPt(Pw(0.32, -0.78, 0.014));
+      qdPt(Pw(0.28, -0.24, 0.015), Pw(0.33, 0.28, 0.014));
+      ctx.stroke();
+
+      ctx.restore();
+
+      // Delicate warm-umber outer contour (zero cartoon black box)
+      traceDorsalHand();
+      ctx.strokeStyle = "rgba(78, 42, 24, 0.62)";
+      ctx.lineWidth = 0.62;
+      ctx.stroke();
+
+      ctx.restore();
+    }
+  });
+
+  return { pCollar, pCollarIn, pPommel, gripCenter, handlePitch, snapT, recoilNorm };
+}
+
+function renderMacroView(state, lensCx, lensCy, lensR) {
+  const telRightX = SAFE_RIGHT;
+  const telMaxW = SAFE_RIGHT - 708; // 237 px
+  const machColor = state.M >= 1.0 ? RED : BLUE;
+
+  // Tuned 3D camera so hand stub + handle + full 2.40 m whip + reticle fit inside x = 135..690
+  const cam = makeCam3D(418, 412, 0.24, 0.25, 1450, 160);
+  const xStart = -1.20; // s = 0 m
+  const xEnd = 1.20;    // s = 2.40 m
+  const deckX0 = -1.28, deckX1 = 1.32, deckZ0 = -0.34, deckZ1 = 0.26;
+  const deckTopY = 0.0, deckBotY = -0.085;
+
+  // Subtle studio backdrop behind bench
+  ctx.save();
+  const bgGrad = ctx.createLinearGradient(SAFE_LEFT, 255, SAFE_LEFT, 446);
+  bgGrad.addColorStop(0.0, "rgba(255,255,255,0.0)");
+  bgGrad.addColorStop(1.0, "rgba(232,235,240,0.48)");
+  ctx.fillStyle = bgGrad;
+  ctx.fillRect(SAFE_LEFT, 255, 555, 191);
+
+  ctx.strokeStyle = FAINT;
+  ctx.lineWidth = 1.3;
+  ctx.beginPath();
+  ctx.moveTo(SAFE_LEFT, 446);
+  ctx.lineTo(SAFE_RIGHT, 446);
+  ctx.stroke();
+
+  const deckQueue = [];
+  pushBox3D(deckQueue, cam, deckX0, deckX1, deckBotY, deckTopY, deckZ0, deckZ1, [224, 227, 232], "rgba(22,24,26,0.52)", 1.0);
+  flushQueue3D(deckQueue);
+
+  // Perspective surface grid lines on deck top
+  ctx.save();
+  ctx.strokeStyle = "rgba(85,90,96,0.16)";
+  ctx.lineWidth = 0.9;
+  for (let m = 0; m <= 2.401; m += 0.30) {
+    const gx = xStart + m;
+    const a = cam.proj([gx, 0.002, deckZ0 + 0.01]);
+    const b = cam.proj([gx, 0.002, deckZ1 - 0.01]);
+    ctx.beginPath();
+    ctx.moveTo(a.x, a.y);
+    ctx.lineTo(b.x, b.y);
+    ctx.stroke();
+  }
+  for (let gz = deckZ0 + 0.12; gz < deckZ1 - 0.04; gz += 0.14) {
+    const a = cam.proj([deckX0 + 0.02, 0.002, gz]);
+    const b = cam.proj([deckX1 - 0.02, 0.002, gz]);
+    ctx.beginPath();
+    ctx.moveTo(a.x, a.y);
+    ctx.lineTo(b.x, b.y);
+    ctx.stroke();
+  }
+
+  // Distance scale ticks along front beveled lip of 3D deck (0.0 .. 2.4 m)
+  ctx.font = "400 12.5px " + SERIF;
+  ctx.fillStyle = MUTED;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "top";
+  for (let m = 0; m <= 2.401; m += 0.6) {
+    const gx = xStart + m;
+    const pA = cam.proj([gx, 0.002, deckZ1 - 0.02]);
+    const pB = cam.proj([gx, 0.002, deckZ1 + 0.02]);
+    const pLbl = cam.proj([gx, deckBotY - 0.03, deckZ1 + 0.02]);
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(pA.x, pA.y);
+    ctx.lineTo(pB.x, pB.y);
+    ctx.stroke();
+    ctx.fillText(m.toFixed(1) + " m", pLbl.x, pLbl.y);
+  }
+  ctx.restore();
+
+  const queue = [];
+  const handMeta = pushHandAndHandle3D(queue, cam, state, xStart);
+  const pCollar = handMeta.pCollar;
+
+  // Vertical dashed plumb-line tying s = 0 collar to 0.0 m mark on bench
+  const pCol2D = cam.proj(pCollar);
+  const pZero2D = cam.proj([xStart, 0.003, 0]);
+  ctx.save();
+  ctx.setLineDash([3, 3]);
+  ctx.strokeStyle = "rgba(85,90,96,0.45)";
+  ctx.lineWidth = 1.0;
+  ctx.beginPath();
+  ctx.moveTo(pCol2D.x, pCol2D.y);
+  ctx.lineTo(pZero2D.x, pZero2D.y);
+  ctx.stroke();
+  ctx.restore();
+
+  // Subtle curved wrist-snap flick arc indicator behind handle during initial snap
+  if (handMeta.snapT < 0.98 || state.u < 0.45) {
+    const arcAlpha = clampVal(1.0 - (state.u - 0.12) / 0.33, 0.25, 0.82);
+    ctx.save();
+    ctx.globalAlpha = arcAlpha;
+    ctx.strokeStyle = KINETIA_MID;
+    ctx.lineWidth = 1.9;
+    ctx.setLineDash([4, 3]);
+    ctx.beginPath();
+    const rArc = 0.22;
+    let pEndArc = null, pPrevArc = null;
+    for (let i = 0; i <= 14; i++) {
+      const a = lerpVal(1.16, 0.40, i / 14);
+      const pa = cam.proj([
+        handMeta.gripCenter[0] + rArc * Math.cos(a),
+        handMeta.gripCenter[1] + rArc * Math.sin(a),
+        handMeta.gripCenter[2]
+      ]);
+      if (i === 0) ctx.moveTo(pa.x, pa.y);
+      else ctx.lineTo(pa.x, pa.y);
+      if (i === 12) pPrevArc = pa;
+      if (i === 14) pEndArc = pa;
+    }
+    ctx.stroke();
+    ctx.setLineDash([]);
+    if (pPrevArc && pEndArc) {
+      drawArrow(pPrevArc.x, pPrevArc.y, pEndArc.x, pEndArc.y, KINETIA_MID, 1.9, 6.5);
+    }
+    ctx.restore();
+  }
+
+  // === NON-INTERSECTING 3D WHIP CENTERLINE ===
+  const loopR = 0.125;
+  const yBot = 0.085;
+  const yTop = yBot + 2.0 * loopR; // 0.335 m
+  // Guarantee hairpin stays clearly ahead of handle collar so lower & upper strands never fold inside handle
+  const xMinBend = pCollar[0] + 0.18;
+  const xBend = Math.max(xMinBend, xStart + state.s);
+  const xTipRaw = xBend - state.remLenM;
+  // Clamp visible upper tip safely right of pCollar + 0.08 m so it NEVER penetrates the handle/ferrule
+  const xTip = Math.max(pCollar[0] + 0.08, xTipRaw);
+
+  const whipSamples = [];
+  const shadowPts = [];
+  const shadowR = [];
+  let arcAcc = 0;
+  const pushPt = (p, r, seg) => {
+    if (whipSamples.length > 0) {
+      const prev = whipSamples[whipSamples.length - 1].p;
+      arcAcc += Math.hypot(p[0] - prev[0], p[1] - prev[1], p[2] - prev[2]);
+    }
+    whipSamples.push({ p, r, arcS: arcAcc, seg });
+    if (p[0] >= deckX0 + 0.02) {
+      shadowPts.push(p);
+      shadowR.push(r);
+    }
+  };
+
+  // Lower stationary strand: starts tucked inside handle socket so zero hairline gap appears
+  const pCollarIn = handMeta.pCollarIn;
+  const lowerSpan = Math.max(0.14, xBend - pCollarIn[0]);
+  const nBot = Math.max(8, Math.round(lowerSpan / 0.075));
+  for (let i = 0; i <= nBot; i++) {
+    const f = i / nBot;
+    const x = lerpVal(pCollarIn[0], xBend, f);
+    const sAt = clampVal(x - xStart, 0, CFG.whipLen);
+    const sagT = smoothStep01((x - pCollarIn[0]) / Math.min(0.46, lowerSpan * 0.85));
+    const y = lerpVal(pCollarIn[1], yBot, sagT);
+    const z = lerpVal(pCollarIn[2], 0, sagT);
+    const r = i === 0
+      ? 0.0195
+      : clampVal(evalWhipPhysics(sAt / CFG.whipLen).diamMm * 0.00145, 0.011, 0.032);
+    pushPt([x, Math.max(y, r + 0.01), z], r, "lower");
+  }
+
+  // Smooth C1 3D hairpin fold bulging gently toward viewer (+Z)
+  const rBend = clampVal(evalWhipPhysics(state.u).diamMm * 0.00145, 0.010, 0.029);
+  for (let i = 1; i <= 14; i++) {
+    const f = i / 14;
+    const ang = -Math.PI * 0.5 + f * Math.PI;
+    const zBump = 0.055 * Math.pow(Math.sin(f * Math.PI), 2);
+    pushPt([xBend + loopR * Math.cos(ang), (yBot + yTop) * 0.5 + loopR * Math.sin(ang), zBump], rBend, "fold");
+  }
+
+  // Upper moving strand: split leather + slim black cracker cord when real tip is visible
+  const upperLen = Math.max(0, xBend - xTip);
+  const crackerVisibleMacro = xTipRaw >= pCollar[0] + 0.07 && upperLen > 0.02;
+  const xJoinM = crackerVisibleMacro
+    ? clampVal(xBend - Math.max(0, CFG.whipLen - CFG.crackerLen - state.s), xTip, xBend)
+    : xTip;
+
+  if (upperLen > 0.02) {
+    if (xBend - xJoinM > 0.002) {
+      const nTopL = Math.max(2, Math.round((xBend - xJoinM) / 0.085));
+      for (let i = 1; i <= nTopL; i++) {
+        const f = i / nTopL;
+        const x = lerpVal(xBend, xJoinM, f);
+        const sAt = clampVal(state.s + (xBend - x), 0, CFG.whipLen);
+        const r = clampVal(evalWhipPhysics(sAt / CFG.whipLen).diamMm * 0.00145, 0.009, 0.027);
+        pushPt([x, yTop, 0], r, "upperLeather");
+      }
+    }
+    if (crackerVisibleMacro && xJoinM - xTip > 0.002) {
+      const nTopC = Math.max(3, Math.round((xJoinM - xTip) / 0.012));
+      for (let i = 1; i <= nTopC; i++) {
+        const f = i / nTopC;
+        const x = lerpVal(xJoinM, xTip, f);
+        pushPt([x, yTop, 0], 0.0080, "cracker");
+      }
+    }
+  }
+
+  drawCastShadow3D(cam, shadowPts, shadowR, 0.004, 0.22, "35,32,28");
+
+  const lowerSeg = whipSamples.filter((s) => s.seg === "lower");
+  const foldBase = whipSamples.filter((s) => s.seg === "fold");
+  const upperLeatherBase = whipSamples.filter((s) => s.seg === "upperLeather");
+  const crackerBase = whipSamples.filter((s) => s.seg === "cracker");
+
+  if (lowerSeg.length >= 2) {
+    pushTube3D(queue, cam, lowerSeg, 10, {
+      baseRGB: [122, 84, 52], valleyRGB: [62, 42, 26], braidFreq: 48, specPow: 20, specStr: 0.24, strokeWeave: true, edgeAlpha: 0.20
+    });
+  }
+  if (foldBase.length >= 1) {
+    const foldSeg = lowerSeg.length > 0 ? [lowerSeg[lowerSeg.length - 1], ...foldBase] : foldBase;
+    if (foldSeg.length >= 2) {
+      pushTube3D(queue, cam, foldSeg, 10, {
+        baseRGB: [224, 164, 34], valleyRGB: [126, 82, 24], braidFreq: 52, specPow: 30, specStr: 0.42, strokeWeave: true, edgeAlpha: 0.18
+      });
+    }
+  }
+  if (upperLeatherBase.length >= 1) {
+    const leatherBridge = foldBase.length > 0 ? [foldBase[foldBase.length - 1], ...upperLeatherBase] : upperLeatherBase;
+    if (leatherBridge.length >= 2) {
+      pushTube3D(queue, cam, leatherBridge, 10, {
+        baseRGB: [224, 164, 34], valleyRGB: [126, 82, 24], braidFreq: 52, specPow: 30, specStr: 0.42, strokeWeave: true, edgeAlpha: 0.18
+      });
+    }
+  }
+  if (crackerBase.length >= 1) {
+    const crStart = upperLeatherBase.length > 0
+      ? upperLeatherBase[upperLeatherBase.length - 1]
+      : foldBase[foldBase.length - 1];
+    const crackerSeg = crStart ? [crStart, ...crackerBase] : crackerBase;
+    if (crackerSeg.length >= 2) {
+      // Subtle silver splice collar separating amber leather from black cracker cord
+      pushTube3D(queue, cam, [
+        { p: [xJoinM - 0.006, yTop, 0], r: 0.0098, arcS: 0 },
+        { p: [xJoinM + 0.006, yTop, 0], r: 0.0098, arcS: 0.012 }
+      ], 10, { baseRGB: [185, 192, 202], valleyRGB: [98, 106, 118], braidFreq: 80, specPow: 44, specStr: 0.62, edgeAlpha: 0.25 });
+
+      pushTube3D(queue, cam, crackerSeg, 10, {
+        baseRGB: [58, 62, 70], valleyRGB: [18, 20, 24], braidFreq: 210, specPow: 34, specStr: 0.34, strokeWeave: true, edgeAlpha: 0.30
+      });
+    }
+  }
+
+  const tip3D = [xTip, yTop, 0];
+  if (crackerVisibleMacro) {
+    const pBase = cam.proj(tip3D);
+    const fl = state.isResetting ? 0 : Math.sin(state.t * 16.0);
+    queue.push({
+      z: pBase.depth + 0.02,
+      draw() {
+        const pMid = cam.proj([xTip - 0.028, yTop + fl * 0.006, 0]);
+        const pMainEnd = cam.proj([xTip - 0.068, yTop + fl * 0.012, 0]);
+        const pUpEnd = cam.proj([xTip - 0.056, yTop + 0.012 + fl * 0.008, 0.004]);
+        const pDnEnd = cam.proj([xTip - 0.052, yTop - 0.011 + fl * 0.006, -0.004]);
+        const pCinchTop = cam.proj([xTip, yTop + 0.011, 0]);
+        const pCinchBot = cam.proj([xTip, yTop - 0.011, 0]);
+
+        ctx.save();
+        ctx.lineCap = "round";
+
+        // Tiny cinched binding bar at end of braided cord (replaces solid black circle)
+        ctx.strokeStyle = "#181B20";
+        ctx.lineWidth = 2.0;
+        ctx.beginPath();
+        ctx.moveTo(pCinchTop.x, pCinchTop.y);
+        ctx.lineTo(pCinchBot.x, pCinchBot.y);
+        ctx.stroke();
+
+        // Slim tapered black trailing cracker cord + splayed popper fibers
+        ctx.strokeStyle = "#2C313A";
+        ctx.lineWidth = 0.9;
+        ctx.beginPath();
+        ctx.moveTo(pBase.x, pBase.y);
+        ctx.quadraticCurveTo(pMid.x, pMid.y + 0.6, pUpEnd.x, pUpEnd.y);
+        ctx.moveTo(pBase.x, pBase.y);
+        ctx.quadraticCurveTo(pMid.x, pMid.y - 0.6, pDnEnd.x, pDnEnd.y);
+        ctx.stroke();
+
+        ctx.strokeStyle = INK;
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(pBase.x, pBase.y);
+        ctx.quadraticCurveTo(pMid.x, pMid.y, pMainEnd.x, pMainEnd.y);
+        ctx.stroke();
+        ctx.restore();
+      }
+    });
+  } else if (upperLen > 0.12) {
+    drawArrow3D(cam, [xTip + 0.02, yTop, 0], [xTip + 0.24, yTop, 0], CFG.leatherAmber, 2.5, 8, true);
+  }
+
+  if (state.M >= 1.0 && !state.isResetting) {
+    const mu = Math.asin(clampVal(1.0 / state.M, 0, 1));
+    const tanMu = Math.min(2.2, Math.tan(mu));
+    const cLen = 0.28;
+    const nAz = 16;
+    for (let j = 0; j < nAz; j++) {
+      const th0 = (j / nAz) * Math.PI * 2;
+      const th1 = ((j + 1) / nAz) * Math.PI * 2;
+      const rBack = cLen * tanMu;
+      const p0 = tip3D;
+      const p1 = [tip3D[0] - cLen, tip3D[1] + rBack * Math.sin(th0), rBack * Math.cos(th0)];
+      const p2 = [tip3D[0] - cLen, tip3D[1] + rBack * Math.sin(th1), rBack * Math.cos(th1)];
+      const q0 = cam.proj(p0), q1 = cam.proj(p1), q2 = cam.proj(p2);
+      const d = (q0.depth + q1.depth + q2.depth) / 3;
+      queue.push({
+        z: d,
+        draw() {
+          ctx.beginPath();
+          ctx.moveTo(q0.x, q0.y);
+          ctx.lineTo(q1.x, q1.y);
+          ctx.lineTo(q2.x, q2.y);
+          ctx.closePath();
+          ctx.fillStyle = "rgba(200,50,40,0.16)";
+          ctx.fill();
+          if (j % 4 === 0) {
+            ctx.strokeStyle = "rgba(200,50,40,0.65)";
+            ctx.lineWidth = 1.0;
+            ctx.beginPath();
+            ctx.moveTo(q0.x, q0.y);
+            ctx.lineTo(q1.x, q1.y);
+            ctx.stroke();
+          }
+        }
+      });
+    }
+    const fx0 = tip3D[0] + 0.03;
+    ctx.save();
+    ctx.beginPath();
+    for (let i = -8; i <= 8; i++) {
+      const zOff = (i / 8) * 0.16;
+      const xOff = fx0 - Math.hypot(zOff, 0.04) * 1.15;
+      const pf = cam.proj([xOff, 0.005, zOff]);
+      if (i === -8) ctx.moveTo(pf.x, pf.y);
+      else ctx.lineTo(pf.x, pf.y);
+    }
+    ctx.strokeStyle = "rgba(200,50,40,0.58)";
+    ctx.lineWidth = 2.0;
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  flushQueue3D(queue);
+
+  ctx.font = "400 13px " + SERIF;
+  ctx.fillStyle = MUTED;
+  ctx.textAlign = "left";
+  ctx.textBaseline = "bottom";
+  ctx.fillText("Handle flick (0.22 m)", SAFE_LEFT + 4, 286);
+
+  // Match Band 3 (renderDetailCutaway) adaptive zoom window so the overview reticle
+  // frames the exact same region (including the whip tip whenever visible in the lens).
+  const uBlend12 = smoothStep01((state.u - 0.50) / 0.40);
+  const uBlend23 = smoothStep01((state.u - 0.90) / 0.085);
+  const lensPxPerM = state.u <= 0.90
+    ? lerpVal(1260, 1580, uBlend12)
+    : lerpVal(1580, 3000, uBlend23);
+  const lensBendX = state.u <= 0.90
+    ? lerpVal(155, 178, uBlend12)
+    : lerpVal(178, 195, uBlend23);
+  const lensHalfSpanLeftM = (lensBendX + 260) / lensPxPerM;
+  const remPxLens = state.remLenM * lensPxPerM;
+  const tipFade = smoothStep01((465 - remPxLens) / 36);
+
+  // Smoothly expand left edge to enclose xTip as soon as the tip enters the big lens
+  const xFocusLeftRaw = lerpVal(
+    Math.max(xTip, xBend - lensHalfSpanLeftM),
+    xTip,
+    tipFade
+  );
+  const xFocusLeft = Math.max(pCollar[0] + 0.05, Math.min(xFocusLeftRaw, xBend - 0.02));
+  const xFocusRight = xBend + loopR;
+
+  const retPts = [
+    cam.proj([xFocusLeft, yTop + 0.012, 0]),
+    cam.proj([xFocusLeft, yBot - 0.010, 0]),
+    cam.proj([xBend, yTop + 0.016, 0]),
+    cam.proj([xBend, yBot - 0.016, 0]),
+    cam.proj([xFocusRight, (yBot + yTop) * 0.5, 0.055])
+  ];
+  if (tipFade > 0.01) {
+    const tipPadM = lerpVal(0.016, 0.028, state.M >= 1.0 ? 1 : 0) * tipFade;
+    retPts.push(cam.proj([xTip - tipPadM, yTop + 0.008, 0]));
+  }
+
+  let minRX = Infinity, maxRX = -Infinity, minRY = Infinity, maxRY = -Infinity;
+  for (let i = 0; i < retPts.length; i++) {
+    const pt = retPts[i];
+    if (pt.x < minRX) minRX = pt.x;
+    if (pt.x > maxRX) maxRX = pt.x;
+    if (pt.y < minRY) minRY = pt.y;
+    if (pt.y > maxRY) maxRY = pt.y;
+  }
+  const rawCx = 0.5 * (minRX + maxRX);
+  const rawCy = 0.5 * (minRY + maxRY);
+  let maxDist = 0;
+  for (let i = 0; i < retPts.length; i++) {
+    const d = Math.hypot(retPts[i].x - rawCx, retPts[i].y - rawCy);
+    if (d > maxDist) maxDist = d;
+  }
+
+  const retR = clampVal(maxDist + 9, 30, 50);
+  const retX = clampVal(rawCx, SAFE_LEFT + retR + 6, 690 - retR);
+  const retY = clampVal(rawCy, 260 + retR, 441 - retR);
+  const accentCol = state.M >= 1.0 ? RED : BLUE;
+
+  drawOpticalTangentsSafe(retX, retY, retR, lensCx, lensCy, lensR, accentCol, Math.max(state.transitionPulse, state.sonicFlash));
+
+  ctx.save();
+  if (state.transitionPulse > 0.05 || state.sonicFlash > 0.05) {
+    const halo = Math.max(state.transitionPulse, state.sonicFlash);
+    ctx.beginPath();
+    ctx.arc(retX, retY, retR + 6 * halo, 0, Math.PI * 2);
+    ctx.strokeStyle = accentCol;
+    ctx.globalAlpha = 0.45 * halo;
+    ctx.lineWidth = 2.4;
+    ctx.stroke();
+  }
+  ctx.beginPath();
+  ctx.arc(retX, retY, retR, 0, Math.PI * 2);
+  ctx.strokeStyle = accentCol;
+  ctx.lineWidth = 2.2;
+  ctx.stroke();
+  ctx.lineWidth = 1.1;
+  ctx.beginPath();
+  ctx.moveTo(retX - retR - 4, retY); ctx.lineTo(retX - retR + 6, retY);
+  ctx.moveTo(retX + retR - 6, retY); ctx.lineTo(retX + retR + 4, retY);
+  ctx.moveTo(retX, retY - retR - 4); ctx.lineTo(retX, retY - retR + 6);
+  ctx.moveTo(retX, retY + retR - 6); ctx.lineTo(retX, retY + retR + 4);
+  ctx.stroke();
+  ctx.restore();
+
+  ctx.save();
+  ctx.strokeStyle = FAINT;
+  ctx.lineWidth = 1.2;
+  ctx.beginPath();
+  ctx.moveTo(698, 270);
+  ctx.lineTo(698, 420);
+  ctx.stroke();
+  ctx.restore();
+
+  drawClampedText("v = " + state.vTip.toFixed(1) + " m/s", telRightX, 290, 29, 20, INK, "right", telMaxW, "700", SERIF);
+  drawClampedText("M = " + state.M.toFixed(2), telRightX, 326, 28, 20, machColor, "right", telMaxW, "700", SERIF);
+  drawClampedText(state.regime, telRightX, 362, 19, 14, state.M >= 1.0 ? RED : KINETIA_MID, "right", telMaxW, "700", BRAND_FONT);
+  drawClampedText(state.slowMoLabel, telRightX, 396, 18, 14, MUTED, "right", telMaxW, "400", SERIF);
+
+  const pLenLbl = cam.proj([xEnd - 0.12, 0.015, deckZ1 - 0.02]);
+  ctx.font = "400 12.5px " + SERIF;
+  ctx.fillStyle = MUTED;
+  ctx.textAlign = "right";
+  ctx.textBaseline = "bottom";
+  ctx.fillText("L = 2.40 m (flex)", Math.min(684, pLenLbl.x + 28), pLenLbl.y - 4);
+  ctx.restore();
+}
+// === END PATCH 1/3 ===
+
+
+
+// --- [END OF PART 2/4 — paste Part 3/4 immediately below] ---
+// === ZONE 3: EPISODE MODULE — LAB-039-01 (PART 3/4) ===
+
+// === PATCH 2/3: TEXTO LIMPIO CON BORDE BLANCO (SIN CAJAS NI PASTILLAS) ===
+function drawHaloRichText(str, x, y, px, color, weight, style, align, fontFamily, haloW) {
+  const fam = fontFamily || SERIF;
+  const w = weight || "700";
+  const st = style || "normal";
+  const tokens = parseRichTokens(str);
+  const baseFont = st + " " + w + " " + px + "px " + fam;
+  const scriptFont = st + " " + w + " " + Math.round(px * 0.68) + "px " + fam;
+
+  let cx = x;
+  if (align && align !== "left") {
+    const tw = measureRichText(str, px, w, st, fam);
+    cx = align === "center" ? x - tw * 0.5 : x - tw;
+  }
+
+  ctx.save();
+  ctx.textAlign = "left";
+  ctx.textBaseline = "middle";
+  ctx.lineJoin = "round";
+  ctx.miterLimit = 2;
+  ctx.strokeStyle = "rgba(255,255,255,0.96)";
+  ctx.lineWidth = haloW || 4.8;
+
+  let curX = cx;
+  for (const tk of tokens) {
+    if (tk.type === "text") {
+      ctx.font = baseFont;
+      ctx.strokeText(tk.val, curX, y);
+      curX += ctx.measureText(tk.val).width;
+    } else {
+      const dy = tk.type === "sub" ? px * 0.22 : -px * 0.34;
+      ctx.font = scriptFont;
+      ctx.strokeText(tk.val, curX, y + dy);
+      curX += ctx.measureText(tk.val).width;
+    }
+  }
+
+  ctx.fillStyle = color || INK;
+  curX = cx;
+  for (const tk of tokens) {
+    if (tk.type === "text") {
+      ctx.font = baseFont;
+      ctx.fillText(tk.val, curX, y);
+      curX += ctx.measureText(tk.val).width;
+    } else {
+      const dy = tk.type === "sub" ? px * 0.22 : -px * 0.34;
+      ctx.font = scriptFont;
+      ctx.fillText(tk.val, curX, y + dy);
+      curX += ctx.measureText(tk.val).width;
+    }
+  }
+  ctx.restore();
+}
+
+function drawInlinePill(text, cx, cy, px, color, weight, _borderCol, lensCx, lensCy, lensR) {
+  let bx = cx;
+  if (typeof lensCx === "number") {
+    const w = measureRichText(text, px, weight || "700", "normal", SERIF);
+    const dyWorst = Math.abs(cy - lensCy) + px * 0.65;
+    const maxChord = Math.sqrt(Math.max(0, (lensR - 14) * (lensR - 14) - dyWorst * dyWorst));
+    if (bx - w * 0.5 < lensCx - maxChord) bx = lensCx - maxChord + w * 0.5;
+    if (bx + w * 0.5 > lensCx + maxChord) bx = lensCx + maxChord - w * 0.5;
+  }
+  drawHaloRichText(text, bx, cy, px, color || INK, weight || "700", "normal", "center", SERIF, 5.2);
+}
+
+function drawLeaderPillItem(item, lensCx, lensCy, lensR, pass) {
+  const lineH = 19;
+  const totalH = item.lines.length * lineH;
+  const yTop = item.y - totalH * 0.5;
+
+  let maxW = 0;
+  for (let i = 0; i < item.lines.length; i++) {
+    const ln = item.lines[i];
+    const w = measureRichText(ln.text, ln.px || 14.5, ln.weight || (i === 0 ? "700" : "500"), ln.style || "normal", SERIF);
+    if (w > maxW) maxW = w;
+  }
+
+  let anchorX = item.x;
+  const dyWorst = Math.max(Math.abs(yTop - lensCy), Math.abs(yTop + totalH - lensCy));
+  const maxChord = Math.sqrt(Math.max(0, (lensR - 16) * (lensR - 16) - dyWorst * dyWorst));
+  if (item.align === "right") {
+    if (anchorX - maxW < lensCx - maxChord) anchorX = lensCx - maxChord + maxW;
+  } else if (item.align === "left") {
+    if (anchorX + maxW > lensCx + maxChord) anchorX = lensCx + maxChord - maxW;
+  }
+
+  if (pass === "line") {
+    const endX = item.align === "right" ? anchorX + 4 : (item.align === "left" ? anchorX - 4 : anchorX);
+    const endY = item.y;
+    const elbowX = lerpVal(item.tx, endX, 0.35);
+
+    ctx.save();
+    ctx.strokeStyle = "rgba(255,255,255,0.88)";
+    ctx.lineWidth = 3.2;
+    ctx.beginPath();
+    ctx.moveTo(item.tx, item.ty);
+    ctx.lineTo(elbowX, endY);
+    ctx.lineTo(endX, endY);
+    ctx.stroke();
+
+    ctx.strokeStyle = item.lineColor || "rgba(85,90,96,0.72)";
+    ctx.lineWidth = 1.25;
+    ctx.beginPath();
+    ctx.moveTo(item.tx, item.ty);
+    ctx.lineTo(elbowX, endY);
+    ctx.lineTo(endX, endY);
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.arc(item.tx, item.ty, 3.0, 0, Math.PI * 2);
+    ctx.fillStyle = item.dotColor || INK;
+    ctx.fill();
+    ctx.strokeStyle = "#FFFFFF";
+    ctx.lineWidth = 1.1;
+    ctx.stroke();
+    ctx.restore();
+    return;
+  }
+
+  for (let i = 0; i < item.lines.length; i++) {
+    const ln = item.lines[i];
+    const lyLine = yTop + (i + 0.5) * lineH;
+    drawHaloRichText(
+      ln.text,
+      anchorX,
+      lyLine,
+      ln.px || 14.5,
+      ln.color || item.dotColor || INK,
+      ln.weight || (i === 0 ? "700" : "500"),
+      ln.style || "normal",
+      item.align || "left",
+      SERIF,
+      5.0
+    );
+  }
+}
+// === END PATCH 2/3 ===
+
+
+
+// === BAND 3: CIRCULAR LENS DETAIL CUTAWAY (540, 842, R = 338) ===
+// === PATCH 3/3: BAND 3 LENS CUTAWAY 3D (REEMPLAZA renderDetailCutaway) ===
+function pushSphereWave3D(queue, cam, center, r, colorRGB, rimAlpha, fillAlpha) {
+  if (r < 3) return;
+  const c2 = cam.proj(center);
+  const rPx = r * cam.scale * c2.persp;
+
+  // Rear great-circle arcs (z_local <= 0)
+  const buildHalfArc = (plane, isFront) => {
+    const segs = 18;
+    const pts = [];
+    for (let i = 0; i <= segs; i++) {
+      const th = isFront
+        ? (-Math.PI * 0.5 + (i / segs) * Math.PI)
+        : (Math.PI * 0.5 + (i / segs) * Math.PI);
+      const p3 = plane === "yz"
+        ? [center[0], center[1] + r * Math.sin(th), center[2] + r * Math.cos(th)]
+        : [center[0] + r * Math.sin(th), center[1], center[2] + r * Math.cos(th)];
+      pts.push(cam.proj(p3));
+    }
+    return pts;
+  };
+
+  const rearYZ = buildHalfArc("yz", false);
+  const rearXZ = buildHalfArc("xz", false);
+  const frontYZ = buildHalfArc("yz", true);
+  const frontXZ = buildHalfArc("xz", true);
+
+  // Subtle rear great-circles
+  queue.push({
+    z: c2.depth - r * 0.52,
+    draw() {
+      ctx.save();
+      ctx.setLineDash([4, 4]);
+      ctx.strokeStyle = "rgba(" + colorRGB + "," + (rimAlpha * 0.42).toFixed(3) + ")";
+      ctx.lineWidth = 1.0;
+      [rearYZ, rearXZ].forEach((arr) => {
+        ctx.beginPath();
+        arr.forEach((pt, idx) => idx === 0 ? ctx.moveTo(pt.x, pt.y) : ctx.lineTo(pt.x, pt.y));
+        ctx.stroke();
+      });
+      ctx.restore();
+    }
+  });
+
+  // Translucent 3D spherical shell with subtle Fresnel rim
+  queue.push({
+    z: c2.depth - r * 0.08,
+    draw() {
+      ctx.save();
+      const g = ctx.createRadialGradient(
+        c2.x - rPx * 0.28, c2.y - rPx * 0.28, rPx * 0.08,
+        c2.x, c2.y, rPx
+      );
+      g.addColorStop(0.0, "rgba(" + colorRGB + ",0.0)");
+      g.addColorStop(0.72, "rgba(" + colorRGB + "," + (fillAlpha * 0.35).toFixed(3) + ")");
+      g.addColorStop(1.0, "rgba(" + colorRGB + "," + fillAlpha.toFixed(3) + ")");
+      ctx.beginPath();
+      ctx.arc(c2.x, c2.y, rPx, 0, Math.PI * 2);
+      ctx.fillStyle = g;
+      ctx.fill();
+      ctx.strokeStyle = "rgba(" + colorRGB + "," + (rimAlpha * 0.72).toFixed(3) + ")";
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+      ctx.restore();
+    }
+  });
+
+  // Front crisp great-circle arcs (z_local >= 0)
+  queue.push({
+    z: c2.depth + r * 0.48,
+    draw() {
+      ctx.save();
+      ctx.strokeStyle = "rgba(" + colorRGB + "," + rimAlpha.toFixed(3) + ")";
+      ctx.lineWidth = 1.25;
+      [frontYZ, frontXZ].forEach((arr) => {
+        ctx.beginPath();
+        arr.forEach((pt, idx) => idx === 0 ? ctx.moveTo(pt.x, pt.y) : ctx.lineTo(pt.x, pt.y));
+        ctx.stroke();
+      });
+      ctx.restore();
+    }
+  });
+}
+
+function pushMachCone3D(queue, cam, src, mach, shockFade) {
+  const sinMu = clampVal(1.0 / mach, 0.25, 1.0);
+  const muRad = Math.asin(sinMu);
+  const tanMu = Math.tan(muRad);
+  const maxR = 172;
+  const maxDx = Math.min(285, maxR / Math.max(0.18, tanMu));
+  const nAx = 8;
+  const nAz = 24;
+
+  for (let i = 0; i < nAx; i++) {
+    const d0 = (i / nAx) * maxDx;
+    const d1 = ((i + 1) / nAx) * maxDx;
+    const r0 = Math.min(maxR, d0 * tanMu);
+    const r1 = Math.min(maxR, d1 * tanMu);
+    const axialFade = (1.0 - (i / nAx) * 0.72) * shockFade;
+
+    for (let j = 0; j < nAz; j++) {
+      const th0 = (j / nAz) * Math.PI * 2;
+      const th1 = ((j + 1) / nAz) * Math.PI * 2;
+      const thM = 0.5 * (th0 + th1);
+      const p0 = [src[0] - d0, src[1] + r0 * Math.sin(th0), src[2] + r0 * Math.cos(th0)];
+      const p1 = [src[0] - d0, src[1] + r0 * Math.sin(th1), src[2] + r0 * Math.cos(th1)];
+      const p2 = [src[0] - d1, src[1] + r1 * Math.sin(th1), src[2] + r1 * Math.cos(th1)];
+      const p3 = [src[0] - d1, src[1] + r1 * Math.sin(th0), src[2] + r1 * Math.cos(th0)];
+
+      // True outward cone normal
+      const nrm = v3Norm([sinMu, Math.cos(muRad) * Math.sin(thM), Math.cos(muRad) * Math.cos(thM)]);
+      const fresnel = Math.pow(1.0 - Math.abs(v3Dot(nrm, cam.D)), 1.5);
+      const alpha = clampVal((0.035 + 0.19 * fresnel) * axialFade, 0.015, 0.28);
+
+      const q0 = cam.proj(p0), q1 = cam.proj(p1), q2 = cam.proj(p2), q3 = cam.proj(p3);
+      const depth = 0.25 * (q0.depth + q1.depth + q2.depth + q3.depth);
+      const isMeridian = (j % 6 === 0);
+      const isRing = (i === 2 || i === 5 || i === nAx - 1);
+
+      queue.push({
+        z: depth,
+        draw() {
+          ctx.beginPath();
+          ctx.moveTo(q0.x, q0.y);
+          ctx.lineTo(q1.x, q1.y);
+          ctx.lineTo(q2.x, q2.y);
+          ctx.lineTo(q3.x, q3.y);
+          ctx.closePath();
+          ctx.fillStyle = "rgba(200,50,40," + alpha.toFixed(3) + ")";
+          ctx.fill();
+          if (isMeridian) {
+            ctx.beginPath();
+            ctx.moveTo(q0.x, q0.y);
+            ctx.lineTo(q3.x, q3.y);
+            ctx.setLineDash([5, 4]);
+            ctx.strokeStyle = "rgba(200,50,40," + (0.62 * axialFade).toFixed(3) + ")";
+            ctx.lineWidth = 1.15;
+            ctx.stroke();
+            ctx.setLineDash([]);
+          }
+          if (isRing) {
+            ctx.beginPath();
+            ctx.moveTo(q3.x, q3.y);
+            ctx.lineTo(q2.x, q2.y);
+            ctx.strokeStyle = "rgba(200,50,40," + (0.48 * axialFade).toFixed(3) + ")";
+            ctx.lineWidth = 1.3;
+            ctx.stroke();
+          }
+        }
+      });
+    }
+  }
+  return { muRad, tanMu, maxDx };
+}
+
+function pushBowShock3D(queue, cam, src, mach, knotR, shockFade) {
+  const sinMu = clampVal(1.0 / mach, 0.25, 1.0);
+  const tanMuCap = Math.min(3.1, Math.tan(Math.asin(sinMu)));
+  const standoff = 11 + 4 * clampVal((mach - 1.0) / 0.62, 0, 1);
+  const apexX = src[0] + knotR + standoff;
+  const rC = 14.5;
+  const shockDx = 148;
+  const nAx = 9;
+  const nAz = 22;
+
+  for (let i = 0; i < nAx; i++) {
+    const f0 = i / nAx;
+    const f1 = (i + 1) / nAx;
+    const s0 = f0 * f0 * shockDx;
+    const s1 = f1 * f1 * shockDx;
+    const r0 = Math.min(182, tanMuCap * Math.sqrt(s0 * s0 + 2 * rC * s0));
+    const r1 = Math.min(182, tanMuCap * Math.sqrt(s1 * s1 + 2 * rC * s1));
+    const fade = (1.0 - f0 * 0.72) * shockFade;
+
+    for (let j = 0; j < nAz; j++) {
+      const th0 = (j / nAz) * Math.PI * 2;
+      const th1 = ((j + 1) / nAz) * Math.PI * 2;
+      const thM = 0.5 * (th0 + th1);
+      const p0 = [apexX - s0, src[1] + r0 * Math.sin(th0), src[2] + r0 * Math.cos(th0)];
+      const p1 = [apexX - s0, src[1] + r0 * Math.sin(th1), src[2] + r0 * Math.cos(th1)];
+      const p2 = [apexX - s1, src[1] + r1 * Math.sin(th1), src[2] + r1 * Math.cos(th1)];
+      const p3 = [apexX - s1, src[1] + r1 * Math.sin(th0), src[2] + r1 * Math.cos(th0)];
+
+      const slope = (r1 - r0) / Math.max(1e-3, s1 - s0);
+      const nrm = v3Norm([slope, Math.sin(thM), Math.cos(thM)]);
+      const fresnel = Math.pow(1.0 - Math.abs(v3Dot(nrm, cam.D)), 1.35);
+      const alpha = clampVal((0.06 + 0.30 * fresnel) * fade, 0.02, 0.42);
+      const isSilhouetteRib = (j === 5 || j === 6 || j === 16 || j === 17);
+
+      const q0 = cam.proj(p0), q1 = cam.proj(p1), q2 = cam.proj(p2), q3 = cam.proj(p3);
+      const depth = 0.25 * (q0.depth + q1.depth + q2.depth + q3.depth);
+      queue.push({
+        z: depth,
+        draw() {
+          ctx.beginPath();
+          ctx.moveTo(q0.x, q0.y);
+          ctx.lineTo(q1.x, q1.y);
+          ctx.lineTo(q2.x, q2.y);
+          ctx.lineTo(q3.x, q3.y);
+          ctx.closePath();
+          ctx.fillStyle = "rgba(210,56,42," + alpha.toFixed(3) + ")";
+          ctx.fill();
+          if (isSilhouetteRib) {
+            ctx.beginPath();
+            ctx.moveTo(q0.x, q0.y);
+            ctx.lineTo(q3.x, q3.y);
+            ctx.strokeStyle = "rgba(200,50,40," + (0.85 * fade).toFixed(3) + ")";
+            ctx.lineWidth = 2.0;
+            ctx.stroke();
+          } else if (i === 1 || i === 3 || i === 6) {
+            ctx.beginPath();
+            ctx.moveTo(q0.x, q0.y);
+            ctx.lineTo(q1.x, q1.y);
+            ctx.strokeStyle = "rgba(255,140,120," + (0.34 * fade).toFixed(3) + ")";
+            ctx.lineWidth = 0.9;
+            ctx.stroke();
+          }
+        }
+      });
+    }
+  }
+  return apexX;
+}
+
+// === PATCH 3/3: LENTE CIRCULAR SIN SOLAPES (REEMPLAZA renderDetailCutaway) ===
+function renderDetailCutaway(state, lensCx, lensCy, lensR) {
+  // Smooth adaptive 3D zoom keeping Pos 1, Pos 2, Sonic Crossing & Pos 3 balanced inside r <= 314 px
+  const uBlend12 = smoothStep01((state.u - 0.50) / 0.40);
+  const uBlend23 = smoothStep01((state.u - 0.90) / 0.085);
+  const pxPerM = state.u <= 0.90
+    ? lerpVal(1260, 1580, uBlend12)
+    : lerpVal(1580, 3000, uBlend23);
+  const hLoop = state.u <= 0.90
+    ? lerpVal(52, 44, uBlend12)
+    : lerpVal(44, 38, uBlend23);
+  const bendX = state.u <= 0.90
+    ? lerpVal(155, 178, uBlend12)
+    : lerpVal(178, 195, uBlend23);
+
+  // Subtle deterministic 3D parallax orbit around ideal 3/4 CAD angle
+  const az = 0.36 + 0.07 * Math.sin((state.t / CFG.duration) * Math.PI * 2);
+  const el = 0.25 + 0.03 * Math.cos((state.t / CFG.duration) * Math.PI * 2);
+  const cam = makeCam3D(lensCx, lensCy + 6, az, el, 940, 1.0);
+
+  const remPxRaw = state.remLenM * pxPerM;
+  const tipVisible = remPxRaw <= 465;
+  const knotX = bendX - remPxRaw;
+  const knotPos = [knotX, hLoop, 0];
+  const bendApexPos = [bendX + hLoop, 0, 10];
+  const diaToR = (dMm) => clampVal(dMm * pxPerM * 0.0005 * 1.18, 2.9, 17.5);
+  const floorY = -hLoop - 32;
+
+  // Lens background clip
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(lensCx, lensCy, lensR, 0, Math.PI * 2);
+  ctx.fillStyle = "#F7F8FA";
+  ctx.fill();
+  ctx.clip();
+
+  // Soft spherical studio illumination backdrop
+  const studio = ctx.createRadialGradient(lensCx - 110, lensCy - 140, 24, lensCx, lensCy, lensR);
+  studio.addColorStop(0.0, "#FFFFFF");
+  studio.addColorStop(0.62, "#F2F4F7");
+  studio.addColorStop(1.0, "#DFE4EB");
+  ctx.fillStyle = studio;
+  ctx.fillRect(lensCx - lensR, lensCy - lensR, lensR * 2, lensR * 2);
+
+  if (typeof drawKinetiaIsotype === "function") {
+    ctx.save();
+    ctx.globalAlpha = 0.03;
+    drawKinetiaIsotype(lensCx, lensCy - 60, 118, KINETIA_DARK);
+    ctx.restore();
+  }
+
+  // 3D perspective studio reference floor plane
+  ctx.save();
+  for (let gx = -320; gx <= 320; gx += 64) {
+    const a = cam.proj([gx, floorY, -240]);
+    const b = cam.proj([gx, floorY, 240]);
+    ctx.strokeStyle = "rgba(85,90,96,0.13)";
+    ctx.lineWidth = 1.0;
+    ctx.beginPath();
+    ctx.moveTo(a.x, a.y);
+    ctx.lineTo(b.x, b.y);
+    ctx.stroke();
+  }
+  for (let gz = -240; gz <= 240; gz += 60) {
+    const a = cam.proj([-320, floorY, gz]);
+    const b = cam.proj([320, floorY, gz]);
+    ctx.strokeStyle = Math.abs(gz) < 2 ? "rgba(85,90,96,0.22)" : "rgba(85,90,96,0.12)";
+    ctx.lineWidth = Math.abs(gz) < 2 ? 1.2 : 1.0;
+    ctx.beginPath();
+    ctx.moveTo(a.x, a.y);
+    ctx.lineTo(b.x, b.y);
+    ctx.stroke();
+  }
+  ctx.restore();
+
+  // Deterministic subtle airflow streaks in 3D space
+  const rng = mulberry32(39017);
+  const flowSpeed = clampVal(state.vTip / 140, 0.25, 3.8);
+  ctx.save();
+  ctx.strokeStyle = "rgba(85,90,96,0.16)";
+  ctx.lineWidth = 1.0;
+  for (let i = 0; i < 14; i++) {
+    const yS = -150 + rng() * 340;
+    const zS = -110 + rng() * 220;
+    const lenS = 24 + rng() * 44;
+    const xS = 340 - (((rng() * 720) + state.t * 60 * flowSpeed) % 720);
+    const pa = cam.proj([xS, yS, zS]);
+    const pb = cam.proj([xS - lenS, yS, zS]);
+    ctx.beginPath();
+    ctx.moveTo(pa.x, pa.y);
+    ctx.lineTo(pb.x, pb.y);
+    ctx.stroke();
+  }
+  ctx.restore();
+
+  // Build 3D whip centerline samples
+  const xLeftClip = -340;
+  const lowerSamples = [];
+  const foldSamples = [];
+  const upperLeatherSamples = [];
+  const crackerSamples = [];
+  const shadowPts = [];
+  const shadowR = [];
+
+  let arcBot = 0;
+  const nBot = 16;
+  for (let i = 0; i <= nBot; i++) {
+    const f = i / nBot;
+    const x = lerpVal(xLeftClip, bendX, f);
+    const sAt = clampVal(state.s - (bendX - x) / pxPerM, 0, CFG.whipLen);
+    const r = diaToR(evalWhipPhysics(sAt / CFG.whipLen).diamMm);
+    const p = [x, -hLoop, 0];
+    if (i > 0) arcBot += x - lowerSamples[i - 1].p[0];
+    lowerSamples.push({ p, r, arcS: arcBot });
+    shadowPts.push(p);
+    shadowR.push(r);
+  }
+
+  let arcFold = arcBot;
+  const rFold = diaToR(state.diamMm);
+  const nFold = 14;
+  for (let i = 0; i <= nFold; i++) {
+    const f = i / nFold;
+    const ang = -Math.PI * 0.5 + f * Math.PI;
+    const zBump = 10.0 * Math.pow(Math.sin(f * Math.PI), 2);
+    const p = [bendX + hLoop * Math.cos(ang), hLoop * Math.sin(ang), zBump];
+    if (i > 0) {
+      const prev = foldSamples[i - 1].p;
+      arcFold += Math.hypot(p[0] - prev[0], p[1] - prev[1], p[2] - prev[2]);
+    }
+    foldSamples.push({ p, r: rFold, arcS: arcFold });
+    shadowPts.push(p);
+    shadowR.push(rFold);
+  }
+
+  const upperStartX = tipVisible ? knotX : xLeftClip;
+  const crackerJoinX = bendX - Math.max(0, (CFG.whipLen - CFG.crackerLen - state.s) * pxPerM);
+  const clampedJoinX = clampVal(crackerJoinX, upperStartX, bendX);
+
+  let arcUp = arcFold;
+  if (bendX - clampedJoinX > 2) {
+    const nUp = Math.max(3, Math.round((bendX - clampedJoinX) / 22));
+    for (let i = 0; i <= nUp; i++) {
+      const f = i / nUp;
+      const x = lerpVal(bendX, clampedJoinX, f);
+      const sAt = clampVal(state.s + (bendX - x) / pxPerM, 0, CFG.whipLen);
+      const r = diaToR(evalWhipPhysics(sAt / CFG.whipLen).diamMm);
+      const p = [x, hLoop, 0];
+      if (i > 0) arcUp += Math.abs(x - upperLeatherSamples[i - 1].p[0]);
+      upperLeatherSamples.push({ p, r, arcS: arcUp });
+      shadowPts.push(p);
+      shadowR.push(r);
+    }
+  }
+
+  let arcCr = arcUp;
+  if (clampedJoinX > upperStartX + 1.5) {
+    const nCr = Math.max(4, Math.round((clampedJoinX - upperStartX) / 14));
+    for (let i = 0; i <= nCr; i++) {
+      const f = i / nCr;
+      const x = lerpVal(clampedJoinX, upperStartX, f);
+      const p = [x, hLoop, 0];
+      if (i > 0) arcCr += Math.abs(x - crackerSamples[i - 1].p[0]);
+      crackerSamples.push({ p, r: 2.9, arcS: arcCr });
+      shadowPts.push(p);
+      shadowR.push(2.9);
+    }
+  }
+
+  // Grounded soft shadow on perspective floor plane
+  drawCastShadow3D(cam, shadowPts, shadowR, floorY + 0.5, 0.22, "26,30,36");
+
+  // Unified painter's queue merging 3D braided whip, Huygens spheres, Mach cone & bow shock
+  const queue = [];
+
+  const tipBlend = smoothStep01((440 - remPxRaw) / 110);
+  const pulseSrc = [
+    lerpVal(bendApexPos[0] - 28, knotPos[0], tipBlend),
+    lerpVal(bendApexPos[1], knotPos[1], tipBlend),
+    lerpVal(bendApexPos[2], knotPos[2], tipBlend)
+  ];
+
+  // === 3D HUYGENS SPHERICAL WAVEFRONTS (#246BCE) ===
+  const nPulses = 7;
+  const pulseSpacing = state.M >= 1.0
+    ? 28
+    : lerpVal(38, 30, clampVal((state.M - 0.1) / 0.8, 0, 1));
+  const wavePhase = (state.t * 1.15) % 1.0;
+  for (let k = 0; k < nPulses; k++) {
+    const r = (k + wavePhase) * pulseSpacing;
+    if (r < 4) continue;
+    const center = [pulseSrc[0] - state.M * r, pulseSrc[1], pulseSrc[2]];
+    const rimA = clampVal(0.62 - (k / nPulses) * 0.50, 0.08, 0.58);
+    const fillA = clampVal(0.11 - (k / nPulses) * 0.08, 0.015, 0.11);
+    pushSphereWave3D(queue, cam, center, r, "36,107,206", rimA, fillA);
+  }
+
+  // === 3D VOLUMETRIC MACH CONE & DETACHED BOW SHOCK SHELL (M >= 1.00) ===
+  let coneMeta = null;
+  let apexX = pulseSrc[0] + 18;
+  if (state.M >= 1.0) {
+    const shockFade = clampVal((state.M - 0.999) / 0.04, 0.38, 1.0);
+    const knotR = Math.max(4.5, diaToR(state.diamMm) * 1.32);
+    coneMeta = pushMachCone3D(queue, cam, pulseSrc, state.M, shockFade);
+    apexX = pushBowShock3D(queue, cam, pulseSrc, state.M, knotR, shockFade);
+  }
+
+  // === 3D BRAIDED TAPERED WHIP, SPLICE FERRULE & STOPPER KNOT ===
+  pushTube3D(queue, cam, lowerSamples, 14, {
+    baseRGB: [122, 84, 52], valleyRGB: [60, 40, 24], braidFreq: 0.24, specPow: 18, specStr: 0.22, strokeWeave: true, edgeAlpha: 0.24
+  });
+  pushTube3D(queue, cam, foldSamples, 14, {
+    baseRGB: [222, 162, 34], valleyRGB: [122, 78, 22], braidFreq: 0.28, specPow: 32, specStr: 0.44, strokeWeave: true, edgeAlpha: 0.22
+  });
+  if (upperLeatherSamples.length >= 2) {
+    pushTube3D(queue, cam, upperLeatherSamples, 14, {
+      baseRGB: [228, 170, 40], valleyRGB: [126, 82, 24], braidFreq: 0.28, specPow: 32, specStr: 0.44, strokeWeave: true, edgeAlpha: 0.22
+    });
+  }
+  if (crackerSamples.length >= 2) {
+    pushTube3D(queue, cam, crackerSamples, 12, {
+      baseRGB: [62, 67, 76], valleyRGB: [18, 20, 24], braidFreq: 0.45, specPow: 38, specStr: 0.36, strokeWeave: true, edgeAlpha: 0.36
+    });
+  }
+
+  if (clampedJoinX > xLeftClip + 14 && clampedJoinX <= bendX + 2) {
+    pushTube3D(queue, cam, [
+      { p: [clampedJoinX - 5.5, hLoop, 0], r: Math.max(4.6, diaToR(state.diamMm) * 1.18), arcS: 0 },
+      { p: [clampedJoinX + 5.5, hLoop, 0], r: Math.max(4.6, diaToR(state.diamMm) * 1.18), arcS: 11 }
+    ], 12, { baseRGB: [185, 192, 202], valleyRGB: [98, 106, 118], braidFreq: 0.7, specPow: 44, specStr: 0.62, edgeAlpha: 0.25 });
+  }
+
+  if (tipVisible && knotX > xLeftClip + 8) {
+    // Slim 3D double-turn cinched stopper knot barrel (replaces round black ball)
+    const knotCollar = [
+      { p: [knotX + 4.5, hLoop, 0], r: 2.9, arcS: 0.0 },
+      { p: [knotX + 2.0, hLoop, 0], r: 3.9, arcS: 2.5 },
+      { p: [knotX + 0.0, hLoop, 0], r: 3.2, arcS: 4.5 },
+      { p: [knotX - 2.2, hLoop, 0], r: 3.8, arcS: 6.7 },
+      { p: [knotX - 4.4, hLoop, 0], r: 2.2, arcS: 8.9 }
+    ];
+    pushTube3D(queue, cam, knotCollar, 12, {
+      baseRGB: [68, 73, 82], valleyRGB: [18, 20, 24], braidFreq: 0.65, specPow: 38, specStr: 0.38, strokeWeave: true, edgeAlpha: 0.40
+    });
+
+    // Organic frayed black cracker popper tassel (9 deterministic curved strands)
+    const pExit = cam.proj([knotX - 3.6, hLoop, 0]);
+    queue.push({
+      z: pExit.depth + 0.8,
+      draw() {
+        const frRng = mulberry32(4409);
+        const colors = ["#141619", "#2C313A", "#3E444F"];
+        ctx.save();
+        ctx.lineCap = "round";
+        for (let i = 0; i < 9; i++) {
+          const spread = ((i / 8) - 0.5) * 1.05;
+          const ang = Math.PI + spread * 0.52 + (frRng() - 0.5) * 0.16;
+          const zOff = (frRng() - 0.5) * 9.0;
+          const fl = 18 + frRng() * 14;
+          const flutter = state.isResetting ? 0 : Math.sin(state.t * 14.0 + i * 1.73) * 2.2;
+          const pMid = cam.proj([
+            knotX - 3.6 + fl * 0.52 * Math.cos(ang),
+            hLoop + fl * 0.45 * Math.sin(ang) + flutter * 0.5,
+            zOff * 0.5
+          ]);
+          const pEnd = cam.proj([
+            knotX - 3.6 + fl * Math.cos(ang),
+            hLoop + fl * Math.sin(ang) + flutter,
+            zOff
+          ]);
+          ctx.strokeStyle = colors[i % colors.length];
+          ctx.lineWidth = (i % 3 === 0 ? 1.55 : 0.95) * pExit.persp;
+          ctx.beginPath();
+          ctx.moveTo(pExit.x, pExit.y);
+          ctx.quadraticCurveTo(pMid.x, pMid.y, pEnd.x, pEnd.y);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+    });
+  }
+  flushQueue3D(queue);
+
+  // === VECTORS & GEOMETRIC BRACKETS (NO TEXT YET — ALL TEXT DRAWN ON TOP AS FROSTED BADGES) ===
+  const vLen = lerpVal(56, 86, clampVal(state.vTip / 560, 0, 1));
+  let vBadgePos, vBadgeColor;
+  if (state.u < 0.96 || !tipVisible) {
+    const vStart = tipVisible ? Math.min(knotX + 14, bendX - vLen - 16) : -120;
+    const vY = hLoop + 23;
+    drawArrow3D(cam, [vStart, vY, 0], [vStart + vLen, vY, 0], state.M >= 1.0 ? RED : CFG.leatherAmber, 2.8, 9.2, true);
+    vBadgePos = cam.proj([vStart + vLen * 0.5, vY + 19, 0]);
+    vBadgeColor = state.M >= 1.0 ? RED : CFG.leatherDark;
+  } else {
+    drawArrow3D(cam, [knotX - 110, hLoop + 8, 0], [knotX - 36, hLoop + 8, 0], RED, 2.8, 9.2, true);
+    const pVTail = cam.proj([knotX - 118, hLoop + 8, 0]);
+    vBadgePos = { x: Math.max(lensCx - 168, pVTail.x - 50), y: pVTail.y };
+    vBadgeColor = RED;
+  }
+
+  // Fold speed vector V_loop
+  drawArrow3D(cam, [bendX + hLoop + 6, 0, 10], [bendX + hLoop + 46, 0, 10], BLUE, 2.3, 8.0, true);
+  const pVlRaw = cam.proj([bendX + hLoop + 26, 26, 10]);
+
+  // Remaining mass bracket M_rem (elevated generously above v badge so they NEVER collide!)
+  const brLeftX = tipVisible ? Math.max(-185, knotX) : -185;
+  const brY = (state.u >= 0.96 && tipVisible) ? (hLoop + 48) : (hLoop + 76);
+  const pBL1 = cam.proj([brLeftX, brY - 8, 0]);
+  const pBL2 = cam.proj([brLeftX, brY, 0]);
+  const pBR2 = cam.proj([bendX, brY, 0]);
+  const pBR1 = cam.proj([bendX, brY - 8, 0]);
+  ctx.save();
+  ctx.strokeStyle = "rgba(255,255,255,0.86)";
+  ctx.lineWidth = 3.8;
+  ctx.beginPath();
+  ctx.moveTo(pBL1.x, pBL1.y); ctx.lineTo(pBL2.x, pBL2.y); ctx.lineTo(pBR2.x, pBR2.y); ctx.lineTo(pBR1.x, pBR1.y);
+  ctx.stroke();
+  ctx.strokeStyle = BLUE;
+  ctx.lineWidth = 1.65;
+  ctx.beginPath();
+  ctx.moveTo(pBL1.x, pBL1.y); ctx.lineTo(pBL2.x, pBL2.y); ctx.lineTo(pBR2.x, pBR2.y); ctx.lineTo(pBR1.x, pBR1.y);
+  ctx.stroke();
+  ctx.restore();
+  const pBM = cam.proj([0.5 * (brLeftX + bendX), brY + 19, 0]);
+  const mRemStr = state.mRemGrams >= 10 ? state.mRemGrams.toFixed(1) + " g" : state.mRemGrams.toFixed(2) + " g";
+
+  // Axial reaction tension arrow T shifted cleanly rightward (clear of lower-left SPL inset card!)
+  const tRightX = 112;
+  const tLen = lerpVal(58, 102, clampVal(state.tensionN / 240, 0, 1));
+  const tY = -hLoop - 25;
+  drawArrow3D(cam, [tRightX, tY, 0], [tRightX - tLen, tY, 0], INK, 2.7, 8.8, true);
+  const pTM = cam.proj([tRightX - tLen * 0.5, tY - 17, 0]);
+  const tLabel = state.tensionN >= 100 ? Math.round(state.tensionN).toString() : state.tensionN.toFixed(1);
+
+  // Mach angle arc (when supersonic)
+  let pMuLbl = null;
+  if (state.M >= 1.0 && coneMeta) {
+    const pAxisL = cam.proj([pulseSrc[0] - 115, pulseSrc[1], pulseSrc[2]]);
+    const pAxisR = cam.proj([apexX + 18, pulseSrc[1], pulseSrc[2]]);
+    ctx.save();
+    ctx.setLineDash([3, 4]);
+    ctx.strokeStyle = "rgba(85,90,96,0.75)";
+    ctx.lineWidth = 1.1;
+    ctx.beginPath();
+    ctx.moveTo(pAxisL.x, pAxisL.y);
+    ctx.lineTo(pAxisR.x, pAxisR.y);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    const arcR = 54;
+    ctx.beginPath();
+    for (let i = 0; i <= 14; i++) {
+      const a = (i / 14) * coneMeta.muRad;
+      const pa = cam.proj([pulseSrc[0] - arcR * Math.cos(a), pulseSrc[1] + arcR * Math.sin(a), pulseSrc[2]]);
+      if (i === 0) ctx.moveTo(pa.x, pa.y);
+      else ctx.lineTo(pa.x, pa.y);
+    }
+    ctx.strokeStyle = RED;
+    ctx.lineWidth = 1.7;
+    ctx.stroke();
+    const angLbl = Math.min(coneMeta.muRad * 0.55, 0.85);
+    pMuLbl = cam.proj([pulseSrc[0] - (arcR + 24) * Math.cos(angLbl), pulseSrc[1] + (arcR + 24) * Math.sin(angLbl), pulseSrc[2]]);
+    ctx.restore();
+  }
+
+  // === LOWER-LEFT SHOCK VS FAR-FIELD SPL INSET CARD ===
+  const ix = lensCx - 226;
+  const iy = lensCy + 96;
+  const iw = 202;
+  const ih = 74;
+  ctx.save();
+  ctx.textBaseline = "middle";
+  ctx.shadowColor = "rgba(18,22,28,0.10)";
+  ctx.shadowBlur = 7;
+  ctx.shadowOffsetY = 2;
+  drawRoundedRectPath(ix, iy, iw, ih, 8);
+  ctx.fillStyle = "rgba(255,255,255,0.96)";
+  ctx.fill();
+  ctx.shadowColor = "transparent";
+  ctx.strokeStyle = state.M >= 1.0 ? RED : "rgba(85,90,96,0.34)";
+  ctx.lineWidth = state.M >= 1.0 ? 1.8 : 1.25;
+  ctx.stroke();
+
+  if (state.M >= 1.0) {
+    drawRichMathText("Bow P_{2}/P_{1} = " + state.bowPratio.toFixed(2), ix + 11, iy + 20, 14.5, RED, "700", "normal", "left", SERIF);
+    drawRichMathText("ΔP_{s} = " + state.deltaPskPa.toFixed(1) + " kPa local", ix + 11, iy + 40, 13.4, INK, "500", "normal", "left", SERIF);
+  } else {
+    drawRichMathText("Ref M=1.62: P_{2}/P_{1} = 2.90", ix + 11, iy + 20, 13.5, "#3E434A", "700", "normal", "left", SERIF);
+    drawRichMathText("Acoustic (no shock yet)", ix + 11, iy + 40, 13.1, BLUE, "500", "normal", "left", SERIF);
+  }
+  drawRichMathText(CFG.farFieldNote, ix + 11, iy + 59, 12.6, MUTED, "400", "italic", "left", SERIF);
+  ctx.restore();
+
+  // === GRADUATED LOCAL CM RULER + TOP SLOW-MO PILL ===
+  const rY = lensCy + 218;
+  const rLeft = lensCx - 140;
+  const rRight = lensCx + 140;
+  const rSpanPx = rRight - rLeft;
+  const rSpanCm = (rSpanPx / pxPerM) * 100.0;
+  const majorCm = rSpanCm > 16 ? 5 : (rSpanCm > 10 ? 2 : 1);
+  ctx.save();
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 1.6;
+  ctx.beginPath();
+  ctx.moveTo(rLeft, rY);
+  ctx.lineTo(rRight, rY);
+  ctx.stroke();
+
+  ctx.font = "400 13px " + SERIF;
+  ctx.fillStyle = INK;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "top";
+  const maxTickCm = Math.floor(rSpanCm);
+  for (let cm = 0; cm <= maxTickCm; cm++) {
+    const tx = rLeft + (cm / rSpanCm) * rSpanPx;
+    if (tx > rRight + 0.5) continue;
+    const isMaj = (cm % majorCm) === 0;
+    ctx.strokeStyle = isMaj ? INK : MUTED;
+    ctx.lineWidth = isMaj ? 1.5 : 1.0;
+    ctx.beginPath();
+    ctx.moveTo(tx, rY);
+    ctx.lineTo(tx, rY - (isMaj ? 9 : 5));
+    ctx.stroke();
+    if (isMaj) ctx.fillText(cm + (cm === majorCm * Math.floor(maxTickCm / majorCm) ? " cm" : ""), tx, rY + 5);
+  }
+  ctx.restore();
+
+  // === TOPMOST CALLOUTS: ALL LEADER LINES FIRST, THEN ALL FROSTED PILLS ON TOP ===
+  const pills = [];
+
+  if (state.M >= 1.0 && coneMeta) {
+    const cDx = Math.min(82, coneMeta.maxDx * 0.48);
+    const pConeA = cam.proj([pulseSrc[0] - cDx, pulseSrc[1] + Math.min(118, cDx * coneMeta.tanMu), pulseSrc[2]]);
+    pills.push({
+      x: lensCx - 22, y: lensCy - 196, tx: pConeA.x, ty: pConeA.y, align: "right",
+      dotColor: RED, borderColor: "rgba(200,50,40,0.48)", lineColor: "rgba(200,50,40,0.68)",
+      lines: [
+        { text: "Mach cone μ = " + state.machAngleDeg.toFixed(1) + "°", color: RED, px: 14.5, weight: "700" },
+        { text: "Detached bow shock", color: "#383D44", px: 13.0, weight: "500" }
+      ]
+    });
+  } else {
+    const pWaveA = cam.proj([pulseSrc[0] - 32, pulseSrc[1] + 54, pulseSrc[2]]);
+    pills.push({
+      x: lensCx - 22, y: lensCy - 196, tx: pWaveA.x, ty: pWaveA.y, align: "right",
+      dotColor: BLUE, borderColor: "rgba(36,107,206,0.42)", lineColor: "rgba(36,107,206,0.62)",
+      lines: [
+        { text: "Huygens wavefronts", color: BLUE, px: 14.5, weight: "700" },
+        { text: state.M >= 0.45 ? "Doppler pile-up ahead" : "Spherical (subsonic)", color: "#383D44", px: 13.0, weight: "500" }
+      ]
+    });
+  }
+
+  const cordMidX = lerpVal(knotX, clampedJoinX, 0.45);
+  if (tipVisible && cordMidX > -55) {
+    const pKnotA = cam.proj([cordMidX, hLoop + 4, 0]);
+    pills.push({
+      x: lensCx + 22, y: lensCy - 196, tx: pKnotA.x, ty: pKnotA.y, align: "left",
+      dotColor: INK, borderColor: "rgba(22,24,26,0.34)", lineColor: "rgba(22,24,26,0.58)",
+      lines: [
+        { text: "Fall / cracker cord", color: INK, px: 14.2, weight: "700" },
+        { text: "Braided cord · popper (" + state.diamMm.toFixed(1) + " mm)", color: "#383D44", px: 12.8, weight: "500" }
+      ]
+    });
+  } else {
+    const pTopA = cam.proj([bendX - 36, hLoop + 8, 0]);
+    pills.push({
+      x: lensCx + 22, y: lensCy - 196, tx: pTopA.x, ty: pTopA.y, align: "left",
+      dotColor: CFG.leatherDark, borderColor: "rgba(92,64,40,0.40)", lineColor: "rgba(92,64,40,0.60)",
+      lines: [
+        { text: "Moving branch (2·V_{loop})", color: CFG.leatherDark, px: 14.0, weight: "700" },
+        { text: "d = " + state.diamMm.toFixed(1) + " mm local", color: "#383D44", px: 12.8, weight: "500" }
+      ]
+    });
+  }
+
+  // Lower-right Slot A: Hairpin fold (C¹) / Energy conserved — crisp frosted card above shadow & waves
+  const pFoldA = cam.proj([bendX + hLoop * 0.72, -hLoop * 0.62, 6]);
+  pills.push({
+    x: lensCx + 134, y: lensCy + 124, tx: pFoldA.x, ty: pFoldA.y, align: "left",
+    dotColor: INK, borderColor: "rgba(22,24,26,0.36)", lineColor: "rgba(22,24,26,0.60)",
+    lines: [
+      { text: "Hairpin fold (C^{1})", color: INK, px: 14.5, weight: "700" },
+      { text: "Energy conserved", color: "#30353B", px: 13.2, weight: "600" }
+    ]
+  });
+
+  // Lower-right Slot B: Stationary branch (v = 0) — clear below T & Hairpin fold, clear above cm ruler
+  const pBotA = cam.proj([132, -hLoop - 3, 0]);
+  pills.push({
+    x: lensCx + 12, y: lensCy + 178, tx: pBotA.x, ty: pBotA.y, align: "left",
+    dotColor: MUTED, borderColor: "rgba(85,90,96,0.38)", lineColor: "rgba(85,90,96,0.58)",
+    lines: [{ text: "Stationary branch (v = 0)", color: "#2C3036", px: 13.8, weight: "700" }]
+  });
+
+  // Draw all leader lines first, then all frosted cards on top
+  for (let i = 0; i < pills.length; i++) drawLeaderPillItem(pills[i], lensCx, lensCy, lensR, "line");
+
+  // Compact frosted inline badges for dynamic kinematics
+  drawInlinePill("v = " + state.vTip.toFixed(1) + " m/s", vBadgePos.x, vBadgePos.y, 14.0, vBadgeColor, "700", state.M >= 1.0 ? "rgba(200,50,40,0.45)" : "rgba(180,126,24,0.45)", lensCx, lensCy, lensR);
+  drawInlinePill("M_{rem} = " + mRemStr, pBM.x, pBM.y, 14.0, BLUE, "700", "rgba(36,107,206,0.42)", lensCx, lensCy, lensR);
+  drawInlinePill("V_{loop}", pVlRaw.x, pVlRaw.y, 13.5, BLUE, "700", "rgba(36,107,206,0.42)", lensCx, lensCy, lensR);
+  drawInlinePill("T = " + tLabel + " N", pTM.x, Math.min(lensCy + 96, Math.max(lensCy + 78, pTM.y)), 14.0, INK, "700", "rgba(22,24,26,0.36)", lensCx, lensCy, lensR);
+  if (pMuLbl) {
+    drawInlinePill("μ = " + state.machAngleDeg.toFixed(1) + "°", pMuLbl.x, Math.max(lensCy - 122, pMuLbl.y), 13.8, RED, "700", "rgba(200,50,40,0.48)", lensCx, lensCy, lensR);
+  }
+
+  // Draw all peripheral frosted callout pills strictly topmost
+  for (let i = 0; i < pills.length; i++) drawLeaderPillItem(pills[i], lensCx, lensCy, lensR, "pill");
+
+    // Top slow-mo label (plain text with white halo, NO pill box)
+  drawHaloRichText(
+    state.slowMoLabel,
+    lensCx,
+    lensCy - 258,
+    16,
+    state.M >= 1.0 ? RED : BLUE,
+    "700",
+    "normal",
+    "center",
+    BRAND_FONT,
+    5.4
+  );
+
+  ctx.restore(); // end lens clip
+
+
+  // Outer crisp circular lens border + transition emphasis ring
+  ctx.save();
+  if (state.transitionPulse > 0.05 || state.sonicFlash > 0.05) {
+    const glow = Math.max(state.transitionPulse, state.sonicFlash);
+    ctx.beginPath();
+    ctx.arc(lensCx, lensCy, lensR + 5, 0, Math.PI * 2);
+    ctx.strokeStyle = state.M >= 1.0 ? RED : BLUE;
+    ctx.globalAlpha = 0.42 * glow;
+    ctx.lineWidth = 4.2;
+    ctx.stroke();
+  }
+  ctx.beginPath();
+  ctx.arc(lensCx, lensCy, lensR, 0, Math.PI * 2);
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 2.3;
+  ctx.stroke();
+  ctx.restore();
+}
+// === END PATCH 3/3 ===
+
+
+// --- [END OF PART 3/4 — paste Part 4/4 immediately below] ---
+// === ZONE 3: EPISODE MODULE — LAB-039-01 (PART 4/4) ===
+
+// === BAND 4: LIVE EQUATIONS (y = 1232, 1286; SAFE_W = 810 px, zero literal "_") ===
+function renderLiveEquations(state) {
+  const mainCol = state.M >= 1.0 ? RED : INK;
+  const line1Segments = [
+    { text: "v = √(2·E / M_{rem}) = " + state.vTip.toFixed(1) + " m/s ", color: INK, weight: "400", font: SERIF },
+    { text: "(" + state.speedMult.toFixed(1) + "×)", color: MUTED, weight: "400", font: SERIF },
+    { text: "  |  M = v/a = " + state.M.toFixed(2), color: mainCol, weight: "700", font: SERIF }
+  ];
+  drawFittedRichCentered(line1Segments, 1232, 31, 18, SAFE_W);
+
+  if (state.M < 1.0) {
+    const statusTag = state.u < 0.72 ? "Subsonic pulses" : "Doppler pile-up";
+    const tStr = state.tensionN >= 100 ? Math.round(state.tensionN).toString() : state.tensionN.toFixed(1);
+    const mStr = state.mRemGrams >= 10 ? state.mRemGrams.toFixed(1) : (state.mRemGrams >= 1 ? state.mRemGrams.toFixed(2) : state.mRemGrams.toFixed(3));
+    const line2Segments = [
+      { text: "E = " + state.energyJ.toFixed(2) + " J  |  ", color: MUTED, weight: "400", font: SERIF },
+      { text: "M_{rem} = " + mStr + " g", color: BLUE, weight: "700", font: SERIF },
+      { text: "  |  T = " + tStr + " N · ", color: MUTED, weight: "400", font: SERIF },
+      { text: statusTag, color: BLUE, weight: "700", font: SERIF }
+    ];
+    drawFittedRichCentered(line2Segments, 1286, 26, 16, SAFE_W);
+  } else {
+    const lossRounded = Math.round(state.lossPct);
+    const line2Segments = [
+      { text: "E = " + state.energyJ.toFixed(1) + " J (−" + lossRounded + "% loss) → ", color: MUTED, weight: "400", font: SERIF },
+      { text: state.mRemGrams.toFixed(2) + " g", color: BLUE, weight: "700", font: SERIF },
+      { text: "  |  ", color: MUTED, weight: "400", font: SERIF },
+      { text: "Mach angle μ = " + state.machAngleDeg.toFixed(1) + "°", color: RED, weight: "700", font: SERIF }
+    ];
+    drawFittedRichCentered(line2Segments, 1286, 26, 16, SAFE_W);
+  }
+}
+
+// === BAND 5: DUAL-CURVE TELEMETRY GRAPH VS s/L (gx = 192, gy = 1380, gw = 696, gh = 335) ===
+function renderTelemetryPanel(state) {
+  const gx = CFG.gx;
+  const gy = CFG.gy;
+  const gw = CFG.gw;
+  const gh = CFG.gh;
+
+  const uToX = (u) => gx + clampVal(u, 0, 1) * gw;
+  const machToY = (m) => gy + gh - (clampVal(m, 0, CFG.yLeftMax) / CFG.yLeftMax) * gh;
+  const pctToY = (pct) => gy + gh - (clampVal(pct, 0, CFG.yRightMax) / CFG.yRightMax) * gh;
+
+  ctx.save();
+  // Subtle clean plot backdrop
+  ctx.fillStyle = "#FCFCFB";
+  ctx.fillRect(gx, gy, gw, gh);
+
+  // Horizontal grid lines (faint) aligned to left Mach ticks
+  ctx.strokeStyle = FAINT;
+  ctx.lineWidth = 1.0;
+  for (const mt of CFG.yLeftTicks) {
+    if (mt === 0) continue;
+    const yy = machToY(mt);
+    ctx.beginPath();
+    ctx.moveTo(gx, yy);
+    ctx.lineTo(gx + gw, yy);
+    ctx.stroke();
+  }
+
+  // Sonic boom threshold line M = 1.00
+  const ySonic = machToY(1.0);
+  ctx.save();
+  ctx.setLineDash([7, 5]);
+  ctx.strokeStyle = RED;
+  ctx.globalAlpha = 0.72;
+  ctx.lineWidth = 1.6;
+  ctx.beginPath();
+  ctx.moveTo(gx, ySonic);
+  ctx.lineTo(gx + gw, ySonic);
+  ctx.stroke();
+  ctx.restore();
+
+  ctx.font = "700 14.5px " + BRAND_FONT;
+  ctx.fillStyle = RED;
+  ctx.textAlign = "left";
+  ctx.textBaseline = "bottom";
+  ctx.fillText("SONIC BOOM (M = 1.00)", gx + 12, ySonic - 6);
+
+  // Subtle vertical phase guides at s/L = 0.50 [1], 0.90 [2], 0.961 (M=1), 0.985 [3]
+  const markers = [
+    { u: CFG.uPos1, lbl: "[1]", dx: 0, dy: -6, col: MUTED },
+    { u: CFG.uPos2, lbl: "[2]", dx: -16, dy: -6, col: MUTED },
+    { u: WHIP_U_SONIC, lbl: "M=1", dx: -20, dy: 24, col: RED },
+    { u: CFG.uPos3, lbl: "[3]", dx: -2, dy: -6, col: RED }
+  ];
+  ctx.save();
+  for (const mk of markers) {
+    const mx = uToX(mk.u);
+    ctx.setLineDash([3, 4]);
+    ctx.strokeStyle = mk.col === RED ? "rgba(200,50,40,0.45)" : "rgba(85,90,96,0.38)";
+    ctx.lineWidth = 1.1;
+    ctx.beginPath();
+    ctx.moveTo(mx, gy);
+    ctx.lineTo(mx, gy + gh);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.font = "700 13px " + BRAND_FONT;
+    ctx.fillStyle = mk.col;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "bottom";
+    ctx.fillText(mk.lbl, mx + mk.dx, gy + mk.dy);
+  }
+  ctx.restore();
+
+  // Blue curve: remaining mass M_rem / M_flex (%)
+  ctx.save();
+  ctx.beginPath();
+  for (let i = 0; i < WHIP_CURVE_SAMPLES.length; i++) {
+    const pt = WHIP_CURVE_SAMPLES[i];
+    const px = uToX(pt.u);
+    const py = pctToY(pt.mPct);
+    if (i === 0) ctx.moveTo(px, py);
+    else ctx.lineTo(px, py);
+  }
+  ctx.strokeStyle = BLUE;
+  ctx.lineWidth = 3.0;
+  ctx.lineJoin = "round";
+  ctx.stroke();
+  ctx.restore();
+
+  // Red curve: Mach number M(s/L)
+  ctx.save();
+  ctx.beginPath();
+  for (let i = 0; i < WHIP_CURVE_SAMPLES.length; i++) {
+    const pt = WHIP_CURVE_SAMPLES[i];
+    const px = uToX(pt.u);
+    const py = machToY(pt.mach);
+    if (i === 0) ctx.moveTo(px, py);
+    else ctx.lineTo(px, py);
+  }
+  ctx.strokeStyle = RED;
+  ctx.lineWidth = 3.2;
+  ctx.lineJoin = "round";
+  ctx.stroke();
+  ctx.restore();
+
+  // Live cursor + synchronized dual-curve markers
+  const curX = uToX(state.u);
+  const curMachY = machToY(state.M);
+  const curPctY = pctToY(state.mRemFrac * 100.0);
+
+  ctx.save();
+  ctx.strokeStyle = INK;
+  ctx.globalAlpha = 0.35;
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.moveTo(curX, gy);
+  ctx.lineTo(curX, gy + gh);
+  ctx.stroke();
+  ctx.globalAlpha = 1.0;
+
+  // Blue marker dot
+  ctx.beginPath();
+  ctx.arc(curX, curPctY, 6.2, 0, Math.PI * 2);
+  ctx.fillStyle = BLUE;
+  ctx.fill();
+  ctx.strokeStyle = "#FFFFFF";
+  ctx.lineWidth = 2.0;
+  ctx.stroke();
+
+  // Red marker dot
+  ctx.beginPath();
+  ctx.arc(curX, curMachY, 6.6, 0, Math.PI * 2);
+  ctx.fillStyle = RED;
+  ctx.fill();
+  ctx.strokeStyle = "#FFFFFF";
+  ctx.lineWidth = 2.0;
+  ctx.stroke();
+  ctx.restore();
+
+  // Plot axes (left, bottom, right)
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 2.2;
+  ctx.beginPath();
+  ctx.moveTo(gx, gy);
+  ctx.lineTo(gx, gy + gh);
+  ctx.lineTo(gx + gw, gy + gh);
+  ctx.lineTo(gx + gw, gy);
+  ctx.stroke();
+
+  // Left Y-axis ticks (right-aligned at x = 184, safely inside SAFE_LEFT = 135)
+  ctx.font = "400 17px " + SERIF;
+  ctx.fillStyle = RED;
+  ctx.textAlign = "right";
+  ctx.textBaseline = "middle";
+  for (const mt of CFG.yLeftTicks) {
+    const yy = machToY(mt);
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(gx - 5, yy);
+    ctx.lineTo(gx, yy);
+    ctx.stroke();
+    ctx.fillText(mt.toFixed(1), 184, yy);
+  }
+  // Horizontal left title strictly above axis (NO vertical rotation crossing x = 135)
+  drawRichMathText("Mach, M", 192, 1368, 17.5, RED, "700", "normal", "left", SERIF);
+
+  // Right Y-axis ticks (left-aligned at x = 894, safely inside SAFE_RIGHT = 945)
+  ctx.font = "400 17px " + SERIF;
+  ctx.fillStyle = BLUE;
+  ctx.textAlign = "left";
+  ctx.textBaseline = "middle";
+  for (const pt of CFG.yRightTicks) {
+    const yy = pctToY(pt);
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(gx + gw, yy);
+    ctx.lineTo(gx + gw + 5, yy);
+    ctx.stroke();
+    ctx.fillText(pt + "%", 894, yy);
+  }
+  // Horizontal right title aligned to (888, 1368)
+  drawRichMathText("M_{rem} (%)", 888, 1368, 17.5, BLUE, "700", "normal", "right", SERIF);
+
+  // X-axis ticks (normalized wave position s / L)
+  ctx.font = "400 17px " + SERIF;
+  ctx.fillStyle = INK;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "top";
+  for (const xt of CFG.xTicks) {
+    const xx = uToX(xt);
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(xx, gy + gh);
+    ctx.lineTo(xx, gy + gh + 6);
+    ctx.stroke();
+    ctx.fillText(xt.toFixed(2), xx, 1726);
+  }
+
+  // Axis caption & subtle legend
+  drawRichMathText("Normalized wave position, s / L", CENTER_X, 1775, 19, MUTED, "400", "normal", "center", SERIF);
+  if (typeof exporting !== "undefined" && !exporting &&
+      typeof isRecording !== "undefined" && !isRecording &&
+      typeof soundEngine !== "undefined" && !soundEngine.enabled) {
+    drawClampedText("Click or press [M] for sound", SAFE_RIGHT, 240, 12.5, 10, MUTED, "right", 220, "500", BRAND_FONT);
+  }
+  ctx.restore();
+}
+
+// === OPTIONAL PROCEDURAL AUDIO HOOKS (ILLUSTRATIVE SONIFICATION) ===
+// Classic bullwhip foley: wrist-flick swish, dual-band Doppler whoosh up to Mach 1.00,
+// stereo pre-baked N-wave supersonic crack + 4 outdoor slapback echoes, soft compressor.
+// Fully deterministic via mulberry32 and compatible with both AudioContext & OfflineAudioContext.
+let epAudio = null;
+
+function createWhipSvf(sr, fc, q) {
+  const s = { a1: 0, a2: 0, a3: 0, k: 1, ic1: 0, ic2: 0 };
+  setWhipSvf(s, sr, fc, q);
+  return s;
+}
+
+function setWhipSvf(s, sr, fc, q) {
+  const fSafe = Math.max(20, Math.min(fc, sr * 0.42));
+  const g = Math.tan((Math.PI * fSafe) / sr);
+  const k = 1.0 / Math.max(0.3, q);
+  const a1 = 1.0 / (1.0 + g * (g + k));
+  s.a1 = a1;
+  s.a2 = g * a1;
+  s.a3 = g * s.a2;
+  s.k = k;
+}
+
+function tickWhipSvf(s, x) {
+  const v3 = x - s.ic2;
+  const v1 = s.a1 * s.ic1 + s.a2 * v3;
+  const v2 = s.ic2 + s.a2 * s.ic1 + s.a3 * v3;
+  s.ic1 = 2.0 * v1 - s.ic1;
+  s.ic2 = 2.0 * v2 - s.ic2;
+  return [v2, v1, x - s.k * v1 - v2]; // [lp, bp, hp]
+}
+
+function buildWhipCrackBuffer(ac) {
+  const sr = ac.sampleRate || 48000;
+  const dur = 0.55;
+  const n = Math.floor(sr * dur);
+  const dry = new Float32Array(n);
+  const rng = mulberry32(3901007);
+
+  const hpSnap = createWhipSvf(sr, 1750.0, 0.72);
+  const bpBite = createWhipSvf(sr, 3150.0, 1.15);
+  const bpMid = createWhipSvf(sr, 1180.0, 0.65);
+  const lpSub = createWhipSvf(sr, 420.0, 0.80);
+
+  let phase = 0.0;
+  let dryMax = 1e-6;
+  for (let i = 0; i < n; i++) {
+    const t = i / sr;
+    const wn = rng() * 2.0 - 1.0;
+
+    // Layer 1: Supersonic bipolar N-wave shock step
+    let nwave = 0.0;
+    if (t < 0.00009) {
+      nwave = t / 0.00009;
+    } else if (t < 0.0017) {
+      nwave = 1.0 - 1.90 * ((t - 0.00009) / 0.00161);
+    } else if (t < 0.0020) {
+      nwave = -0.90 + 1.14 * ((t - 0.0017) / 0.0003);
+    } else if (t < 0.0080) {
+      nwave = 0.24 * Math.exp(-(t - 0.0020) / 0.0012) * Math.cos(2.0 * Math.PI * 1100.0 * (t - 0.0020));
+    }
+
+    // Layer 2: Razor popper snap (0.2 ms attack)
+    const hpW = tickWhipSvf(hpSnap, wn)[2];
+    const bpW = tickWhipSvf(bpBite, wn)[1];
+    const envFast = t < 0.00020 ? t / 0.00020 : Math.exp(-(t - 0.00020) / 0.0068);
+    const envCrackle = t < 0.00035 ? t / 0.00035 : Math.exp(-(t - 0.00035) / 0.028);
+    const popper = (hpW * 0.85 + bpW * 1.25) * (0.95 * envFast + 0.36 * envCrackle);
+
+    // Layer 3: Thick leather rip / midrange authority (cuts on phone & laptop speakers)
+    const midW = tickWhipSvf(bpMid, wn)[1];
+    const envMid = t < 0.00050 ? t / 0.00050 : Math.exp(-(t - 0.00050) / 0.032);
+    const midRip = midW * envMid * 1.35;
+
+    // Layer 4: Acoustic shock punch (240 Hz -> 42 Hz)
+    const fSub = 240.0 * Math.pow(42.0 / 240.0, Math.min(1.0, t / 0.052));
+    phase += (2.0 * Math.PI * fSub) / sr;
+    const envSub = t < 0.00080 ? t / 0.00080 : Math.exp(-(t - 0.00080) / 0.022);
+    const rawSub = Math.tanh(1.65 * Math.sin(phase)) * envSub * 0.72;
+    const subLp = tickWhipSvf(lpSub, rawSub)[0];
+
+    // Micro tip-unravel flutter burst
+    const flutter = (t >= 0.008 && t < 0.032)
+      ? bpW * Math.exp(-(t - 0.008) / 0.0045) * 0.28
+      : 0.0;
+
+    const val = nwave * 0.96 + popper * 0.92 + midRip * 0.92 + subLp * 0.75 + flutter;
+    dry[i] = val;
+    const av = Math.abs(val);
+    if (av > dryMax) dryMax = av;
+  }
+
+  const dryNorm = 0.98 / dryMax;
+  for (let i = 0; i < n; i++) dry[i] *= dryNorm;
+
+  // Layer 5: 4 outdoor slapback echoes with subtle stereo width & air absorption
+  const buf = ac.createBuffer(2, n, sr);
+  const outL = buf.getChannelData(0);
+  const outR = buf.getChannelData(1);
+  outL.set(dry);
+  outR.set(dry);
+
+  const echoes = [
+    [0.038, 0.34, 0.22, 3200.0],
+    [0.082, 0.16, 0.24, 2100.0],
+    [0.138, 0.14, 0.095, 1350.0],
+    [0.228, 0.062, 0.082, 860.0]
+  ];
+  for (let e = 0; e < echoes.length; e++) {
+    const dIdx = Math.floor(sr * echoes[e][0]);
+    const gL = echoes[e][1];
+    const gR = echoes[e][2];
+    const lpf = createWhipSvf(sr, echoes[e][3], 0.707);
+    for (let i = 0; i < n - dIdx; i++) {
+      const y = tickWhipSvf(lpf, dry[i])[0];
+      outL[i + dIdx] += y * gL;
+      outR[i + dIdx] += y * gR;
+    }
+  }
+
+  let peakLR = 1e-6;
+  for (let i = 0; i < n; i++) {
+    const l = Math.tanh(outL[i] * 1.12);
+    const r = Math.tanh(outR[i] * 1.12);
+    outL[i] = l;
+    outR[i] = r;
+    if (Math.abs(l) > peakLR) peakLR = Math.abs(l);
+    if (Math.abs(r) > peakLR) peakLR = Math.abs(r);
+  }
+  const finalScale = 0.92 / peakLR;
+  for (let i = 0; i < n; i++) {
+    outL[i] *= finalScale;
+    outR[i] *= finalScale;
+  }
+  return buf;
+}
+
+function buildHandleFlickBuffer(ac) {
+  const sr = ac.sampleRate || 48000;
+  const dur = 0.60;
+  const n = Math.floor(sr * dur);
+  const buf = ac.createBuffer(1, n, sr);
+  const ch = buf.getChannelData(0);
+  const rng = mulberry32(3901023);
+  const svf = createWhipSvf(sr, 260.0, 1.35);
+
+  let maxAbs = 1e-6;
+  for (let i = 0; i < n; i++) {
+    const t = i / sr;
+    const wn = rng() * 2.0 - 1.0;
+    if ((i & 63) === 0) {
+      const fc = 240.0 + 1350.0 * Math.pow(Math.sin(Math.PI * Math.min(1.0, t / 0.56)), 1.4);
+      setWhipSvf(svf, sr, fc, 1.35);
+    }
+    const bp = tickWhipSvf(svf, wn)[1];
+    const env = Math.pow(Math.sin(Math.PI * Math.min(1.0, t / 0.58)), 1.8) * (1.0 - 0.35 * (t / dur));
+    const v = bp * env;
+    ch[i] = v;
+    if (Math.abs(v) > maxAbs) maxAbs = Math.abs(v);
+  }
+  const s = 0.42 / maxAbs;
+  for (let i = 0; i < n; i++) ch[i] *= s;
+  return buf;
+}
+
+function initEpisodeAudio(ac, master) {
+  const sampleRate = ac.sampleRate || 48000;
+  const bufLen = Math.floor(sampleRate * 1.5);
+  const noiseBuf = ac.createBuffer(1, bufLen, sampleRate);
+  const ch = noiseBuf.getChannelData(0);
+  const rng = mulberry32(3901001);
+  for (let i = 0; i < bufLen; i++) ch[i] = rng() * 2.0 - 1.0;
+
+  // Episode bus with gentle peak limiter so crack hits loud and crisp without clipping
+  const bus = ac.createGain();
+  bus.gain.value = 1.0;
+
+  const comp = ac.createDynamicsCompressor();
+  comp.threshold.value = -8.0;
+  comp.knee.value = 6.0;
+  comp.ratio.value = 4.0;
+  comp.attack.value = 0.001;
+  comp.release.value = 0.08;
+
+  bus.connect(comp);
+  comp.connect(master);
+
+  // Dual-band continuous air-whoosh (body rush + Doppler whistle)
+  const whooshSrc = ac.createBufferSource();
+  whooshSrc.buffer = noiseBuf;
+  whooshSrc.loop = true;
+
+  const whooshLoFilter = ac.createBiquadFilter();
+  whooshLoFilter.type = "bandpass";
+  whooshLoFilter.frequency.value = 340;
+  whooshLoFilter.Q.value = 1.05;
+
+  const whooshLoGain = ac.createGain();
+  whooshLoGain.gain.value = 0.0;
+
+  const whooshHiFilter = ac.createBiquadFilter();
+  whooshHiFilter.type = "bandpass";
+  whooshHiFilter.frequency.value = 880;
+  whooshHiFilter.Q.value = 2.6;
+
+  const whooshHiGain = ac.createGain();
+  whooshHiGain.gain.value = 0.0;
+
+  whooshSrc.connect(whooshLoFilter);
+  whooshLoFilter.connect(whooshLoGain);
+  whooshLoGain.connect(bus);
+
+  whooshSrc.connect(whooshHiFilter);
+  whooshHiFilter.connect(whooshHiGain);
+  whooshHiGain.connect(bus);
+  whooshSrc.start();
+
+  const crackBuf = buildWhipCrackBuffer(ac);
+  const flickBuf = buildHandleFlickBuffer(ac);
+
+  epAudio = {
+    ac,
+    bus,
+    whooshLoFilter,
+    whooshLoGain,
+    whooshHiFilter,
+    whooshHiGain,
+    crackBuf,
+    flickBuf,
+    crackArmed: false,
+    flickArmed: false,
+    isPaused: false
+  };
+}
+
+function playOneShotBuffer(buf, gainVal, acNow) {
+  if (!epAudio || !buf) return;
+  const src = epAudio.ac.createBufferSource();
+  src.buffer = buf;
+  const g = epAudio.ac.createGain();
+  g.gain.value = gainVal;
+  src.connect(g);
+  g.connect(epAudio.bus);
+  src.onended = () => {
+    try { src.disconnect(); g.disconnect(); } catch (_) {}
+  };
+  src.start(acNow);
+}
+
+function triggerWhipCrack(acNow) {
+  playOneShotBuffer(epAudio && epAudio.crackBuf, 1.0, acNow);
+}
+
+function triggerHandleFlick(acNow) {
+  playOneShotBuffer(epAudio && epAudio.flickBuf, 0.92, acNow);
+}
+
+function updateEpisodeAudio(state, ac, now) {
+  if (!epAudio) return;
+  const acNow = typeof now === "number" ? now : ac.currentTime;
+
+  const isPaused =
+    (typeof paused !== "undefined" && paused) ||
+    (typeof manualHold !== "undefined" && manualHold !== null);
+  if (isPaused) {
+    if (!epAudio.isPaused) {
+      epAudio.isPaused = true;
+      epAudio.whooshLoGain.gain.cancelScheduledValues(acNow);
+      epAudio.whooshHiGain.gain.cancelScheduledValues(acNow);
+      epAudio.bus.gain.cancelScheduledValues(acNow);
+      epAudio.whooshLoGain.gain.setTargetAtTime(0.0, acNow, 0.012);
+      epAudio.whooshHiGain.gain.setTargetAtTime(0.0, acNow, 0.012);
+      epAudio.bus.gain.setTargetAtTime(0.0, acNow, 0.012);
+    }
+    return;
+  }
+  if (epAudio.isPaused) {
+    epAudio.isPaused = false;
+    epAudio.bus.gain.cancelScheduledValues(acNow);
+    epAudio.bus.gain.setTargetAtTime(1.0, acNow, 0.018);
+  }
+
+  // Normalize against Mach 1.00 (343.2 m/s) so tension peaks right at the boom
+  const normV = clampVal((state.vTip - CFG.v0) / (CFG.soundSpeed - CFG.v0), 0, 1);
+  let loFreq = 320 + normV * 1080;
+  let hiFreq = 860 + normV * 2950;
+  let loGain = 0.012;
+  let hiGain = 0.008;
+
+  if (state.isResetting) {
+    loFreq = 440;
+    hiFreq = 1150;
+    loGain = 0.055;
+    hiGain = 0.022;
+  } else if (state.holdIdx === -1) {
+    if (state.M < 1.0) {
+      loGain = 0.12 + 0.28 * Math.pow(normV, 1.15);
+      hiGain = 0.04 + 0.21 * Math.pow(normV, 1.45);
+    } else {
+      // Duck wind rush slightly right after breaking Mach 1 so crack & echoes ring out cleanly
+      loFreq = 1480;
+      hiFreq = 3900;
+      loGain = 0.10;
+      hiGain = 0.11;
+    }
+  }
+
+  epAudio.whooshLoFilter.frequency.setTargetAtTime(loFreq, acNow, 0.045);
+  epAudio.whooshHiFilter.frequency.setTargetAtTime(hiFreq, acNow, 0.045);
+  epAudio.whooshLoGain.gain.setTargetAtTime(loGain, acNow, 0.045);
+  epAudio.whooshHiGain.gain.setTargetAtTime(hiGain, acNow, 0.045);
+
+  // Arm & fire initial wrist-flick "FWIP!" cleanly at start of every cycle
+  if (!state.isResetting && state.u < 0.04) {
+    epAudio.flickArmed = true;
+  } else if (epAudio.flickArmed && !state.isResetting && state.u >= 0.04 && state.u < 0.22) {
+    triggerHandleFlick(acNow);
+    epAudio.flickArmed = false;
+  }
+
+  // Arm & fire classic supersonic whip crack strictly at M >= 1.00 (frame-drop safe)
+  if (!state.isResetting && state.M < 0.995) {
+    epAudio.crackArmed = true;
+  } else if (epAudio.crackArmed && !state.isResetting && state.M >= 1.0) {
+    triggerWhipCrack(acNow);
+    epAudio.crackArmed = false;
+  }
+}
+// === END ZONE 3: LAB-039-01 ===
+
+  // === [INJECT_ZONE_3_HERE] ===
+
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>
