@@ -62,7 +62,10 @@ Full engineering simulation library on YouTube: @kinelab.kinetia
 
 #KINElab #KINETIA #ElectricalEngineering #PowerTransformer #HighVoltage #Substation #PowerSystems #Electromagnetism #ThreePhasePower #Dyn11 #EnergyInfrastructure #GridEngineering #Transformers #PhysicsSimulation #EngineeringExplained #STEM #TechnicalAnimation #MagneticFlux #FaradaysLaw #ElectricGrid #PowerEngineering #EngineeringDesign #IndustrialEngineering #CADAnimation
 ```
-
+**Pinned comment**
+```text
+⚡ On a severe ground fault in this Dyn11, does the 3-limb core saturate before the Delta traps the zero-sequence flux—or does tank-wall impedance bail it out? 👇
+```
 **Cover text:** 
 ```text
 Why No 4th Core Limb? 50 MVA Dyn11
