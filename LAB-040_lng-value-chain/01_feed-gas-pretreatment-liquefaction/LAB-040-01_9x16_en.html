@@ -1,0 +1,4360 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>LAB-040-01_9x16_en — KINE lab | by KINETIA (LNG Pretreatment & Liquef.)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=STIX+Two+Text:ital,wght@0,400;0,600;0,700;1,400&family=Space+Grotesk:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    width: 100%;
+    height: 100%;
+    background: #111315;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+  }
+  canvas {
+    width: auto;
+    height: auto;
+    max-width: 100vw;
+    max-height: min(100dvh, 1920px);
+    aspect-ratio: 9 / 16;
+    display: block;
+    background: #FFFFFF;
+    box-shadow: 0 24px 64px rgba(0, 0, 0, 0.7);
+  }
+</style>
+</head>
+<body>
+<canvas id="scene" width="1080" height="1920"></canvas>
+
+<script>
+(() => {
+  // ==================== [ZONE 1: LOCKED CORE — NO TOCAR EN ITERACIONES] ====================
+  const canvas = document.getElementById("scene");
+  const ctx = canvas.getContext("2d");
+
+  const SERIF = "'STIX Two Text', 'Latin Modern Roman', 'CMU Serif', 'Times New Roman', Georgia, serif";
+  const BRAND_FONT = "'Space Grotesk', system-ui, -apple-system, sans-serif";
+
+  // Regla E: Safe horizontal band for 9:16 Reels (object-fit: cover safe margins)
+  const SAFE_LEFT = 135;
+  const SAFE_RIGHT = 945;
+  const SAFE_W = SAFE_RIGHT - SAFE_LEFT; // 810 px
+  const CENTER_X = 540;
+
+  // Standard Molde A lens geometry
+  const LENS_CX = 540;
+  const LENS_CY = 842;
+  const LENS_R = 338;
+
+  // KINETIA & Editorial Technical Palette
+  const BG = "#FFFFFF";
+  const INK = "#16181A";
+  const MUTED = "#555A60";
+  const FAINT = "#D8DADF";
+  const BLUE = "#246BCE";
+  const RED = "#C83228";
+  const AMBER = "#D99B16";
+  const HATCH_BG = "#F1EFE9";
+  const HATCH_LINE = "#C7C2B6";
+
+  const KINETIA_DARK = "#1F3A34";
+  const KINETIA_MID = "#4D7C71";
+  const KINETIA_LIGHT = "#6BA395";
+
+  // Simulation runtime state
+  let simTime = 0;
+  let paused = false;
+  let manualHold = null;
+  let lastTs = null;
+  let exporting = false;
+  let isRecording = false;
+
+  // Deterministic PRNG (use instead of Math.random() inside getStateAtTime/render*)
+  function mulberry32(seed) {
+    let a = seed >>> 0;
+    return function() {
+      a |= 0;
+      a = (a + 0x6D2B79F5) | 0;
+      let t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  // =========================================================================
+  // 0. TEXT FIT & INLINE SUBSCRIPT/SUPERSCRIPT ENGINE (_Ellipsis / ^Ellipsis)
+  // =========================================================================
+  function parseRichTokens(str) {
+    const tokens = [];
+    const s = String(str ?? "");
+    let i = 0;
+    let buf = "";
+    const flush = () => { if (buf) { tokens.push({ type: "text", val: buf }); buf = ""; } };
+    while (i < s.length) {
+      if ((s[i] === "_" || s[i] === "^") && s[i + 1] === "{") {
+        const end = s.indexOf("}", i + 2);
+        if (end !== -1) {
+          flush();
+          tokens.push({ type: s[i] === "_" ? "sub" : "sup", val: s.slice(i + 2, end) });
+          i = end + 1;
+          continue;
+        }
+      }
+      buf += s[i++];
+    }
+    flush();
+    return tokens;
+  }
+
+  function measureRichText(str, px, weight = "400", style = "normal", fontFamily = SERIF) {
+    const tokens = parseRichTokens(str);
+    const baseFont = `${style} ${weight} ${px}px ${fontFamily}`;
+    const scriptFont = `${style} ${weight} ${Math.round(px * 0.68)}px ${fontFamily}`;
+    let total = 0;
+    for (const tk of tokens) {
+      ctx.font = tk.type === "text" ? baseFont : scriptFont;
+      total += ctx.measureText(tk.val).width;
+    }
+    return total;
+  }
+
+  function drawRichMathText(str, x, y, px, color = INK, weight = "400", style = "normal", align = "left", fontFamily = SERIF) {
+    const tokens = parseRichTokens(str);
+    const baseFont = `${style} ${weight} ${px}px ${fontFamily}`;
+    const scriptFont = `${style} ${weight} ${Math.round(px * 0.68)}px ${fontFamily}`;
+    let cx = x;
+    if (align !== "left") {
+      const w = measureRichText(str, px, weight, style, fontFamily);
+      cx = align === "center" ? x - w / 2 : x - w;
+    }
+    ctx.save();
+    ctx.textAlign = "left";
+    ctx.fillStyle = color;
+    for (const tk of tokens) {
+      if (tk.type === "text") {
+        ctx.font = baseFont;
+        ctx.fillText(tk.val, cx, y);
+        cx += ctx.measureText(tk.val).width;
+      } else {
+        const dy = tk.type === "sub" ? px * 0.22 : -px * 0.34;
+        ctx.font = scriptFont;
+        ctx.fillText(tk.val, cx, y + dy);
+        cx += ctx.measureText(tk.val).width;
+      }
+    }
+    ctx.restore();
+    return cx;
+  }
+
+  function fitCenteredText(text, y, startPx, minPx, color = INK, maxW = SAFE_W, weight = "400", style = "normal", fontFamily = SERIF) {
+    const str = String(text ?? "");
+    const hasRich = str.includes("_{") || str.includes("^{");
+    let px = startPx;
+    ctx.save();
+    while (px > minPx) {
+      const w = hasRich
+        ? measureRichText(str, px, weight, style, fontFamily)
+        : (() => { ctx.font = `${style} ${weight} ${px}px ${fontFamily}`; return ctx.measureText(str).width; })();
+      if (w <= maxW) break;
+      px -= 1;
+    }
+    if (hasRich) {
+      drawRichMathText(str, CENTER_X, y, px, color, weight, style, "center", fontFamily);
+    } else {
+      ctx.font = `${style} ${weight} ${px}px ${fontFamily}`;
+      ctx.textAlign = "center";
+      ctx.fillStyle = color;
+      ctx.fillText(str, CENTER_X, y);
+    }
+    ctx.restore();
+    return px;
+  }
+
+  function drawFittedRichCentered(segments, y, startPx, minPx, maxW = SAFE_W) {
+    let px = startPx;
+    const totalW = (size) => segments.reduce((acc, seg) =>
+      acc + measureRichText(seg.text, size, seg.weight || "400", seg.style || "normal", seg.font || SERIF), 0);
+    while (px > minPx && totalW(px) > maxW) px -= 1;
+    let cx = CENTER_X - totalW(px) / 2;
+    for (const seg of segments) {
+      cx = drawRichMathText(seg.text, cx, y, px, seg.color || INK, seg.weight || "400", seg.style || "normal", "left", seg.font || SERIF);
+    }
+    return px;
+  }
+
+  // =========================================================================
+  // 1. PROCEDURAL FOLEY SOUND ENGINE (CORE + OPTIONAL ZONE 3 HOOKS)
+  // =========================================================================
+  const soundEngine = {
+    ctx: null,
+    masterGain: null,
+    mediaDest: null,
+    epBus: null,
+    enabled: false,
+    prevSimTime: 0,
+    lastDetentId: ""
+  };
+
+  function initAudioEngine(forcedCtx) {
+    const isOffline = !!forcedCtx;
+    if (!soundEngine.ctx || isOffline) {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      const ac = forcedCtx || new AudioCtx();
+
+      const master = ac.createGain();
+      master.gain.value = 0.78;
+      master.connect(ac.destination);
+
+      let mediaDest = null;
+      if (typeof ac.createMediaStreamDestination === "function") {
+        mediaDest = ac.createMediaStreamDestination();
+        master.connect(mediaDest);
+      }
+
+      const epBus = ac.createGain();
+      epBus.gain.value = 1.0;
+      epBus.connect(master);
+
+      if (typeof initEpisodeAudio === "function") {
+        try {
+          initEpisodeAudio(ac, epBus);
+        } catch (err) {
+          console.warn("initEpisodeAudio falló:", err);
+          if (!isOffline) {
+            if (typeof ac.close === "function") ac.close().catch(() => {});
+            return;
+          }
+        }
+      }
+
+      soundEngine.ctx = ac;
+      soundEngine.masterGain = master;
+      soundEngine.mediaDest = mediaDest;
+      soundEngine.epBus = epBus;
+    }
+
+    if (!isOffline) {
+      if (soundEngine.ctx.state === "suspended") {
+        soundEngine.ctx.resume();
+      }
+      if (soundEngine.masterGain) {
+        soundEngine.masterGain.gain.setTargetAtTime(0.78, soundEngine.ctx.currentTime, 0.04);
+      }
+    }
+    soundEngine.enabled = true;
+  }
+
+  function playMechanicalDetent(freq = 920, bodyFreq = 210, gainLevel = 0.16) {
+    if (!soundEngine.enabled || !soundEngine.ctx) return;
+    const ac = soundEngine.ctx;
+    const now = ac.currentTime;
+
+    const osc = ac.createOscillator();
+    const g = ac.createGain();
+    osc.type = "sine";
+    osc.frequency.setValueAtTime(freq, now);
+    osc.frequency.exponentialRampToValueAtTime(freq * 0.28, now + 0.028);
+
+    g.gain.setValueAtTime(gainLevel, now);
+    g.gain.exponentialRampToValueAtTime(0.0008, now + 0.032);
+
+    osc.connect(g);
+    g.connect(soundEngine.masterGain);
+    osc.start(now);
+    osc.stop(now + 0.035);
+
+    const bodyOsc = ac.createOscillator();
+    const bodyG = ac.createGain();
+    bodyOsc.type = "triangle";
+    bodyOsc.frequency.setValueAtTime(bodyFreq, now);
+    bodyOsc.frequency.exponentialRampToValueAtTime(95, now + 0.048);
+
+    bodyG.gain.setValueAtTime(gainLevel * 0.85, now);
+    bodyG.gain.exponentialRampToValueAtTime(0.0008, now + 0.052);
+
+    bodyOsc.connect(bodyG);
+    bodyG.connect(soundEngine.masterGain);
+    bodyOsc.start(now);
+    bodyOsc.stop(now + 0.056);
+  }
+
+  function playOpticalFocusPing(isHighBrake = false) {
+    if (!soundEngine.enabled || !soundEngine.ctx) return;
+    const ac = soundEngine.ctx;
+    const now = ac.currentTime;
+
+    const baseFreq = isHighBrake ? 880 : 740;
+    const osc = ac.createOscillator();
+    const g = ac.createGain();
+    osc.type = "sine";
+    osc.frequency.setValueAtTime(baseFreq, now);
+    osc.frequency.exponentialRampToValueAtTime(baseFreq * 1.22, now + 0.15);
+
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(0.052, now + 0.018);
+    g.gain.exponentialRampToValueAtTime(0.0005, now + 0.22);
+
+    osc.connect(g);
+    g.connect(soundEngine.masterGain);
+    osc.start(now);
+    osc.stop(now + 0.24);
+  }
+
+  function updateSoundEffects(state) {
+    if (!soundEngine.enabled || !soundEngine.ctx) return;
+    if (soundEngine.ctx.state === "suspended") return;
+
+    const ac = soundEngine.ctx;
+    const now = ac.currentTime;
+    const t = state.t;
+    const prevT = soundEngine.prevSimTime;
+
+    if (!paused && manualHold === null && prevT > t) {
+      soundEngine.lastDetentId = "";
+    }
+    if (typeof updateEpisodeAudio === "function") {
+      updateEpisodeAudio(state, ac, now, prevT);
+    }
+    soundEngine.prevSimTime = t;
+  }
+
+  // =========================================================================
+  // 2. OFFICIAL BRAND LOCKUP: "KINE lab | by [Isotype] KINETIA" (REGLA E)
+  // =========================================================================
+  function traceExactKinetiaTriangle(cx, cy, apothem, cornerR, rotDeg, ccw = false) {
+    const rotRad = (rotDeg * Math.PI) / 180;
+    const dc = 2 * apothem - 2 * cornerR;
+    const indices = ccw ? [0, 2, 1] : [0, 1, 2];
+
+    for (let idx = 0; idx < 3; idx++) {
+      const k = indices[idx];
+      const theta = rotRad + (k * Math.PI * 2) / 3;
+      const fcx = cx + dc * Math.cos(theta);
+      const fcy = cy + dc * Math.sin(theta);
+
+      if (!ccw) {
+        const aStart = theta - Math.PI / 3;
+        const aEnd = theta + Math.PI / 3;
+        if (idx === 0) {
+          ctx.moveTo(fcx + cornerR * Math.cos(aStart), fcy + cornerR * Math.sin(aStart));
+        }
+        ctx.arc(fcx, fcy, cornerR, aStart, aEnd, false);
+      } else {
+        const aStart = theta + Math.PI / 3;
+        const aEnd = theta - Math.PI / 3;
+        if (idx === 0) {
+          ctx.moveTo(fcx + cornerR * Math.cos(aStart), fcy + cornerR * Math.sin(aStart));
+        }
+        ctx.arc(fcx, fcy, cornerR, aStart, aEnd, true);
+      }
+    }
+    ctx.closePath();
+  }
+
+  function drawKinetiaIsotype(cx, cy, aOut, color = KINETIA_DARK) {
+    const rcOut = 0.5692 * aOut;
+    const aIn = 0.4833 * aOut;
+    const rcIn = 0.2343 * aOut;
+
+    ctx.save();
+    ctx.beginPath();
+    traceExactKinetiaTriangle(cx, cy, aOut, rcOut, -90.0, false);
+    traceExactKinetiaTriangle(cx, cy, aIn, rcIn, -49.84, true);
+    ctx.fillStyle = color;
+    ctx.fill("evenodd");
+    ctx.restore();
+  }
+
+  function renderHeaderBrandLockup(x = SAFE_LEFT, y = 214) {
+    ctx.save();
+    ctx.textAlign = "left";
+
+    ctx.fillStyle = KINETIA_DARK;
+    ctx.font = `700 26px ${BRAND_FONT}`;
+    ctx.fillText("KINE", x, y);
+    const wKine = ctx.measureText("KINE").width;
+
+    ctx.fillStyle = KINETIA_MID;
+    ctx.font = `400 26px ${BRAND_FONT}`;
+    ctx.fillText(" lab", x + wKine, y);
+    const wLab = ctx.measureText(" lab").width;
+
+    const sepX = x + wKine + wLab + 14;
+    ctx.strokeStyle = KINETIA_LIGHT;
+    ctx.lineWidth = 1.9;
+    ctx.beginPath();
+    ctx.moveTo(sepX, y - 21);
+    ctx.lineTo(sepX, y + 4);
+    ctx.stroke();
+
+    const byX = sepX + 14;
+    ctx.fillStyle = KINETIA_MID;
+    ctx.font = `400 20px ${BRAND_FONT}`;
+    ctx.fillText("by", byX, y - 1.5);
+    const wBy = ctx.measureText("by").width;
+
+    const aOut = 12.6;
+    const isoCx = byX + wBy + 12 + aOut * 1.25;
+    const isoCy = y - 8.5;
+    drawKinetiaIsotype(isoCx, isoCy, aOut, KINETIA_DARK);
+
+    const kinetiaX = isoCx + aOut * 1.25 + 9;
+    ctx.fillStyle = KINETIA_DARK;
+    ctx.font = `700 26px ${BRAND_FONT}`;
+    ctx.fillText("KINETIA", kinetiaX, y);
+
+    ctx.restore();
+  }
+
+  function renderFooterEpisodeCode(x = SAFE_LEFT, baselineY = 1898) {
+    const code = (typeof CFG !== "undefined" && CFG && CFG.episodeCode) ? CFG.episodeCode : "LAB-XXX-YY";
+    ctx.save();
+    ctx.textAlign = "left";
+    ctx.fillStyle = KINETIA_MID;
+    ctx.font = `700 13.5px ${BRAND_FONT}`;
+    ctx.fillText(code, x, baselineY);
+    ctx.restore();
+  }
+
+  function renderFooterBrandStamp(rightX = SAFE_RIGHT, baselineY = 1898) {
+    ctx.save();
+
+    ctx.font = `700 13.5px ${BRAND_FONT}`;
+    const wKinetia = ctx.measureText("KINETIA").width;
+
+    const aOut = 6.4;
+    const isoHalfW = aOut * 1.25;
+
+    ctx.font = `400 11.5px ${BRAND_FONT}`;
+    const wBy = ctx.measureText("by").width;
+
+    ctx.font = `700 13.5px ${BRAND_FONT}`;
+    const wKine = ctx.measureText("KINE").width;
+    ctx.font = `400 13.5px ${BRAND_FONT}`;
+    const wLab = ctx.measureText(" lab").width;
+
+    const kinetiaX = rightX - wKinetia;
+    const isoCx = kinetiaX - 5 - isoHalfW;
+    const byX = isoCx - isoHalfW - 6 - wBy;
+    const sepX = byX - 8;
+    const labX = sepX - 8 - wLab;
+    const kineX = labX - wKine;
+
+    ctx.textAlign = "left";
+    ctx.fillStyle = KINETIA_DARK;
+    ctx.font = `700 13.5px ${BRAND_FONT}`;
+    ctx.fillText("KINE", kineX, baselineY);
+
+    ctx.fillStyle = KINETIA_MID;
+    ctx.font = `400 13.5px ${BRAND_FONT}`;
+    ctx.fillText(" lab", labX, baselineY);
+
+    ctx.strokeStyle = KINETIA_LIGHT;
+    ctx.lineWidth = 1.3;
+    ctx.beginPath();
+    ctx.moveTo(sepX, baselineY - 11);
+    ctx.lineTo(sepX, baselineY + 2);
+    ctx.stroke();
+
+    ctx.fillStyle = KINETIA_MID;
+    ctx.font = `400 11.5px ${BRAND_FONT}`;
+    ctx.fillText("by", byX, baselineY - 0.5);
+
+    drawKinetiaIsotype(isoCx, baselineY - 4.5, aOut, KINETIA_DARK);
+
+    ctx.fillStyle = KINETIA_DARK;
+    ctx.font = `700 13.5px ${BRAND_FONT}`;
+    ctx.fillText("KINETIA", kinetiaX, baselineY);
+
+    ctx.restore();
+  }
+
+  function renderHeader() {
+    if (typeof CFG === "undefined" || !CFG) return;
+    fitCenteredText(CFG.titleLine1 || "", 74, 41, 30, INK, SAFE_W, "400");
+    fitCenteredText(CFG.titleLine2 || "", 122, 41, 30, INK, SAFE_W, "400");
+    fitCenteredText(CFG.subtitle || "", 162, 22, 17, MUTED, SAFE_W, "400");
+
+    renderHeaderBrandLockup(SAFE_LEFT, 214);
+
+    if (CFG.systemName) {
+      ctx.save();
+      let sysPx = 28;
+      ctx.textAlign = "right";
+      ctx.fillStyle = INK;
+      const maxSysW = 390;
+      while (sysPx > 18) {
+        ctx.font = `700 ${sysPx}px ${SERIF}`;
+        if (ctx.measureText(CFG.systemName).width <= maxSysW) break;
+        sysPx -= 1;
+      }
+      ctx.font = `700 ${sysPx}px ${SERIF}`;
+      ctx.fillText(CFG.systemName, SAFE_RIGHT, 214);
+      ctx.restore();
+    }
+  }
+
+  function renderFooterSummary() {
+    if (typeof CFG !== "undefined" && CFG && CFG.summaryLine) {
+      fitCenteredText(CFG.summaryLine, 1854, 22, 17, MUTED, SAFE_W, "400");
+    }
+  }
+
+  // =========================================================================
+  // 3. DETERMINISTIC FRAME DISPATCH & ANIMATION LOOP
+  // =========================================================================
+  function drawFrame(state) {
+    ctx.fillStyle = BG;
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    renderHeader(state);
+    if (typeof renderMacroView === "function") renderMacroView(state, LENS_CX, LENS_CY, LENS_R);
+    if (typeof renderDetailCutaway === "function") renderDetailCutaway(state, LENS_CX, LENS_CY, LENS_R);
+    if (typeof renderLiveEquations === "function") renderLiveEquations(state);
+    if (typeof renderTelemetryPanel === "function") renderTelemetryPanel(state);
+    renderFooterSummary(state);
+    renderFooterEpisodeCode(SAFE_LEFT, 1898);
+    renderFooterBrandStamp(SAFE_RIGHT, 1898);
+  }
+
+  function loop(ts) {
+    if (exporting) { requestAnimationFrame(loop); return; }
+    if (typeof getStateAtTime !== "function" || typeof CFG === "undefined") {
+      ctx.fillStyle = BG;
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      renderHeaderBrandLockup(SAFE_LEFT, 214);
+      fitCenteredText("Paste ZONE 3 module at [INJECT_ZONE_3_HERE]", 960, 28, 18, MUTED, SAFE_W);
+      renderFooterEpisodeCode(SAFE_LEFT, 1898);
+      renderFooterBrandStamp(SAFE_RIGHT, 1898);
+      return;
+    }
+
+    if (!lastTs) lastTs = ts;
+    const dt = (ts - lastTs) / 1000;
+    lastTs = ts;
+
+    const dur = exportDuration();
+    if (!paused && manualHold === null) {
+      simTime = (simTime + dt) % dur;
+    } else if (manualHold !== null) {
+      simTime = manualHold;
+    }
+
+    const state = getStateAtTime(simTime);
+    updateSoundEffects(state);
+    drawFrame(state);
+
+    requestAnimationFrame(loop);
+  }
+
+  window.addEventListener("pointerdown", () => {
+    initAudioEngine();
+  }, { once: false });
+
+  // Fallback real-time recorder (used only when WebCodecs H.264/AAC/Opus is unavailable)
+  function startRealtimeRecording() {
+    if (isRecording || typeof getStateAtTime !== "function") return;
+    initAudioEngine();
+
+    manualHold = null;
+    paused = false;
+    simTime = 0;
+    soundEngine.prevSimTime = 0;
+    soundEngine.lastDetentId = "";
+
+    const videoStream = canvas.captureStream(60);
+    const audioTracks = soundEngine.mediaDest ? soundEngine.mediaDest.stream.getAudioTracks() : [];
+    const combinedStream = new MediaStream([
+      ...videoStream.getVideoTracks(),
+      ...audioTracks
+    ]);
+
+    const mimeTypes = [
+      "video/mp4;codecs=avc1.42E01E,mp4a.40.2",
+      "video/mp4",
+      "video/webm;codecs=vp9,opus",
+      "video/webm;codecs=vp8,opus",
+      "video/webm"
+    ];
+    const mimeType = mimeTypes.find(m => typeof MediaRecorder !== "undefined" && MediaRecorder.isTypeSupported(m)) || "";
+    const recorder = mimeType
+      ? new MediaRecorder(combinedStream, { mimeType, videoBitsPerSecond: 14000000 })
+      : new MediaRecorder(combinedStream);
+
+    const chunks = [];
+    recorder.ondataavailable = (e) => {
+      if (e.data && e.data.size > 0) chunks.push(e.data);
+    };
+    recorder.onstop = () => {
+      const actualType = recorder.mimeType || mimeType || "video/webm";
+      const ext = actualType.includes("mp4") ? ".mp4" : ".webm";
+      const blob = new Blob(chunks, { type: actualType });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = exportFileName(document.title).replace(/\.mp4$/i, ext);
+      document.body.appendChild(a);
+      a.click();
+      setTimeout(() => { document.body.removeChild(a); URL.revokeObjectURL(url); }, 1000);
+      isRecording = false;
+    };
+
+    isRecording = true;
+    recorder.start();
+    setTimeout(() => {
+      if (recorder.state !== "inactive") recorder.stop();
+    }, exportDuration() * 1000 + 80);
+  }
+
+  // =========================================================================
+  // EXPORT MP4 FOTOGRAMA A FOTOGRAMA (WebCodecs, NO en tiempo real)
+  //   - Cada frame se dibuja en su instante exacto (i/60 s) y se codifica.
+  //   - El audio se renderiza aparte (OfflineAudioContext) con el mismo motor.
+  //   - Se escribe un MP4 normal (moov al inicio): con duración y barra de avance.
+  //   Si el navegador no soporta H.264 por WebCodecs, cae al grabador en tiempo real.
+  // =========================================================================
+  class MiniMp4Muxer {
+    constructor(o) {
+      this.w = o.width; this.h = o.height; this.fps = o.fps;
+      this.audio = o.audio || null;        // { codec: "aac"|"opus", sampleRate, channels }
+      this.v = []; this.vKey = []; this.avcC = null;
+      this.a = []; this.aDur = []; this.aDesc = null;
+    }
+    static _copyDesc(d) {
+      if (!d) return null;
+      const u = (d instanceof ArrayBuffer) ? new Uint8Array(d)
+        : new Uint8Array(d.buffer, d.byteOffset || 0, d.byteLength);
+      return new Uint8Array(u);            // copia
+    }
+    addVideo(chunk, meta) {
+      const d = new Uint8Array(chunk.byteLength); chunk.copyTo(d);
+      this.v.push(d); this.vKey.push(chunk.type === "key");
+      if (!this.avcC && meta && meta.decoderConfig && meta.decoderConfig.description) {
+        this.avcC = MiniMp4Muxer._copyDesc(meta.decoderConfig.description);
+      }
+    }
+    addAudio(chunk, meta) {
+      const d = new Uint8Array(chunk.byteLength); chunk.copyTo(d);
+      this.a.push(d);
+      const sr = this.audio.sampleRate;
+      this.aDur.push(Math.max(1, Math.round((chunk.duration || 0) * sr / 1e6)) || (this.audio.codec === "aac" ? 1024 : 960));
+      if (!this.aDesc && meta && meta.decoderConfig && meta.decoderConfig.description) {
+        this.aDesc = MiniMp4Muxer._copyDesc(meta.decoderConfig.description);
+      }
+    }
+    finalize() {
+      const cat = (arrs) => {
+        let n = 0; for (const a of arrs) n += a.length;
+        const out = new Uint8Array(n); let p = 0;
+        for (const a of arrs) { out.set(a, p); p += a.length; }
+        return out;
+      };
+      const U = (x) => (x instanceof Uint8Array ? x : Uint8Array.from(x));
+      const be32 = (n) => [(n >>> 24) & 255, (n >>> 16) & 255, (n >>> 8) & 255, n & 255];
+      const be16 = (n) => [(n >>> 8) & 255, n & 255];
+      const fcc = (s) => [...s].map(c => c.charCodeAt(0));
+      const box = (type, ...parts) => {
+        const body = cat(parts.map(U));
+        const out = new Uint8Array(8 + body.length);
+        out.set(be32(out.length), 0); out.set(fcc(type), 4); out.set(body, 8);
+        return out;
+      };
+      const full = (type, ver, flags, ...parts) =>
+        box(type, [ver, (flags >> 16) & 255, (flags >> 8) & 255, flags & 255], ...parts);
+      const MATRIX = [].concat(be32(0x00010000), be32(0), be32(0), be32(0), be32(0x00010000), be32(0), be32(0), be32(0), be32(0x40000000));
+
+      const fps = this.fps, nV = this.v.length, nA = this.a.length;
+      const hasA = !!(this.audio && nA > 0);
+      const sr = hasA ? this.audio.sampleRate : 48000;
+      const vTimescale = fps * 1000, vDelta = 1000;
+      const vDurTs = nV * vDelta;
+      const vDurMs = Math.round(nV * 1000 / fps);
+      let aTotal = 0; for (const d of this.aDur) aTotal += d;
+      const aDurMs = hasA ? Math.round(aTotal * 1000 / sr) : 0;
+      const movDurMs = Math.max(vDurMs, aDurMs);
+
+      // ---- reparto en chunks de 1 s e intercalado audio/video ----
+      const vCh = []; for (let i = 0; i < nV; i++) { const c = Math.floor(i / fps); (vCh[c] = vCh[c] || []).push(i); }
+      const aCh = []; let cum = 0;
+      for (let i = 0; i < nA; i++) { const c = Math.floor(cum / sr); (aCh[c] = aCh[c] || []).push(i); cum += this.aDur[i]; }
+      const nC = Math.max(vCh.length, hasA ? aCh.length : 0);
+      const order = []; let local = 0;
+      const vOff = [], aOff = [], vCnt = [], aCnt = [];
+      const samples = [];
+      for (let c = 0; c < nC; c++) {
+        if (vCh[c]) { vOff.push(local); vCnt.push(vCh[c].length); for (const i of vCh[c]) { samples.push(this.v[i]); local += this.v[i].length; } }
+        if (hasA && aCh[c]) { aOff.push(local); aCnt.push(aCh[c].length); for (const i of aCh[c]) { samples.push(this.a[i]); local += this.a[i].length; } }
+      }
+      const mdatSize = local;
+
+      const rle = (arr) => { const out = []; for (const x of arr) { const l = out[out.length - 1]; if (l && l[1] === x) l[0]++; else out.push([1, x]); } return out; };
+      const stscBox = (counts) => {
+        const ent = []; let prev = -1;
+        counts.forEach((n, i) => { if (n !== prev) { ent.push(be32(i + 1), be32(n), be32(1)); prev = n; } });
+        return full("stsc", 0, 0, be32(ent.length / 3), ...ent);
+      };
+      const sttsBox = (pairs) => full("stts", 0, 0, be32(pairs.length), ...pairs.map(p => [].concat(be32(p[0]), be32(p[1]))));
+      const stszBox = (arrs) => full("stsz", 0, 0, be32(0), be32(arrs.length), ...arrs.map(a => be32(a.length)));
+      const stcoBox = (offs, base) => full("stco", 0, 0, be32(offs.length), ...offs.map(o => be32(base + o)));
+
+      const dinf = box("dinf", full("dref", 0, 0, be32(1), full("url ", 0, 1)));
+
+      const buildVideoTrak = (base) => {
+        const avc1 = box("avc1", new Uint8Array(6), be16(1), be16(0), be16(0), new Uint8Array(12),
+          be16(this.w), be16(this.h), be32(0x00480000), be32(0x00480000), be32(0), be16(1),
+          new Uint8Array(32), be16(0x18), be16(0xFFFF), box("avcC", this.avcC));
+        const keys = []; this.vKey.forEach((k, i) => { if (k) keys.push(i + 1); });
+        const stbl = box("stbl",
+          full("stsd", 0, 0, be32(1), avc1),
+          sttsBox([[nV, vDelta]]),
+          full("stss", 0, 0, be32(keys.length), ...keys.map(be32)),
+          stscBox(vCnt),
+          stszBox(this.v),
+          stcoBox(vOff, base));
+        return box("trak",
+          full("tkhd", 0, 7, be32(0), be32(0), be32(1), be32(0), be32(movDurMs), be32(0), be32(0), be16(0), be16(0), be16(0), be16(0), MATRIX, be32((this.w * 65536) >>> 0), be32((this.h * 65536) >>> 0)),
+          box("mdia",
+            full("mdhd", 0, 0, be32(0), be32(0), be32(vTimescale), be32(vDurTs), be16(0x55C4), be16(0)),
+            full("hdlr", 0, 0, be32(0), fcc("vide"), be32(0), be32(0), be32(0), [...fcc("VideoHandler"), 0]),
+            box("minf", full("vmhd", 0, 1, be16(0), be16(0), be16(0), be16(0)), dinf, stbl)));
+      };
+
+      const audioEntry = () => {
+        const ch = this.audio.channels;
+        let fourcc, ext;
+        if (this.audio.codec === "aac") {
+          fourcc = "mp4a";
+          let asc = this.aDesc;
+          if (!asc) {
+            const rates = [96000, 88200, 64000, 48000, 44100, 32000, 24000, 22050, 16000, 12000, 11025, 8000, 7350];
+            const idx = Math.max(0, rates.indexOf(sr));
+            asc = Uint8Array.from([(2 << 3) | (idx >> 1), ((idx & 1) << 7) | (ch << 3)]);
+          }
+          const dsi = [0x05, asc.length, ...asc];
+          const dcd = [0x04, 13 + dsi.length, 0x40, 0x15, 0, 0, 0, ...be32(192000), ...be32(128000), ...dsi];
+          const sl = [0x06, 1, 0x02];
+          const es = [0x03, 3 + dcd.length + sl.length, 0, 0, 0, ...dcd, ...sl];
+          ext = full("esds", 0, 0, es);
+        } else {
+          fourcc = "Opus";
+          let pre = 312, chn = ch;
+          const d = this.aDesc;
+          if (d && d.length >= 19 && fcc("OpusHead").every((c, i) => d[i] === c)) { chn = d[9]; pre = d[10] | (d[11] << 8); }
+          ext = box("dOps", [0, chn], be16(pre), be32(sr), be16(0), [0]);
+        }
+        return box(fourcc, new Uint8Array(6), be16(1), be32(0), be32(0), be16(ch), be16(16), be16(0), be16(0), be32((sr * 65536) >>> 0), ext);
+      };
+
+      const buildAudioTrak = (base) => {
+        const stbl = box("stbl",
+          full("stsd", 0, 0, be32(1), audioEntry()),
+          sttsBox(rle(this.aDur)),
+          stscBox(aCnt),
+          stszBox(this.a),
+          stcoBox(aOff, base));
+        return box("trak",
+          full("tkhd", 0, 7, be32(0), be32(0), be32(2), be32(0), be32(movDurMs), be32(0), be32(0), be16(0), be16(0), be16(0x0100), be16(0), MATRIX, be32(0), be32(0)),
+          box("mdia",
+            full("mdhd", 0, 0, be32(0), be32(0), be32(sr), be32(aTotal), be16(0x55C4), be16(0)),
+            full("hdlr", 0, 0, be32(0), fcc("soun"), be32(0), be32(0), be32(0), [...fcc("SoundHandler"), 0]),
+            box("minf", full("smhd", 0, 0, be16(0), be16(0)), dinf, stbl)));
+      };
+
+      const buildMoov = (base) => box("moov",
+        full("mvhd", 0, 0, be32(0), be32(0), be32(1000), be32(movDurMs), be32(0x00010000), be16(0x0100), be16(0), be32(0), be32(0), MATRIX, new Uint8Array(24), be32(hasA ? 3 : 2)),
+        buildVideoTrak(base),
+        ...(hasA ? [buildAudioTrak(base)] : []));
+
+      const ftyp = box("ftyp", fcc("isom"), be32(512), fcc("isom"), fcc("iso2"), fcc("avc1"), fcc("mp41"));
+      const moovLen = buildMoov(0).length;
+      const base = ftyp.length + moovLen + 8;
+      const moov = buildMoov(base);
+      const mdatHdr = Uint8Array.from([...be32(mdatSize + 8), ...fcc("mdat")]);
+      return new Blob([ftyp, moov, mdatHdr, ...samples], { type: "video/mp4" });
+    }
+  }
+
+  // Duracion del ciclo: usa DURATION si existe; si no, CFG.duration (Regla B)
+  function exportDuration() {
+    if (typeof DURATION !== "undefined") return DURATION;
+    return CFG.duration;
+  }
+
+  // Audio completo (14 s) con el MISMO motor de sonido, sin tiempo real.
+  async function renderOfflineAudio(sr) {
+    const oc = new OfflineAudioContext(2, Math.ceil(exportDuration() * sr), sr);
+    let fakeNow = 0;
+    Object.defineProperty(oc, "currentTime", { get: () => fakeNow, configurable: true });
+    Object.defineProperty(oc, "state", { get: () => "running", configurable: true });
+
+    const saved = Object.assign({}, soundEngine);
+    const savedFlags = { paused, manualHold, simTime };
+    try {
+      for (const k of Object.keys(soundEngine)) soundEngine[k] = null;
+      soundEngine.enabled = false; soundEngine.prevSimTime = 0; soundEngine.lastDetentId = "";
+      initAudioEngine(oc);
+      paused = false; manualHold = null;
+      const STEP = 1 / 60;
+      for (let k = 0; k * STEP < exportDuration(); k++) {
+        fakeNow = k * STEP;
+        updateSoundEffects(getStateAtTime(fakeNow));
+      }
+    } finally {
+      Object.assign(soundEngine, saved);
+      paused = savedFlags.paused; manualHold = savedFlags.manualHold; simTime = savedFlags.simTime;
+      if (soundEngine.ctx && soundEngine.masterGain && typeof initEpisodeAudio === "function") {
+        if (soundEngine.epBus) {
+          try { soundEngine.epBus.disconnect(); } catch (_) {}
+        }
+        const liveBus = soundEngine.ctx.createGain();
+        liveBus.gain.value = 1.0;
+        liveBus.connect(soundEngine.masterGain);
+        soundEngine.epBus = liveBus;
+        try { initEpisodeAudio(soundEngine.ctx, liveBus); } catch (err) {
+          console.warn("Re-init audio live falló:", err);
+        }
+      }
+    }
+    return await oc.startRendering();
+  }
+
+  // Nombre del MP4: 1) codigo LAB-XXX-YY_<formato>_<idioma> del <title>;
+  // 2) CFG.exportFilename / downloadFilename / outputFilename (sin extension);
+  // 3) CFG.episodeCode + "_9x16_en"; 4) primer segmento del <title>.
+  function exportFileName(title) {
+    const t = String(title || "");
+    const m = t.match(/LAB-\d+-\d+_[A-Za-z0-9]+_[A-Za-z0-9]+/);
+    if (m) return m[0] + ".mp4";
+    if (typeof CFG !== "undefined" && CFG) {
+      const f = CFG.exportFilename || CFG.downloadFilename || CFG.outputFilename;
+      if (f) return String(f).replace(/\.[A-Za-z0-9]+$/, "") + ".mp4";
+      if (CFG.episodeCode) return CFG.episodeCode + "_9x16_en.mp4";
+    }
+    const code = t.split(/\s+[—–-]\s+/)[0].trim().replace(/[^\w.\-]+/g, "_");
+    return (code || "kine-lab") + ".mp4";
+  }
+
+  async function exportMp4Offline() {
+    const FPS = 60, W = canvas.width, H = canvas.height, N = Math.round(exportDuration() * FPS), SR = 48000;
+
+    // --- soporte ---
+    let vCfg = null;
+    // 1080×1920 a 60 fps exige nivel H.264 ≥ 4.2 (0x2A); 5.0/5.1 como alternativas
+    for (const codec of ["avc1.64002A", "avc1.640032", "avc1.640033", "avc1.4D002A", "avc1.42E02A"]) {
+      const cfg = { codec, width: W, height: H, bitrate: 12_000_000, framerate: FPS, latencyMode: "quality", avc: { format: "avc" } };
+      try { if ((await VideoEncoder.isConfigSupported(cfg)).supported) { vCfg = cfg; break; } } catch (_) {}
+    }
+    if (!vCfg) return false;
+    let aKind = null, aCfg = null;
+    for (const [kind, codec] of [["aac", "mp4a.40.2"], ["opus", "opus"]]) {
+      const cfg = { codec, sampleRate: SR, numberOfChannels: 2, bitrate: 128000 };
+      try { if ((await AudioEncoder.isConfigSupported(cfg)).supported) { aKind = kind; aCfg = cfg; break; } } catch (_) {}
+    }
+    if (!aKind) return false;
+
+    exporting = true;
+    const baseTitle = document.title;
+    try {
+      // --- audio ---
+      document.title = "⏳ Renderizando audio…";
+      const abuf = await renderOfflineAudio(SR);
+
+      const muxer = new MiniMp4Muxer({ width: W, height: H, fps: FPS, audio: { codec: aKind, sampleRate: SR, channels: 2 } });
+      let encError = null;
+      const venc = new VideoEncoder({ output: (c, m) => muxer.addVideo(c, m), error: (e) => { encError = e; } });
+      venc.configure(vCfg);
+      const aenc = new AudioEncoder({ output: (c, m) => muxer.addAudio(c, m), error: (e) => { encError = e; } });
+      aenc.configure(aCfg);
+
+      // --- audio al encoder ---
+      const L = abuf.getChannelData(0), R = abuf.getChannelData(abuf.numberOfChannels > 1 ? 1 : 0);
+      const CH = 4800;
+      for (let off = 0; off < abuf.length; off += CH) {
+        const n = Math.min(CH, abuf.length - off);
+        const data = new Float32Array(n * 2);
+        data.set(L.subarray(off, off + n), 0); data.set(R.subarray(off, off + n), n);
+        const ad = new AudioData({ format: "f32-planar", sampleRate: SR, numberOfFrames: n, numberOfChannels: 2, timestamp: Math.round(off * 1e6 / SR), data });
+        aenc.encode(ad); ad.close();
+      }
+
+      // --- video, frame a frame ---
+      for (let i = 0; i < N; i++) {
+        if (encError) throw encError;
+        drawFrame(getStateAtTime(i / FPS));
+        const frame = new VideoFrame(canvas, { timestamp: Math.round(i * 1e6 / FPS), duration: Math.round(1e6 / FPS) });
+        venc.encode(frame, { keyFrame: i % FPS === 0 });
+        frame.close();
+        while (venc.encodeQueueSize > 6) await new Promise(r => setTimeout(r, 2));
+        if (i % 12 === 0) {
+          document.title = `⏳ Exportando MP4… ${Math.round(100 * i / N)}%`;
+          await new Promise(r => setTimeout(r, 0));   // deja respirar a la página
+        }
+      }
+      await venc.flush(); await aenc.flush();
+      venc.close(); aenc.close();
+      if (encError) throw encError;
+
+      const blob = muxer.finalize();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.style.display = "none"; a.href = url; a.download = exportFileName(baseTitle);
+      document.body.appendChild(a); a.click();
+      setTimeout(() => { document.body.removeChild(a); URL.revokeObjectURL(url); }, 1000);
+      return true;
+    } finally {
+      exporting = false; lastTs = null; simTime = 0;
+      document.title = baseTitle;
+    }
+  }
+
+  let exportBusy = false;   // bandera propia: NO toca isRecording (la usa el grabador de respaldo y, en algunos HTML, el loop)
+  async function start14sRecording() {
+    if (isRecording || exportBusy) return;
+    exportBusy = true;
+    let done = false;
+    try {
+      if (window.VideoEncoder && window.AudioEncoder && window.VideoFrame && window.AudioData && window.OfflineAudioContext) {
+        done = await exportMp4Offline();
+      }
+    } catch (err) {
+      console.warn("Export offline falló, uso grabación en tiempo real:", err);
+    }
+    exportBusy = false;
+    if (!done) startRealtimeRecording();     // respaldo: grabador en tiempo real original
+  }
+
+  // Headless keyboard shortcuts: [R] Export 14s MP4+Audio | [M] Mute | [Space] Pause | [1/2/3/0] States
+  window.addEventListener("keydown", (e) => {
+    const key = e.key.toLowerCase();
+    const holds = (typeof CFG !== "undefined" && CFG && Array.isArray(CFG.holdTimes))
+      ? CFG.holdTimes
+      : [0.8, 5.5, 10.0];
+
+    if (key === "r") {
+      start14sRecording();
+    } else if (key === "m") {
+      if (!soundEngine.ctx) {
+        initAudioEngine();
+      } else if (soundEngine.enabled) {
+        soundEngine.enabled = false;
+        if (soundEngine.masterGain) {
+          soundEngine.masterGain.gain.setTargetAtTime(0, soundEngine.ctx.currentTime, 0.04);
+        }
+      } else {
+        initAudioEngine();
+      }
+    } else if (e.code === "Space") {
+      e.preventDefault();
+      initAudioEngine();
+      manualHold = null;
+      paused = !paused;
+    } else if (key === "1") {
+      initAudioEngine();
+      manualHold = holds[0] ?? 0.8;
+      playMechanicalDetent(760, 185, 0.14);
+    } else if (key === "2") {
+      initAudioEngine();
+      manualHold = holds[1] ?? 5.5;
+      playMechanicalDetent(820, 195, 0.14);
+    } else if (key === "3") {
+      initAudioEngine();
+      manualHold = holds[2] ?? 10.0;
+      playMechanicalDetent(720, 175, 0.17);
+    } else if (key === "0") {
+      initAudioEngine();
+      manualHold = null;
+      paused = false;
+    }
+  });
+
+  // ==================== [ZONE 2: CAD PRIMITIVES LIBRARY — REUTILIZABLE] ====================
+  function drawMovingJoint(x, y, radius = 3.2, accent = BLUE) {
+    ctx.save();
+    const grad = ctx.createRadialGradient(x - 0.9, y - 0.9, 0.5, x, y, radius);
+    grad.addColorStop(0, "#FFFFFF");
+    grad.addColorStop(1, "#C4C9D1");
+    ctx.beginPath();
+    ctx.arc(x, y, radius, 0, Math.PI * 2);
+    ctx.fillStyle = grad;
+    ctx.fill();
+    ctx.lineWidth = 1.3;
+    ctx.strokeStyle = accent;
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.arc(x, y, Math.max(1.0, radius * 0.36), 0, Math.PI * 2);
+    ctx.fillStyle = accent;
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function drawFixedGroundSupport(x, y, accent = INK) {
+    ctx.save();
+    const archR = 4.4;
+    const legDrop = 3.4;
+    const baseY = y + legDrop;
+    const baseHalfW = 6.2;
+    const baseH = 2.4;
+
+    const housingGrad = ctx.createLinearGradient(x, y - archR, x, baseY);
+    housingGrad.addColorStop(0, "#F2F4F7");
+    housingGrad.addColorStop(0.55, "#CDD3DC");
+    housingGrad.addColorStop(1, "#9EA6B2");
+
+    ctx.beginPath();
+    ctx.moveTo(x - archR, baseY);
+    ctx.lineTo(x - archR, y);
+    ctx.arc(x, y, archR, Math.PI, 0, false);
+    ctx.lineTo(x + archR, baseY);
+    ctx.closePath();
+    ctx.fillStyle = housingGrad;
+    ctx.fill();
+    ctx.lineWidth = 1.25;
+    ctx.strokeStyle = INK;
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.roundRect(x - baseHalfW, baseY, baseHalfW * 2, baseH, 0.8);
+    ctx.fillStyle = "#B8BFC9";
+    ctx.fill();
+    ctx.lineWidth = 1.2;
+    ctx.strokeStyle = INK;
+    ctx.stroke();
+
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.0;
+    [-5.1, 5.1].forEach(dx => {
+      ctx.beginPath();
+      ctx.moveTo(x + dx, baseY - 0.8);
+      ctx.lineTo(x + dx, baseY + baseH);
+      ctx.stroke();
+    });
+
+    ctx.beginPath();
+    ctx.arc(x, y, 2.75, 0, Math.PI * 2);
+    ctx.fillStyle = "#8ED1E6";
+    ctx.fill();
+    ctx.lineWidth = 1.15;
+    ctx.strokeStyle = INK;
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.arc(x, y, 1.05, 0, Math.PI * 2);
+    ctx.fillStyle = accent;
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function drawMachinedLink(ax, ay, bx, by, width = 4.2, tint = "#D9DCE2") {
+    const ang = Math.atan2(by - ay, bx - ax);
+    const len = Math.hypot(bx - ax, by - ay);
+    ctx.save();
+    ctx.translate(ax, ay);
+    ctx.rotate(ang);
+
+    const grad = ctx.createLinearGradient(0, -width / 2, 0, width / 2);
+    grad.addColorStop(0, "#F5F6F8");
+    grad.addColorStop(0.5, tint);
+    grad.addColorStop(1, "#AEB4BE");
+
+    const bossR = width * 0.96;
+    ctx.beginPath();
+    ctx.roundRect(0, -width / 2, len, width, 1.5);
+    ctx.fillStyle = grad;
+    ctx.fill();
+    ctx.lineWidth = 1.2;
+    ctx.strokeStyle = INK;
+    ctx.stroke();
+
+    [0, len].forEach(cx => {
+      ctx.beginPath();
+      ctx.arc(cx, 0, bossR, 0, Math.PI * 2);
+      ctx.fillStyle = grad;
+      ctx.fill();
+      ctx.lineWidth = 1.2;
+      ctx.strokeStyle = INK;
+      ctx.stroke();
+    });
+    ctx.restore();
+  }
+
+  function computeParallelInsetTriangle(ccwVerts, insetDist) {
+    const lines = [];
+    for (let i = 0; i < 3; i++) {
+      const a = ccwVerts[i];
+      const b = ccwVerts[(i + 1) % 3];
+      const dx = b.x - a.x;
+      const dy = b.y - a.y;
+      const len = Math.hypot(dx, dy);
+      const nx = -dy / len;
+      const ny = dx / len;
+      lines.push({ px: a.x + insetDist * nx, py: a.y + insetDist * ny, dx, dy });
+    }
+    const inner = [];
+    for (let i = 0; i < 3; i++) {
+      const l1 = lines[(i + 2) % 3];
+      const l2 = lines[i];
+      const denom = l1.dx * l2.dy - l1.dy * l2.dx;
+      const t = ((l2.px - l1.px) * l2.dy - (l2.py - l1.py) * l2.dx) / denom;
+      inner.push({ x: l1.px + t * l1.dx, y: l1.py + t * l1.dy });
+    }
+    return inner;
+  }
+
+  function drawTernaryLink(p3, p4, p6, barWidth = 4.2) {
+    const cross = (p4.x - p3.x) * (p6.y - p3.y) - (p4.y - p3.y) * (p6.x - p3.x);
+    const verts = cross > 0 ? [p3, p4, p6] : [p3, p6, p4];
+    const halfW = barWidth * 0.5;
+    const bossR = 4.0;
+    const innerVerts = computeParallelInsetTriangle(verts, halfW);
+
+    const minX = Math.min(p3.x, p4.x, p6.x) - bossR;
+    const maxX = Math.max(p3.x, p4.x, p6.x) + bossR;
+    const minY = Math.min(p3.y, p4.y, p6.y) - bossR;
+    const maxY = Math.max(p3.y, p4.y, p6.y) + bossR;
+
+    const grad = ctx.createLinearGradient(minX, minY, maxX, maxY);
+    grad.addColorStop(0, "#E7EBE9");
+    grad.addColorStop(0.5, "#C4D1CD");
+    grad.addColorStop(1, "#9CB1AB");
+
+    const traceBar = (a, b) => {
+      const ang = Math.atan2(b.y - a.y, b.x - a.x);
+      const nx = -Math.sin(ang) * halfW;
+      const ny = Math.cos(ang) * halfW;
+      ctx.moveTo(a.x + nx, a.y + ny);
+      ctx.lineTo(b.x + nx, b.y + ny);
+      ctx.lineTo(b.x - nx, b.y - ny);
+      ctx.lineTo(a.x - nx, a.y - ny);
+      ctx.closePath();
+    };
+
+    ctx.save();
+    ctx.beginPath();
+    traceBar(verts[0], verts[1]);
+    traceBar(verts[1], verts[2]);
+    traceBar(verts[2], verts[0]);
+    verts.forEach(v => {
+      ctx.moveTo(v.x + bossR, v.y);
+      ctx.arc(v.x, v.y, bossR, 0, Math.PI * 2);
+    });
+    ctx.fillStyle = grad;
+    ctx.fill();
+
+    ctx.beginPath();
+    ctx.moveTo(innerVerts[0].x, innerVerts[0].y);
+    ctx.lineTo(innerVerts[1].x, innerVerts[1].y);
+    ctx.lineTo(innerVerts[2].x, innerVerts[2].y);
+    ctx.closePath();
+    ctx.fillStyle = "#FAFAF8";
+    ctx.fill();
+
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.25;
+    for (let i = 0; i < 3; i++) {
+      const a = verts[i];
+      const b = verts[(i + 1) % 3];
+      const ang = Math.atan2(b.y - a.y, b.x - a.x);
+      const ox = Math.sin(ang) * halfW;
+      const oy = -Math.cos(ang) * halfW;
+      ctx.beginPath();
+      ctx.moveTo(a.x + ox, a.y + oy);
+      ctx.lineTo(b.x + ox, b.y + oy);
+      ctx.stroke();
+    }
+
+    verts.forEach((v, i) => {
+      const prev = verts[(i + 2) % 3];
+      const next = verts[(i + 1) % 3];
+      const angIn = Math.atan2(v.y - prev.y, v.x - prev.x);
+      const angOut = Math.atan2(next.y - v.y, next.x - v.x);
+      ctx.beginPath();
+      ctx.arc(v.x, v.y, bossR, angIn - Math.PI / 2, angOut - Math.PI / 2, false);
+      ctx.stroke();
+    });
+
+    ctx.beginPath();
+    ctx.moveTo(innerVerts[0].x, innerVerts[0].y);
+    ctx.lineTo(innerVerts[1].x, innerVerts[1].y);
+    ctx.lineTo(innerVerts[2].x, innerVerts[2].y);
+    ctx.closePath();
+    ctx.strokeStyle = KINETIA_DARK;
+    ctx.lineWidth = 1.15;
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  function drawHydraulicActuator(ax, ay, bx, by, barrelLenPx, mode = "blue") {
+    const ang = Math.atan2(by - ay, bx - ax);
+    const totalLen = Math.hypot(bx - ax, by - ay);
+    const activeCol = mode === "red" ? RED : BLUE;
+    const barrelFill = mode === "red" ? "#F3C6C2" : "#C6DCF9";
+
+    ctx.save();
+    ctx.translate(ax, ay);
+    ctx.rotate(ang);
+
+    const rodGrad = ctx.createLinearGradient(0, -1.9, 0, 1.9);
+    rodGrad.addColorStop(0, "#FFFFFF");
+    rodGrad.addColorStop(0.45, activeCol);
+    rodGrad.addColorStop(1, "#1B2838");
+
+    ctx.beginPath();
+    ctx.roundRect(barrelLenPx - 3, -1.9, Math.max(0, totalLen - barrelLenPx + 3), 3.8, 1.3);
+    ctx.fillStyle = rodGrad;
+    ctx.fill();
+    ctx.lineWidth = 1.15;
+    ctx.strokeStyle = INK;
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.arc(totalLen, 0, 4.2, 0, Math.PI * 2);
+    ctx.fillStyle = "#D8DCE2";
+    ctx.fill();
+    ctx.lineWidth = 1.2;
+    ctx.strokeStyle = INK;
+    ctx.stroke();
+
+    const barGrad = ctx.createLinearGradient(0, -4.8, 0, 4.8);
+    barGrad.addColorStop(0, "#FFFFFF");
+    barGrad.addColorStop(0.35, barrelFill);
+    barGrad.addColorStop(1, activeCol);
+
+    ctx.beginPath();
+    ctx.roundRect(8, -4.8, Math.max(2, barrelLenPx - 8), 9.6, 1.8);
+    ctx.fillStyle = barGrad;
+    ctx.fill();
+    ctx.lineWidth = 1.25;
+    ctx.strokeStyle = INK;
+    ctx.stroke();
+
+    ctx.fillStyle = "#9AA1AB";
+    ctx.fillRect(0, -2.8, 9, 5.6);
+    ctx.strokeRect(0, -2.8, 9, 5.6);
+
+    ctx.fillStyle = "#3A4048";
+    ctx.fillRect(barrelLenPx - 4.5, -5.5, 5.5, 11.0);
+    ctx.strokeRect(barrelLenPx - 4.5, -5.5, 5.5, 11.0);
+
+    [13, barrelLenPx - 11].forEach(px => {
+      if (px > 10 && px < barrelLenPx - 6) {
+        ctx.fillStyle = "#5C636E";
+        ctx.fillRect(px - 1.8, -6.8, 3.6, 2.0);
+        ctx.strokeRect(px - 1.8, -6.8, 3.6, 2.0);
+      }
+    });
+    ctx.restore();
+  }
+
+  // === PATCH A: en ZONE 2, reemplazar la funcion drawHatchPolygon() ===
+  function drawHatchPolygon(pts, bg = HATCH_BG, lineCol = HATCH_LINE, step = 16, lw = 1.5, strokeCol = INK, strokeW = 2.1) {
+    if (!pts || pts.length < 3) return;
+    let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+    for (const p of pts) {
+      if (p.x < minX) minX = p.x;
+      if (p.x > maxX) maxX = p.x;
+      if (p.y < minY) minY = p.y;
+      if (p.y > maxY) maxY = p.y;
+    }
+    ctx.save();
+    ctx.beginPath();
+    pts.forEach((p, i) => i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y));
+    ctx.closePath();
+    ctx.fillStyle = bg;
+    ctx.fill();
+    ctx.save();
+    ctx.clip();
+    ctx.strokeStyle = lineCol;
+    ctx.lineWidth = lw;
+    const span = maxY - minY;
+    for (let s = minX - span; s <= maxX + span; s += step) {
+      ctx.beginPath();
+      ctx.moveTo(s, minY);
+      ctx.lineTo(s - span, maxY);
+      ctx.stroke();
+    }
+    ctx.restore();
+    if (strokeW > 0) {
+      // Retrazar el polígono: ctx.restore() no restaura el path en Canvas 2D
+      ctx.beginPath();
+      pts.forEach((p, i) => i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y));
+      ctx.closePath();
+      ctx.strokeStyle = strokeCol;
+      ctx.lineWidth = strokeW;
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+
+  function drawSpring(ax, ay, bx, by, coils = 8, radius = 10, wireW = 2.2, coreCol = "#D9DCE2") {
+    const ang = Math.atan2(by - ay, bx - ax);
+    const len = Math.hypot(bx - ax, by - ay);
+    const lead = Math.min(10, len * 0.14);
+    const bodyLen = Math.max(4, len - lead * 2);
+    const plateH = Math.max(4, radius * 0.35);
+
+    ctx.save();
+    ctx.translate(ax, ay);
+    ctx.rotate(ang);
+
+    const traceCoils = () => {
+      ctx.beginPath();
+      ctx.moveTo(lead, 0);
+      for (let i = 0; i < coils; i++) {
+        const x1 = lead + ((i + 0.25) / coils) * bodyLen;
+        const x2 = lead + ((i + 0.75) / coils) * bodyLen;
+        ctx.lineTo(x1, -radius);
+        ctx.lineTo(x2, radius);
+      }
+      ctx.lineTo(len - lead, 0);
+    };
+
+    ctx.lineJoin = "round";
+    ctx.lineCap = "round";
+    traceCoils();
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = wireW + 1.8;
+    ctx.stroke();
+
+    traceCoils();
+    ctx.strokeStyle = coreCol;
+    ctx.lineWidth = wireW;
+    ctx.stroke();
+
+    // End spring seats / retainers
+    ctx.fillStyle = "#B8BFC9";
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.25;
+    ctx.fillRect(0, -radius * 1.15, plateH, radius * 2.3);
+    ctx.strokeRect(0, -radius * 1.15, plateH, radius * 2.3);
+    ctx.fillRect(len - plateH, -radius * 1.15, plateH, radius * 2.3);
+    ctx.strokeRect(len - plateH, -radius * 1.15, plateH, radius * 2.3);
+    ctx.restore();
+  }
+
+  function drawValveBlock(x, y, w, h, mode = "neutral", spoolShift = 0, label = "") {
+    const activeCol = mode === "red" ? RED : (mode === "blue" ? BLUE : MUTED);
+    const chFill = mode === "red" ? "rgba(200, 50, 40, 0.22)" : (mode === "blue" ? "rgba(36, 107, 206, 0.22)" : "rgba(85, 90, 96, 0.14)");
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.roundRect(x, y, w, h, 4);
+    ctx.fillStyle = "#F4F5F7";
+    ctx.fill();
+    ctx.lineWidth = 2.0;
+    ctx.strokeStyle = INK;
+    ctx.stroke();
+
+    // Internal hydraulic gallery passage
+    const cy = y + h * 0.5;
+    const chH = Math.max(8, h * 0.28);
+    ctx.fillStyle = chFill;
+    ctx.fillRect(x + 2, cy - chH / 2, w - 4, chH);
+
+    // Moving valve spool
+    const spoolW = w * 0.34;
+    const maxShift = (w - spoolW) * 0.32;
+    const sx = x + (w - spoolW) * 0.5 + Math.max(-1, Math.min(1, spoolShift)) * maxShift;
+    const spoolGrad = ctx.createLinearGradient(0, cy - chH * 0.65, 0, cy + chH * 0.65);
+    spoolGrad.addColorStop(0, "#E4E8EE");
+    spoolGrad.addColorStop(0.5, "#9AA3B0");
+    spoolGrad.addColorStop(1, "#4E5663");
+    ctx.fillStyle = spoolGrad;
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.3;
+    ctx.beginPath();
+    ctx.roundRect(sx, cy - chH * 0.65, spoolW, chH * 1.3, 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Top/bottom ports
+    ctx.fillStyle = activeCol;
+    [x + w * 0.28, x + w * 0.72].forEach(px => {
+      ctx.fillRect(px - 5, y - 4, 10, 6);
+      ctx.strokeRect(px - 5, y - 4, 10, 6);
+    });
+
+    if (label) {
+      ctx.fillStyle = INK;
+      ctx.font = `700 13px ${SERIF}`;
+      ctx.textAlign = "center";
+      ctx.fillText(label, x + w * 0.5, y + h - 6);
+    }
+    ctx.restore();
+  }
+
+  function drawGear(cx, cy, teeth, pitchR, rotRad = 0, fill = "#C9CFD8", stroke = INK, boreR = 0) {
+    const z = Math.max(6, Math.round(teeth));
+    const mod = (2 * pitchR) / z;
+    const rOut = pitchR + mod * 0.85;
+    const rRoot = Math.max(4, pitchR - mod * 1.1);
+    const step = (Math.PI * 2) / z;
+
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(rotRad);
+
+    ctx.beginPath();
+    for (let i = 0; i < z; i++) {
+      const a = i * step;
+      const a0 = a - step * 0.34;
+      const a1 = a - step * 0.20;
+      const a2 = a + step * 0.20;
+      const a3 = a + step * 0.34;
+      const p0x = rRoot * Math.cos(a0), p0y = rRoot * Math.sin(a0);
+      if (i === 0) ctx.moveTo(p0x, p0y);
+      else ctx.lineTo(p0x, p0y);
+      ctx.lineTo(rOut * Math.cos(a1), rOut * Math.sin(a1));
+      ctx.lineTo(rOut * Math.cos(a2), rOut * Math.sin(a2));
+      ctx.lineTo(rRoot * Math.cos(a3), rRoot * Math.sin(a3));
+    }
+    ctx.closePath();
+
+    const grad = ctx.createRadialGradient(-pitchR * 0.2, -pitchR * 0.2, rRoot * 0.1, 0, 0, rOut);
+    grad.addColorStop(0, "#F5F7FA");
+    grad.addColorStop(0.55, fill);
+    grad.addColorStop(1, "#8D96A3");
+    ctx.fillStyle = grad;
+    ctx.fill();
+    ctx.lineWidth = 1.4;
+    ctx.strokeStyle = stroke;
+    ctx.stroke();
+
+    // Pitch circle reference
+    ctx.save();
+    ctx.setLineDash([3, 3]);
+    ctx.strokeStyle = "rgba(22, 24, 26, 0.32)";
+    ctx.lineWidth = 1.0;
+    ctx.beginPath();
+    ctx.arc(0, 0, pitchR, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+
+    const innerBore = boreR > 0 ? boreR : rRoot * 0.32;
+    ctx.beginPath();
+    ctx.arc(0, 0, innerBore, 0, Math.PI * 2);
+    ctx.fillStyle = "#FAFAF8";
+    ctx.fill();
+    ctx.lineWidth = 1.3;
+    ctx.strokeStyle = stroke;
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  function drawArrow(x1, y1, x2, y2, color, lw = 2.8, head = 9.5) {
+    const ang = Math.atan2(y2 - y1, x2 - x1);
+    ctx.save();
+    ctx.strokeStyle = color;
+    ctx.fillStyle = color;
+    ctx.lineWidth = lw;
+    ctx.beginPath();
+    ctx.moveTo(x1, y1);
+    ctx.lineTo(x2, y2);
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.moveTo(x2, y2);
+    ctx.lineTo(x2 - head * Math.cos(ang - 0.38), y2 - head * Math.sin(ang - 0.38));
+    ctx.lineTo(x2 - head * Math.cos(ang + 0.38), y2 - head * Math.sin(ang + 0.38));
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function getExternalTangents(x1, y1, r1, x2, y2, r2) {
+    const dx = x2 - x1;
+    const dy = y2 - y1;
+    const D = Math.hypot(dx, dy);
+    const theta = Math.atan2(dy, dx);
+    const cosAlpha = Math.max(-1, Math.min(1, (r1 - r2) / D));
+    const alpha = Math.acos(cosAlpha);
+
+    const phi1 = theta + alpha;
+    const phi2 = theta - alpha;
+
+    return [
+      {
+        a: { x: x1 + r1 * Math.cos(phi1), y: y1 + r1 * Math.sin(phi1) },
+        b: { x: x2 + r2 * Math.cos(phi1), y: y2 + r2 * Math.sin(phi1) }
+      },
+      {
+        a: { x: x1 + r1 * Math.cos(phi2), y: y1 + r1 * Math.sin(phi2) },
+        b: { x: x2 + r2 * Math.cos(phi2), y: y2 + r2 * Math.sin(phi2) }
+      }
+    ];
+  }
+
+  // ==================== [ZONE 3: EPISODE MODULE — EDITABLE] ====================
+    // ==================== [ZONE 3: EPISODE MODULE — EDITABLE] ====================
+  // =========================================================================
+  // LAB-040-01 — LNG Pretreatment & Liquefaction (C3MR Train) — Molde B
+  // Zero-UI · Pure deterministic state = getStateAtTime(t) · Regla E
+  // =========================================================================
+  const CFG = {
+    episodeCode: "LAB-040-01",
+    format: "9x16",
+    lang: "en",
+    titleLine1: "Shipping natural gas across oceans:",
+    titleLine2: "200 bar tanks, or 600× smaller LNG at −162 °C?",
+    subtitle: "4.0 MTPA · 60 bara · CO₂≤50, H₂O≤0.1 ppmv · Hg≤10 ng/Nm³",
+    systemName: "LNG Pretreatment & Liquef.",
+    summaryLine: "blue = heat removed; teal = shaft work; red = rej.",
+    modelMode: "Calibrated Real-World C3MR Process Design (4.0 MTPA @ 8,000 h/yr = 138.89 kg/s; 500 t/h; Δh = 800 kJ/kg; w = 0.300 kWh/kg)",
+
+    duration: 14.0,
+    holdTimes: [2.6, 8.4, 11.4], // [1] MRU+Scrub, [2] MCHE Spiral, [3] JT Flash Hero
+
+    // Calibrated process parameters (4.0 MTPA / 8,000 h/yr)
+    mDot: 138.89,          // kg/s (500 t/h)
+    deltaH_total: 800.0,   // kJ/kg
+    w_comp_total: 1080.0,  // kJ/kg (0.300 kWh/kg)
+    P_feed: 60.0,          // bara
+    P_lng: 1.1,            // bara
+    T_feed: 35.0,          // °C
+    T_c3: -35.0,           // °C
+    T_mche: -155.0,        // °C
+    T_lng: -162.2,         // °C
+
+    // Densities (kg/m³)
+    rho_gas_std: 0.75,     // 1 bara std natural gas
+    rho_feed_60: 46.0,     // 60 bara, +35 °C (estimated lean NG)
+    rho_c3_m35: 74.0,      // 60 bara, −35 °C (model interpolation)
+    rho_mche_155: 435.0,   // 60 bara, −155 °C (model interpolation)
+    rho_lng: 450.0,        // 1.1 bara, −162.2 °C (600:1, V/V0 = 0.17%)
+
+    // Cumulative First-Law energy balance (MW): Q_rej = Q_c + W_comp
+    Q_c_total: 111.1,
+    W_comp_total: 150.0,
+    Q_rej_total: 261.1,
+    cop: 0.74,
+    balanceStages: {
+      pretreat: { Qc: 0.0,   Wc: 0.0,   Qr: 0.0   },
+      c3:       { Qc: 27.8,  Wc: 24.0,  Qr: 51.8  },
+      mche:     { Qc: 108.0, Wc: 145.5, Qr: 253.5 },
+      jt:       { Qc: 111.1, Wc: 150.0, Qr: 261.1 }
+    },
+
+    // Feed purification limits
+    limits: {
+      co2: "CO₂ ≤ 50",
+      h2s: "H₂S < 4 ppmv",
+      h2o: "H₂O ≤ 0.1",
+      hg:  "Hg ≤ 10 ng/Nm³"
+    },
+
+    // Volumetric comparison (symbolic scale keeps 1 m³ LNG legible)
+    volumeCompare: {
+      gasVol: 600,
+      cngVol: 2.5,
+      lngVol: 1.0,
+      cngBar: 200
+    },
+
+    // Stage metadata
+    stages: [
+      { id: 1, label: "1 · AGRU",        color: AMBER        },
+      { id: 2, label: "2 · MOL SIEVES",  color: AMBER        },
+      { id: 3, label: "3 · MRU + SCRUB", color: AMBER        },
+      { id: 4, label: "4 · C₃ CHILLERS", color: BLUE         },
+      { id: 5, label: "5 · MCHE SPIRAL", color: KINETIA_DARK },
+      { id: 6, label: "6 · JT FLASH",    color: BLUE         }
+    ],
+
+    // Molde B fixed coordinates (1080 × 1920, Regla E x = 135 .. 945)
+    layout: {
+      macroX0: 135, macroX1: 604, macroY0: 260, macroY1: 1110,
+      readX: 634, readRight: 942,
+      cutX: 630, cutY: 450, cutW: 315, cutH: 640, cutPad: 24,
+      eqY1: 1185, eqY2: 1245,
+      gaugeCx: 310, gaugeCy: 1585, gaugeR: 148,
+      gaugeTMin: 40.0, gaugeTMax: -170.0,
+      barGx: 565, barGy: 1370, barGw: 360, barGh: 330, barYMax: 300.0
+    }
+  };
+
+  // =========================================================================
+  // PURE DETERMINISTIC HELPERS (no Math.random, Date.now or state carry)
+  // =========================================================================
+  function lngClamp01(v) { return v < 0 ? 0 : (v > 1 ? 1 : v); }
+  function lngSmooth01(v) { const u = lngClamp01(v); return u * u * (3 - 2 * u); }
+  function lngLerp(a, b, u) { return a + (b - a) * u; }
+  function lngRound1(v) { return Math.round(v * 10) / 10; }
+
+  function lngFmtTemp(val, withPlus = true) {
+    const r = Math.abs(val) < 0.05 ? 0 : val;
+    const s = Math.abs(r).toFixed(1);
+    if (r < 0) return "−" + s;
+    if (r > 0 && withPlus) return "+" + s;
+    return s;
+  }
+
+  function lngRoundedRectPath(x, y, w, h, r) {
+    ctx.beginPath();
+    ctx.roundRect(x, y, w, h, r);
+  }
+
+  // === PATCH 1: insertar tras lngRoundedRectPath(x, y, w, h, r) ===
+function drawHaloText(text, x, y, font, fill = INK, align = "left", haloCol = "#FFFFFF", haloW = 4.0) {
+  ctx.save();
+  ctx.font = font;
+  ctx.textAlign = align;
+  if (haloCol && haloW > 0) {
+    ctx.lineJoin = "round";
+    ctx.miterLimit = 2;
+    ctx.strokeStyle = haloCol;
+    ctx.lineWidth = haloW;
+    ctx.strokeText(String(text ?? ""), x, y);
+  }
+  ctx.fillStyle = fill;
+  ctx.fillText(String(text ?? ""), x, y);
+  ctx.restore();
+}
+
+function drawRichMathTextHalo(str, x, y, px, color = INK, weight = "400", style = "normal", align = "left", fontFamily = SERIF, haloCol = "#FFFFFF", haloW = 4.5) {
+  const tokens = parseRichTokens(str);
+  const baseFont = `${style} ${weight} ${px}px ${fontFamily}`;
+  const scriptFont = `${style} ${weight} ${Math.round(px * 0.68)}px ${fontFamily}`;
+  let cx = x;
+  if (align !== "left") {
+    const w = measureRichText(str, px, weight, style, fontFamily);
+    cx = align === "center" ? x - w / 2 : x - w;
+  }
+  ctx.save();
+  ctx.textAlign = "left";
+  ctx.lineJoin = "round";
+  ctx.miterLimit = 2;
+  ctx.strokeStyle = haloCol;
+  ctx.fillStyle = color;
+
+  // Pasada 1: contorno blanco completo (evita solape entre glifo y subíndice)
+  let sx = cx;
+  if (haloCol && haloW > 0) {
+    for (const tk of tokens) {
+      if (tk.type === "text") {
+        ctx.font = baseFont;
+        ctx.lineWidth = haloW;
+        ctx.strokeText(tk.val, sx, y);
+        sx += ctx.measureText(tk.val).width;
+      } else {
+        const dy = tk.type === "sub" ? px * 0.22 : -px * 0.34;
+        ctx.font = scriptFont;
+        ctx.lineWidth = Math.max(2.0, haloW * 0.72);
+        ctx.strokeText(tk.val, sx, y + dy);
+        sx += ctx.measureText(tk.val).width;
+      }
+    }
+  }
+
+  // Pasada 2: relleno nítido
+  for (const tk of tokens) {
+    if (tk.type === "text") {
+      ctx.font = baseFont;
+      ctx.fillText(tk.val, cx, y);
+      cx += ctx.measureText(tk.val).width;
+    } else {
+      const dy = tk.type === "sub" ? px * 0.22 : -px * 0.34;
+      ctx.font = scriptFont;
+      ctx.fillText(tk.val, cx, y + dy);
+      cx += ctx.measureText(tk.val).width;
+    }
+  }
+  ctx.restore();
+  return cx;
+}
+
+function drawFittedRichCenteredHalo(segments, y, startPx, minPx, maxW = SAFE_W, haloCol = "#FFFFFF", haloW = 5.0) {
+  let px = startPx;
+  const totalW = (size) => segments.reduce((acc, seg) =>
+    acc + measureRichText(seg.text, size, seg.weight || "400", seg.style || "normal", seg.font || SERIF), 0);
+  while (px > minPx && totalW(px) > maxW) px -= 1;
+  let cx = CENTER_X - totalW(px) / 2;
+  for (const seg of segments) {
+    cx = drawRichMathTextHalo(
+      seg.text, cx, y, px, seg.color || INK,
+      seg.weight || "400", seg.style || "normal", "left", seg.font || SERIF,
+      haloCol, haloW
+    );
+  }
+  return px;
+}
+
+  // Colores vivos industriales complementarios
+  const VIBRANT_BLUE = "#1B66D8";
+  const VIBRANT_RED = "#D82B20";
+  const VIBRANT_AMBER = "#E28B00";
+  const METALLIC_DARK = "#283038";
+  const METALLIC_LIGHT = "#E8EEF4";
+  const METALLIC_MID = "#9CB0C4";
+  const INSULATION_COL = "#D2D9E2";
+
+  // Dibuja una brida ASME empernada en conexiones de tubería
+  function drawLngFlange(x, y, size = 12, isVertical = false) {
+    ctx.save();
+    ctx.fillStyle = "#3A4450";
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.0;
+    if (isVertical) {
+      // Brida horizontal en tubo vertical
+      ctx.beginPath();
+      ctx.roundRect(x - size * 0.7, y - 2.5, size * 1.4, 5, 1);
+      ctx.fill(); ctx.stroke();
+      // Pernos visibles
+      ctx.fillStyle = "#A8B4C2";
+      for (let dx = -size * 0.45; dx <= size * 0.45; dx += size * 0.35) {
+        ctx.fillRect(x + dx - 1, y - 3.5, 2, 7);
+      }
+    } else {
+      // Brida vertical en tubo horizontal
+      ctx.beginPath();
+      ctx.roundRect(x - 2.5, y - size * 0.7, 5, size * 1.4, 1);
+      ctx.fill(); ctx.stroke();
+      ctx.fillStyle = "#A8B4C2";
+      for (let dy = -size * 0.45; dy <= size * 0.45; dy += size * 0.35) {
+        ctx.fillRect(x - 3.5, y + dy - 1, 7, 2);
+      }
+    }
+    ctx.restore();
+  }
+
+  // Dibuja recipiente industrial hiperrealista con cabezales, costuras, bridas y faldón
+  function drawLngColumn(x, y, w, h, headRy, fillLight, fillMid, fillDark, strokeW = 1.6) {
+    const cx = x + w * 0.5;
+    ctx.save();
+
+    // Sombra proyectada sutil
+    ctx.shadowColor = "rgba(18, 22, 28, 0.12)";
+    ctx.shadowBlur = 4;
+    ctx.shadowOffsetY = 2;
+
+    // Cuerpo principal con gradiente cilíndrico metálico multicapa
+    const grad = ctx.createLinearGradient(x, y, x + w, y);
+    grad.addColorStop(0.0, fillDark);
+    grad.addColorStop(0.18, "#728394");
+    grad.addColorStop(0.35, fillLight);
+    grad.addColorStop(0.58, fillMid);
+    grad.addColorStop(0.85, fillDark);
+    grad.addColorStop(1.0, "#232A32");
+
+    // Dibujo del recipiente elíptico (cabezales industriales formados ASME 2:1)
+    ctx.beginPath();
+    ctx.ellipse(cx, y + headRy, w * 0.5, headRy, 0, Math.PI, 0, false);
+    ctx.lineTo(x + w, y + h - headRy);
+    ctx.ellipse(cx, y + h - headRy, w * 0.5, headRy, 0, 0, Math.PI, false);
+    ctx.closePath();
+    ctx.fillStyle = grad;
+    ctx.fill();
+    ctx.shadowColor = "transparent";
+
+    ctx.lineWidth = strokeW;
+    ctx.strokeStyle = INK;
+    ctx.stroke();
+
+    // Costuras de soldadura circunferenciales (Weld Seams)
+    ctx.lineWidth = 1.0;
+    const seamY1 = y + headRy;
+    const seamY2 = y + h - headRy;
+    [seamY1, seamY2].forEach(sy => {
+      ctx.strokeStyle = "rgba(255, 255, 255, 0.35)";
+      ctx.beginPath();
+      ctx.moveTo(x + 1, sy); ctx.lineTo(x + w - 1, sy);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(x + 1, sy + 1); ctx.lineTo(x + w - 1, sy + 1);
+      ctx.strokeStyle = "rgba(22, 24, 26, 0.4)";
+      ctx.stroke();
+    });
+
+    // Anillos de refuerzo / Rigidizadores horizontales
+    if (h > 100) {
+      ctx.strokeStyle = "rgba(22, 24, 26, 0.25)";
+      ctx.lineWidth = 1.5;
+      for (let sy = y + headRy + 35; sy < y + h - headRy - 15; sy += 40) {
+        ctx.beginPath();
+        ctx.moveTo(x + 2, sy); ctx.lineTo(x + w - 2, sy);
+        ctx.stroke();
+      }
+    }
+
+    // Orejas de izaje superiores (Lifting Lugs)
+    ctx.fillStyle = "#4A5664";
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.0;
+    [[x + 5, y + 2], [x + w - 11, y + 2]].forEach(([lx, ly]) => {
+      ctx.beginPath();
+      ctx.roundRect(lx, ly - 7, 6, 8, 2);
+      ctx.fill(); ctx.stroke();
+      ctx.fillStyle = "#FFFFFF";
+      ctx.beginPath();
+      ctx.arc(lx + 3, ly - 3, 1.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "#4A5664";
+    });
+
+    // Escotilla / Manway empernada
+    if (h > 90) {
+      const mx = cx;
+      const my = y + h * 0.48;
+      ctx.fillStyle = "#333C48";
+      ctx.beginPath();
+      ctx.arc(mx, my, 7, 0, Math.PI * 2);
+      ctx.fill(); ctx.stroke();
+      ctx.fillStyle = "#A2B0C0";
+      ctx.beginPath();
+      ctx.arc(mx, my, 5, 0, Math.PI * 2);
+      ctx.fill();
+      // Tornillos manway
+      ctx.fillStyle = INK;
+      for (let a = 0; a < Math.PI * 2; a += Math.PI / 4) {
+        ctx.fillRect(mx + Math.cos(a) * 5.5 - 0.7, my + Math.sin(a) * 5.5 - 0.7, 1.4, 1.4);
+      }
+    }
+
+    // Vidrio / Mirilla de nivel industrial exterior
+    if (h > 120) {
+      ctx.fillStyle = "#22272E";
+      ctx.fillRect(x + 4, y + h * 0.65, 3, 24);
+      ctx.fillStyle = VIBRANT_BLUE;
+      ctx.fillRect(x + 5, y + h * 0.65 + 8, 1, 16);
+    }
+
+    // Faldón de soporte estructural inferior (Skirt) con pernos
+    ctx.fillStyle = "#2D343E";
+    ctx.fillRect(x + 3, y + h - 2, w - 6, 5);
+    ctx.strokeRect(x + 3, y + h - 2, w - 6, 5);
+    ctx.fillStyle = "#808E9E";
+    for (let bx = x + 6; bx <= x + w - 8; bx += (w - 14) / 3) {
+      ctx.fillRect(bx - 1.5, y + h + 1, 3, 3);
+    }
+
+    ctx.restore();
+  }
+
+  // === PATCH: reemplazar funcion drawHiFiKettle() y agregar drawChillerSteelRack() ===
+  function drawRackBeam(x1, y, x2, h = 6) {
+    ctx.save();
+    // Flange superior
+    ctx.fillStyle = "#9AA8B8";
+    ctx.fillRect(x1, y, x2 - x1, 1.8);
+    // Alma (web) sombreada
+    ctx.fillStyle = "#525F6E";
+    ctx.fillRect(x1, y + 1.8, x2 - x1, h - 3.4);
+    // Flange inferior
+    ctx.fillStyle = "#2F3842";
+    ctx.fillRect(x1, y + h - 1.6, x2 - x1, 1.6);
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.05;
+    ctx.strokeRect(x1, y, x2 - x1, h);
+    ctx.restore();
+  }
+
+  function drawRackColumn(cx, yTop, yBot = 956) {
+    const w = 6.4;
+    const x0 = cx - w * 0.5;
+    ctx.save();
+    // Perfil H en elevación (flanges oscuros + alma clara)
+    ctx.fillStyle = "#687686";
+    ctx.fillRect(x0, yTop, w, yBot - yTop);
+    ctx.fillStyle = "#333D48";
+    ctx.fillRect(x0, yTop, 1.5, yBot - yTop);
+    ctx.fillRect(x0 + w - 1.5, yTop, 1.5, yBot - yTop);
+    ctx.fillStyle = "rgba(235, 242, 248, 0.55)";
+    ctx.fillRect(cx - 0.7, yTop, 1.4, yBot - yTop);
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 0.95;
+    ctx.strokeRect(x0, yTop, w, yBot - yTop);
+
+    // Placa base apernada y dado de concreto sobre la losa y = 956
+    ctx.fillStyle = "#3A4450";
+    ctx.fillRect(cx - 5.5, yBot - 10, 11, 2.5);
+    ctx.strokeRect(cx - 5.5, yBot - 10, 11, 2.5);
+
+    ctx.fillStyle = "#CFD4DA";
+    ctx.beginPath();
+    ctx.moveTo(cx - 7.5, yBot);
+    ctx.lineTo(cx + 7.5, yBot);
+    ctx.lineTo(cx + 6.0, yBot - 7.5);
+    ctx.lineTo(cx - 6.0, yBot - 7.5);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  function drawCrossBrace(x1, y1, x2, y2) {
+    ctx.save();
+    ctx.strokeStyle = "#566371";
+    ctx.lineWidth = 1.9;
+    ctx.beginPath();
+    ctx.moveTo(x1, y1); ctx.lineTo(x2, y2);
+    ctx.moveTo(x2, y1); ctx.lineTo(x1, y2);
+    ctx.stroke();
+    // Cartela central (gusset)
+    const mx = (x1 + x2) * 0.5;
+    const my = (y1 + y2) * 0.5;
+    ctx.fillStyle = "#3B4552";
+    ctx.beginPath();
+    ctx.arc(mx, my, 2.3, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 0.7;
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  function drawChillerSteelRack() {
+    ctx.save();
+    // Columnas estructurales (detrás de los equipos, alineadas bajo las vigas)
+    drawRackColumn(172, 720, 956);
+    drawRackColumn(234, 720, 956);
+    drawRackColumn(286, 784, 956);
+    drawRackColumn(338, 850, 956);
+
+    // Arriostramientos en X en las crujías inferiores despejadas
+    drawCrossBrace(175, 856, 231, 903);
+    drawCrossBrace(237, 856, 283, 903);
+    drawCrossBrace(289, 856, 335, 903);
+    drawCrossBrace(175, 909, 231, 948);
+    drawCrossBrace(237, 909, 283, 948);
+    drawCrossBrace(289, 909, 335, 948);
+
+    // Vigas horizontales I-beam exactamente bajo las silletas de HP, MP y LP
+    drawRackBeam(166, 720, 244, 6); // HP: bottom 714 + silleta 6 = 720
+    drawRackBeam(198, 784, 294, 6); // MP: bottom 778 + silleta 6 = 784
+    drawRackBeam(234, 850, 346, 6); // LP: bottom 844 + silleta 6 = 850
+    drawRackBeam(169, 903, 341, 5.5); // Arriostre intermedio del bastidor
+
+    // Cartelas apernadas en nudos visibles
+    [[172, 726], [234, 726], [172, 856], [234, 856], [286, 856], [338, 856], [172, 908.5], [338, 908.5]].forEach(([nx, ny]) => {
+      ctx.fillStyle = "#2E3640";
+      ctx.fillRect(nx - 2.2, ny - 1.5, 4.4, 3.2);
+    });
+
+    drawHaloText("3-stage kettle C₃ · −35 °C", 255, 909, `700 9.6px ${SERIF}`, MUTED, "center", "#FFFFFF", 4.6);
+    ctx.restore();
+  }
+
+  // Reemplazo TEMA Type AKT Kettle Chiller (canal apernado, cono excéntrico superior, haz sumergido, vertedero, demister, LG y silletas)
+  function drawHiFiKettle(kx, ky, kw, kh, stageTag, domeOffsetX, phaseShift, active, flowPhase) {
+    ctx.save();
+    const chanW = Math.round(kw * 0.145);
+    const tsX = kx + chanW;
+    const coneX1 = tsX + Math.round(kw * 0.08);
+    const coneX2 = tsX + Math.round(kw * 0.24);
+    const dropTop = Math.round(kh * 0.25); // expansión superior excéntrica (fondo plano)
+    const headR = 7.5;
+    const rightEnd = kx + kw;
+    const drumBot = ky + kh;
+
+    // 1. Silletas tipo Zick soldadas con placa base apoyando a ras sobre la viga (drumBot + 6)
+    const s1x = Math.round(kx + kw * 0.38);
+    const s2x = Math.round(kx + kw * 0.80);
+    [s1x, s2x].forEach(sx => {
+      ctx.fillStyle = "#485462";
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 1.05;
+      ctx.beginPath();
+      ctx.moveTo(sx - 5.5, drumBot - 1);
+      ctx.lineTo(sx + 5.5, drumBot - 1);
+      ctx.lineTo(sx + 6.5, drumBot + 4.2);
+      ctx.lineTo(sx - 6.5, drumBot + 4.2);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      // Placa base + cartela vertical
+      ctx.fillStyle = "#2E3640";
+      ctx.fillRect(sx - 8.5, drumBot + 4.0, 17, 2.0);
+      ctx.strokeRect(sx - 8.5, drumBot + 4.0, 17, 2.0);
+      ctx.beginPath();
+      ctx.moveTo(sx, drumBot); ctx.lineTo(sx, drumBot + 4.0);
+      ctx.stroke();
+    });
+
+    // 2. Silueta metálica TEMA AKT (canal izquierdo -> cono -> tambor vapor -> cabezal elipsoidal)
+    const shellGrad = ctx.createLinearGradient(0, ky, 0, drumBot);
+    shellGrad.addColorStop(0.0, "#F2F5F8");
+    shellGrad.addColorStop(0.24, "#CBD5E0");
+    shellGrad.addColorStop(0.58, "#8A9BAE");
+    shellGrad.addColorStop(0.88, "#4D5C6C");
+    shellGrad.addColorStop(1.0, "#2E3842");
+
+    ctx.beginPath();
+    ctx.moveTo(kx + 4, ky + dropTop);
+    ctx.lineTo(coneX1, ky + dropTop);
+    ctx.lineTo(coneX2, ky);
+    ctx.lineTo(rightEnd - headR, ky);
+    ctx.ellipse(rightEnd - headR, ky + kh * 0.5, headR, kh * 0.5, 0, -Math.PI / 2, Math.PI / 2, false);
+    ctx.lineTo(kx + 4, drumBot);
+    ctx.quadraticCurveTo(kx - 2, ky + dropTop + (kh - dropTop) * 0.5, kx + 4, ky + dropTop);
+    ctx.closePath();
+    ctx.fillStyle = shellGrad;
+    ctx.fill();
+    ctx.lineWidth = 1.55;
+    ctx.strokeStyle = INK;
+    ctx.stroke();
+
+    // 3. Corte interior del tambor kettle: baño de propano hirviendo + vertedero (weir) + demister
+    const weirX = rightEnd - 15;
+    const bathTop = ky + Math.round(kh * 0.42);
+    const clipDrum = () => {
+      ctx.beginPath();
+      ctx.moveTo(tsX + 2, ky + dropTop + 2.5);
+      ctx.lineTo(coneX1, ky + dropTop + 2.5);
+      ctx.lineTo(coneX2 + 1, ky + 2.5);
+      ctx.lineTo(rightEnd - headR - 1, ky + 2.5);
+      ctx.ellipse(rightEnd - headR - 1, ky + kh * 0.5, headR - 2, kh * 0.5 - 2.5, 0, -Math.PI / 2, Math.PI / 2, false);
+      ctx.lineTo(tsX + 2, drumBot - 2.5);
+      ctx.closePath();
+    };
+
+    ctx.save();
+    clipDrum();
+    ctx.clip();
+
+    // Espacio de vapor superior claro
+    ctx.fillStyle = "rgba(232, 241, 252, 0.85)";
+    ctx.fillRect(tsX, ky, kw, bathTop - ky);
+
+    // Baño de propano líquido sumergiendo el haz (hasta el vertedero)
+    const bathGrad = ctx.createLinearGradient(0, bathTop, 0, drumBot);
+    bathGrad.addColorStop(0.0, `rgba(60, 134, 232, ${0.28 + 0.30 * active})`);
+    bathGrad.addColorStop(1.0, `rgba(18, 76, 168, ${0.56 + 0.30 * active})`);
+    ctx.fillStyle = bathGrad;
+    ctx.fillRect(tsX + 1, bathTop, weirX - tsX - 1, drumBot - bathTop);
+
+    // Compartimiento de nivel detrás del vertedero
+    ctx.fillStyle = `rgba(38, 108, 210, ${0.28 + 0.25 * active})`;
+    ctx.fillRect(weirX, bathTop + 7, rightEnd - weirX, drumBot - bathTop - 7);
+
+    // Menisco brillante del líquido hirviendo
+    ctx.strokeStyle = "#FFFFFF";
+    ctx.lineWidth = 1.1;
+    ctx.beginPath();
+    ctx.moveTo(tsX + 2, bathTop);
+    ctx.lineTo(weirX, bathTop);
+    ctx.stroke();
+
+    // Burbujas nucleadas deterministas
+    for (let b = 0; b < 7; b++) {
+      const bx = tsX + 8 + b * ((weirX - tsX - 12) / 6.2);
+      const rise = ((flowPhase * 0.65 + phaseShift + b * 7.3) % Math.max(8, drumBot - bathTop - 4));
+      const by = drumBot - 4 - rise;
+      ctx.fillStyle = "#FFFFFF";
+      ctx.globalAlpha = 0.78;
+      ctx.beginPath();
+      ctx.arc(bx, by, 1.3 + (b % 2) * 0.4, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1.0;
+
+    // Haz multitubo horizontal (3 hileras sumergidas con bafles de soporte)
+    const tubeRows = [bathTop + 5.5, bathTop + 11.2, bathTop + 16.9];
+    tubeRows.forEach(ty => {
+      if (ty < drumBot - 3) {
+        ctx.strokeStyle = "#1E2630";
+        ctx.lineWidth = 3.0;
+        ctx.beginPath();
+        ctx.moveTo(tsX + 1, ty);
+        ctx.lineTo(weirX - 4, ty);
+        ctx.stroke();
+        ctx.strokeStyle = "#D4E0EE";
+        ctx.lineWidth = 1.25;
+        ctx.stroke();
+      }
+    });
+    // Cabezal de retorno / bafles verticales
+    ctx.strokeStyle = "#2E3842";
+    ctx.lineWidth = 1.2;
+    [tsX + 14, tsX + 30, weirX - 14].forEach(bx => {
+      if (bx > tsX + 6 && bx < weirX - 4) {
+        ctx.beginPath();
+        ctx.moveTo(bx, bathTop + 2.5);
+        ctx.lineTo(bx, drumBot - 2.5);
+        ctx.stroke();
+      }
+    });
+    // Vertedero interno (overflow weir)
+    ctx.fillStyle = "#2D3642";
+    ctx.fillRect(weirX - 1.5, bathTop - 1, 2.8, drumBot - bathTop + 2);
+
+    // Malla eliminadora de niebla (demister pad) bajo el domo de vapor
+    const dx = kx + domeOffsetX;
+    const demX = Math.max(coneX2 + 3, dx - 11);
+    ctx.fillStyle = "#7D8B9B";
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 0.7;
+    ctx.fillRect(demX, ky + 3.2, 22, 4.0);
+    ctx.strokeRect(demX, ky + 3.2, 22, 4.0);
+    ctx.strokeStyle = "rgba(255,255,255,0.55)";
+    for (let mx = demX + 3; mx < demX + 20; mx += 4) {
+      ctx.beginPath(); ctx.moveTo(mx, ky + 3.2); ctx.lineTo(mx + 2, ky + 7.2); ctx.stroke();
+    }
+    ctx.restore();
+
+    // 4. Brida de placa de tubos (tubesheet) empernada + separador de pasos en el canal
+    ctx.fillStyle = "#3E4854";
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.1;
+    ctx.fillRect(tsX - 2.2, ky + dropTop - 1.8, 4.4, (kh - dropTop) + 3.6);
+    ctx.strokeRect(tsX - 2.2, ky + dropTop - 1.8, 4.4, (kh - dropTop) + 3.6);
+    // Pernos de placa de tubos
+    ctx.fillStyle = "#B8C4D0";
+    for (let py = ky + dropTop + 1; py <= drumBot - 1; py += 6.5) {
+      ctx.fillRect(tsX - 3.0, py - 0.8, 6.0, 1.6);
+    }
+    // Costura longitudinal en el cuerpo
+    ctx.strokeStyle = "rgba(22, 24, 26, 0.35)";
+    ctx.lineWidth = 0.9;
+    ctx.beginPath();
+    ctx.moveTo(coneX2, ky); ctx.lineTo(coneX2, drumBot);
+    ctx.stroke();
+
+    // 5. Domo de vapor superior con brida ASME
+    ctx.fillStyle = "#7D8C9E";
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.2;
+    ctx.fillRect(dx - 6.5, ky - 10, 13, 11);
+    ctx.strokeRect(dx - 6.5, ky - 10, 13, 11);
+    drawLngFlange(dx, ky - 9.5, 11, true);
+
+    // 6. Mirilla de nivel exterior (Level Gauge LG) sobre el compartimiento del vertedero
+    const lgX = rightEnd - 9;
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.0;
+    ctx.fillStyle = "#222930";
+    ctx.fillRect(lgX, bathTop + 3, 2.8, drumBot - bathTop - 8);
+    ctx.fillStyle = "#4890EB";
+    ctx.fillRect(lgX + 0.6, bathTop + 8, 1.6, Math.max(4, drumBot - bathTop - 14));
+
+    // Boquilla inferior de entrada de propano líquido (stub)
+    const feedX = Math.round(kx + kw * 0.56);
+    ctx.fillStyle = "#4B86D4";
+    ctx.fillRect(feedX - 2.6, drumBot, 5.2, 5.5);
+    ctx.strokeRect(feedX - 2.6, drumBot, 5.2, 5.5);
+
+    // Etiqueta del equipo en banda clara superior
+    drawHaloText(stageTag, coneX2 - 2, ky + 13.5, `700 9.0px ${SERIF}`, "#111418", "left", "#FFFFFF", 3.0);
+    ctx.restore();
+  }
+
+
+  // Animated flow beads along a polyline path (pure function of phase t)
+  function drawLngFlowBeads(pts, phase, count, spacing, color, radius = 2.6, alpha = 0.9) {
+    let totalLen = 0;
+    const segLens = [];
+    for (let i = 0; i < pts.length - 1; i++) {
+      const l = Math.hypot(pts[i + 1].x - pts[i].x, pts[i + 1].y - pts[i].y);
+      segLens.push(l);
+      totalLen += l;
+    }
+    if (totalLen <= 1) return;
+
+    ctx.save();
+    ctx.fillStyle = color;
+    ctx.globalAlpha = alpha;
+    for (let k = 0; k < count; k++) {
+      let d = (((k * spacing) + phase) % totalLen + totalLen) % totalLen;
+      for (let i = 0; i < segLens.length; i++) {
+        if (d <= segLens[i] || i === segLens.length - 1) {
+          const u = segLens[i] > 0 ? d / segLens[i] : 0;
+          const bx = lngLerp(pts[i].x, pts[i + 1].x, u);
+          const by = lngLerp(pts[i].y, pts[i + 1].y, u);
+          ctx.beginPath();
+          ctx.arc(bx, by, radius, 0, Math.PI * 2);
+          ctx.fill();
+          break;
+        }
+        d -= segLens[i];
+      }
+    }
+    ctx.restore();
+  }
+
+  function strokeLngPipe(pts, outerW = 7.2, coreCol = "#DCE5F0", coreW = 3.8) {
+    ctx.save();
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+    ctx.beginPath();
+    pts.forEach((p, i) => (i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = outerW;
+    ctx.stroke();
+
+    ctx.strokeStyle = coreCol;
+    ctx.lineWidth = coreW;
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  function drawLngLeader(x1, y1, x2, y2, color = "rgba(22,24,26,0.58)") {
+    ctx.save();
+    ctx.strokeStyle = color;
+    ctx.fillStyle = color;
+    ctx.lineWidth = 1.1;
+    ctx.beginPath();
+    ctx.moveTo(x1, y1);
+    ctx.lineTo(x2, y2);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(x1, y1, 2.0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function drawLngHighlightHalo(x, y, w, h, color, alpha, pad = 5) {
+    if (alpha <= 0.02) return;
+    ctx.save();
+    ctx.strokeStyle = color;
+    ctx.globalAlpha = alpha * 0.52;
+    ctx.lineWidth = 2.6;
+    ctx.setLineDash([6, 4]);
+    lngRoundedRectPath(x - pad, y - pad, w + pad * 2, h + pad * 2, 8);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // === PATCH: agregar helper compartido drawMcheSpiralVessel() + parcela trazada (getParcelState / drawTrackedParcel) ===
+  function lngMixRgb(c1, c2, u) {
+    const k = lngClamp01(u);
+    const r = Math.round(c1[0] + (c2[0] - c1[0]) * k);
+    const g = Math.round(c1[1] + (c2[1] - c1[1]) * k);
+    const b = Math.round(c1[2] + (c2[2] - c1[2]) * k);
+    return `rgb(${r},${g},${b})`;
+  }
+
+  // Geometría compartida 1:1 entre renderMacroView (detailed=false) y renderDetailCutaway (detailed=true)
+  function drawMcheSpiralVessel(cx, yTop, w, h, state, detailed = false) {
+    const halfW = w * 0.5;
+    const xL = cx - halfW;
+    const xR = cx + halfW;
+    const yBot = yTop + h;
+    const headRy = Math.round(h * 0.116); // Cabezal ASME 2:1 (idéntica proporción en ambas vistas)
+    const cylTop = yTop + headRy;
+    const cylBot = yBot - headRy;
+    const cylH = cylBot - cylTop;
+    const wallT = detailed ? 7.5 : 3.2;
+    const cladT = detailed ? 6.0 : 0;
+
+    // División física de los 2 haces bobinados (Warm inferior + Cold superior) + bandeja de redistribución MR
+    const warmBot = cylBot - cylH * 0.04;
+    const warmTop = cylBot - cylH * 0.48;
+    const trayY = cylBot - cylH * 0.51;
+    const coldBot = cylBot - cylH * 0.55;
+    const coldTop = cylTop + cylH * 0.06;
+
+    const mandHalf = Math.round((w - wallT * 2) * (detailed ? 0.15 : 0.145));
+    const innerHalf = halfW - wallT - (detailed ? 3.5 : 2.5);
+
+    ctx.save();
+
+        // 1. Camisa criogénica concéntrica ASME 2:1 + anillo de perlita (sin esquinas cuadradas)
+    if (detailed) {
+      const cladHalfW = halfW + cladT;
+      const cladHeadRy = headRy + 2.0; // Cúpula exterior y=640, base y=894
+      const perlHalfW = halfW + cladT - 1.7;
+      const perlHeadRy = headRy + 0.8;
+
+      const traceJacket = (rx, ry) => {
+        ctx.beginPath();
+        ctx.ellipse(cx, cylTop, rx, ry, 0, Math.PI, 0, false);
+        ctx.lineTo(cx + rx, cylBot);
+        ctx.ellipse(cx, cylBot, rx, ry, 0, 0, Math.PI, false);
+        ctx.closePath();
+      };
+
+      // Piel exterior de aluminio spunteado
+      traceJacket(cladHalfW, cladHeadRy);
+      ctx.fillStyle = "#B7C4D3";
+      ctx.fill();
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 1.45;
+      ctx.stroke();
+
+      // Cámara anular de aislamiento de perlita (se ve el corte limpio entre piel y casco)
+      traceJacket(perlHalfW, perlHeadRy);
+      ctx.fillStyle = "#EEF2F6";
+      ctx.fill();
+      ctx.strokeStyle = "#7E8C9C";
+      ctx.lineWidth = 0.75;
+      ctx.stroke();
+
+      // Granulado determinista de perlita en las bandas laterales del corte
+      const rngPerl = mulberry32(0x4007B3);
+      ctx.fillStyle = "#8D9BA8";
+      for (const side of [-1, 1]) {
+        for (let i = 0; i < 42; i++) {
+          const px = cx + side * (halfW + 0.9 + rngPerl() * (cladT - 2.9));
+          const py = cylTop + 4 + rngPerl() * (cylH - 8);
+          ctx.beginPath();
+          ctx.arc(px, py, 0.75, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+    }
+
+
+    // 2. Casco exterior Al 5083 con cabezales 2:1 elipsoidales
+    const shellGrad = ctx.createLinearGradient(xL, 0, xR, 0);
+    shellGrad.addColorStop(0.0, "#4F5E6E");
+    shellGrad.addColorStop(0.18, "#C6D1DC");
+    shellGrad.addColorStop(0.38, "#F5F7FA");
+    shellGrad.addColorStop(0.68, "#A6B5C6");
+    shellGrad.addColorStop(1.0, "#3F4C5A");
+
+    ctx.beginPath();
+    ctx.ellipse(cx, cylTop, halfW, headRy, 0, Math.PI, 0, false);
+    ctx.lineTo(xR, cylBot);
+    ctx.ellipse(cx, cylBot, halfW, headRy, 0, 0, Math.PI, false);
+    ctx.closePath();
+    ctx.fillStyle = shellGrad;
+    ctx.fill();
+    ctx.lineWidth = detailed ? 2.0 : 1.85;
+    ctx.strokeStyle = INK;
+    ctx.stroke();
+
+    // 3. Cavidad interna seccionada con gradiente térmico real (−35 °C inferior → −155 °C superior)
+    const cavX = xL + wallT;
+    const cavW = w - wallT * 2;
+    const traceCavity = () => {
+      ctx.beginPath();
+      ctx.ellipse(cx, cylTop, cavW * 0.5, headRy - wallT * 0.85, 0, Math.PI, 0, false);
+      ctx.lineTo(cavX + cavW, cylBot);
+      ctx.ellipse(cx, cylBot, cavW * 0.5, headRy - wallT * 0.85, 0, 0, Math.PI, false);
+      ctx.closePath();
+    };
+
+    ctx.save();
+    traceCavity();
+    const cavGrad = ctx.createLinearGradient(0, yTop, 0, yBot);
+    cavGrad.addColorStop(0.0, "#9DC2EE");  // Frío subenfriado (−155 °C)
+    cavGrad.addColorStop(0.48, "#C7DCF3"); // Transición media (−95 °C)
+    cavGrad.addColorStop(1.0, "#E6EEF5");  // Entrada cálida (−35 °C)
+    ctx.fillStyle = cavGrad;
+    ctx.fill();
+    ctx.clip();
+
+    // Niebla/evaporación MR descendente en lado carcasa (determinista)
+    const rngMr = mulberry32(detailed ? 0x4007A1 : 0x4007A2);
+    const nDrops = detailed ? 30 : 14;
+    for (let i = 0; i < nDrops; i++) {
+      const mx = cavX + 4 + rngMr() * (cavW - 8);
+      const my = cylTop + ((rngMr() * cylH + state.flowPhase * (0.45 + 0.55 * state.mcheActive)) % cylH);
+      ctx.fillStyle = i % 3 === 0 ? "#FFFFFF" : KINETIA_MID;
+      ctx.globalAlpha = (detailed ? 0.36 : 0.28) + 0.38 * state.mcheActive;
+      ctx.beginPath();
+      ctx.arc(mx, my, detailed ? 1.8 : 1.2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1.0;
+
+    // Función interna: dibuja una mitad (trasera o frontal) de un haz helicoidal SWHE de inclinación real
+    const ngWarm = [94, 156, 232];
+    const ngCold = [16, 62, 138];
+    const mrWarm = [110, 170, 154];
+    const mrCold = [31, 58, 52];
+
+    const drawBundleHelix = (yB, yT, isFront, layers, slopeDir) => {
+      const bH = yB - yT;
+      layers.forEach(ly => {
+        const turns = ly.turns;
+        const rX = innerHalf * ly.rFrac;
+        const pitchStep = bH / turns;
+        const ampY = ly.ampY;
+        const tubeW = ly.tubeW;
+
+        for (let k = 0; k < turns; k++) {
+          const yMid = yB - (k + 0.5) * pitchStep;
+          const frac = (yB - yMid) / bH;
+          const overallFrac = lngClamp01((warmBot - yMid) / (warmBot - coldTop));
+          const colFront = ly.kind === "ng"
+            ? lngMixRgb(ngWarm, ngCold, overallFrac)
+            : lngMixRgb(mrWarm, mrCold, overallFrac);
+          const colBack = ly.kind === "ng"
+            ? lngMixRgb([62, 108, 170], [18, 46, 98], overallFrac)
+            : lngMixRgb([68, 110, 100], [22, 42, 38], overallFrac);
+
+          // La proyección 3D real invierte el signo de pendiente entre cara trasera y frontal
+          const dyTilt = (isFront ? -1 : 1) * ly.dir * slopeDir * (pitchStep * 0.44);
+          const x0 = cx - rX;
+          const x1 = cx + rX;
+          const y0 = yMid - dyTilt;
+          const y1 = yMid + dyTilt;
+          const ctrlY = yMid + (isFront ? ampY : -ampY);
+
+          ctx.save();
+          ctx.lineCap = "round";
+          ctx.beginPath();
+          ctx.moveTo(x0, y0);
+          ctx.quadraticCurveTo(cx, ctrlY, x1, y1);
+          ctx.strokeStyle = INK;
+          ctx.lineWidth = tubeW + (detailed ? 1.35 : 1.0);
+          ctx.stroke();
+
+          ctx.strokeStyle = isFront ? colFront : colBack;
+          ctx.lineWidth = tubeW;
+          ctx.stroke();
+
+          // Brillo cilíndrico metálico en tubos frontales
+          if (isFront) {
+            ctx.strokeStyle = "rgba(255, 255, 255, 0.48)";
+            ctx.lineWidth = Math.max(0.7, tubeW * 0.28);
+            ctx.stroke();
+
+            // Cuentas sutiles de circulación (suben en NG, bajan en MR)
+            if (detailed || k % 2 === 0) {
+              const spd = ly.kind === "ng" ? 0.34 : -0.28;
+              const u = (((state.t * spd * (0.5 + 0.5 * state.mcheActive)) + k * 0.29 + frac * 0.4) % 1 + 1) % 1;
+              const px = (1 - u) * (1 - u) * x0 + 2 * (1 - u) * u * cx + u * u * x1;
+              const py = (1 - u) * (1 - u) * y0 + 2 * (1 - u) * u * ctrlY + u * u * y1;
+              ctx.fillStyle = ly.kind === "ng" ? "#FFFFFF" : "#D5F6EE";
+              ctx.globalAlpha = 0.28 + 0.36 * state.mcheActive;
+              ctx.beginPath();
+              ctx.arc(px, py, detailed ? 1.4 : 1.0, 0, Math.PI * 2);
+              ctx.fill();
+            }
+          }
+          ctx.restore();
+        }
+      });
+    };
+
+    const warmLayers = detailed
+      ? [
+          { kind: "ng", rFrac: 0.96, turns: 6, ampY: 10.5, tubeW: 4.1, dir: 1 },
+          { kind: "mr", rFrac: 0.72, turns: 6, ampY: 8.0,  tubeW: 3.3, dir: -1 },
+          { kind: "ng", rFrac: 0.50, turns: 6, ampY: 5.8,  tubeW: 2.8, dir: 1 }
+        ]
+      : [
+          { kind: "ng", rFrac: 0.95, turns: 5, ampY: 6.2, tubeW: 2.8, dir: 1 },
+          { kind: "mr", rFrac: 0.68, turns: 5, ampY: 4.5, tubeW: 2.2, dir: -1 }
+        ];
+
+    const coldLayers = detailed
+      ? [
+          { kind: "ng", rFrac: 0.96, turns: 5, ampY: 10.5, tubeW: 4.0, dir: -1 },
+          { kind: "mr", rFrac: 0.72, turns: 5, ampY: 8.0,  tubeW: 3.2, dir: 1 },
+          { kind: "ng", rFrac: 0.50, turns: 5, ampY: 5.8,  tubeW: 2.7, dir: -1 }
+        ]
+      : [
+          { kind: "ng", rFrac: 0.95, turns: 4, ampY: 6.2, tubeW: 2.7, dir: -1 },
+          { kind: "mr", rFrac: 0.68, turns: 4, ampY: 4.5, tubeW: 2.1, dir: 1 }
+        ];
+
+    // Orden de profundidad realista (painter's order):
+    // 1) Espiras traseras
+    drawBundleHelix(warmBot, warmTop, false, warmLayers, 1);
+    drawBundleHelix(coldBot, coldTop, false, coldLayers, 1);
+
+    // 2) Mandril central Al 5083 con tapas cónicas y bandas de bobinado
+    const manGrad = ctx.createLinearGradient(cx - mandHalf, 0, cx + mandHalf, 0);
+    manGrad.addColorStop(0.0, "#505C68");
+    manGrad.addColorStop(0.32, "#EFF3F7");
+    manGrad.addColorStop(0.68, "#94A2B2");
+    manGrad.addColorStop(1.0, "#3E4852");
+    ctx.fillStyle = manGrad;
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = detailed ? 1.25 : 0.95;
+    ctx.fillRect(cx - mandHalf, coldTop - 3, mandHalf * 2, warmBot - coldTop + 6);
+    ctx.strokeRect(cx - mandHalf, coldTop - 3, mandHalf * 2, warmBot - coldTop + 6);
+
+    // Bandas circunferenciales del mandril
+    ctx.strokeStyle = "rgba(22, 24, 26, 0.25)";
+    ctx.lineWidth = 0.7;
+    const stepM = detailed ? 8 : 9;
+    for (let my = coldTop + 4; my < warmBot; my += stepM) {
+      ctx.beginPath(); ctx.moveTo(cx - mandHalf, my); ctx.lineTo(cx + mandHalf, my); ctx.stroke();
+    }
+
+    // 3) Peines radiales separadores ranurados (Al spacer bars) entre capas concéntricas
+    const spacerOffsets = detailed ? [0.84, 0.60] : [0.80];
+    spacerOffsets.forEach(frac => {
+      [-1, 1].forEach(side => {
+        const sx = cx + side * innerHalf * frac;
+        const sw = detailed ? 3.2 : 1.9;
+        ctx.fillStyle = "#3E4954";
+        ctx.fillRect(sx - sw * 0.5, coldTop, sw, warmBot - coldTop);
+        ctx.fillStyle = "#C6D0DB";
+        for (let ny = coldTop + 4; ny < warmBot - 2; ny += (detailed ? 9 : 11)) {
+          ctx.fillRect(sx - sw * 0.4, ny, sw * 0.8, 2.2);
+        }
+      });
+    });
+
+    // 4) Bandeja intermedia de redistribución de MR (divide haz cálido y haz frío)
+    ctx.fillStyle = "#3C4856";
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = detailed ? 1.1 : 0.9;
+    ctx.fillRect(cavX + 1, trayY - (detailed ? 3.5 : 2.3), cavW - 2, detailed ? 7.0 : 4.6);
+    ctx.strokeRect(cavX + 1, trayY - (detailed ? 3.5 : 2.3), cavW - 2, detailed ? 7.0 : 4.6);
+    // Ranuras de redistribución en bandeja
+    ctx.fillStyle = KINETIA_LIGHT;
+    for (let sx = cavX + 8; sx < cavX + cavW - 8; sx += (detailed ? 11 : 10)) {
+      ctx.fillRect(sx, trayY - 1.5, detailed ? 3.8 : 2.4, detailed ? 3.0 : 2.0);
+    }
+
+    // 5) Espiras frontales (cruzadas con las traseras formando la trama característica SWHE)
+    drawBundleHelix(warmBot, warmTop, true, warmLayers, 1);
+    drawBundleHelix(coldBot, coldTop, true, coldLayers, 1);
+
+    // 6) Distribuidor radial superior de MR líquido (brazos perforados + lluvia)
+    const distY = cylTop + (detailed ? 3 : 2);
+    ctx.fillStyle = KINETIA_DARK;
+    ctx.fillRect(cavX + 5, distY - 2.5, cavW - 10, detailed ? 4.8 : 3.2);
+    ctx.fillStyle = "#D2F2EA";
+    for (let dx = cavX + 10; dx < cavX + cavW - 10; dx += (detailed ? 9 : 8)) {
+      ctx.fillRect(dx, distY + (detailed ? 2.0 : 1.0), 2.2, 2.2);
+    }
+
+    // 7) Colector/pleno inferior de gas (bajo el haz Warm)
+    ctx.fillStyle = "rgba(75, 140, 230, 0.35)";
+    ctx.fillRect(cavX, warmBot + 1, cavW, yBot - warmBot);
+    ctx.fillStyle = "#3E4B59";
+    ctx.fillRect(cavX + 2, warmBot, cavW - 4, detailed ? 3.5 : 2.2);
+
+    ctx.restore(); // fin clip cavidad
+
+    // 4. Espesor de pared achurado ASME sobre el corte (solo en detalle (A))
+    if (detailed) {
+      drawHatchPolygon(
+        [{ x: xL, y: cylTop }, { x: xL + wallT, y: cylTop }, { x: xL + wallT, y: cylBot }, { x: xL, y: cylBot }],
+        "#B6C4D4", "#718294", 8, 1.0, INK, 1.25
+      );
+      drawHatchPolygon(
+        [{ x: xR - wallT, y: cylTop }, { x: xR, y: cylTop }, { x: xR, y: cylBot }, { x: xR - wallT, y: cylBot }],
+        "#B6C4D4", "#718294", 8, 1.0, INK, 1.25
+      );
+    }
+
+    // Contorno nítido de la ventana interior y del casco
+    traceCavity();
+    ctx.lineWidth = detailed ? 1.35 : 1.1;
+    ctx.strokeStyle = INK;
+    ctx.stroke();
+
+    // 5. Tres bridas mecánicas de cuerpo (superior, intermedia de inspección e inferior) con pernos
+    [cylTop, trayY, cylBot].forEach((fy, idx) => {
+      if (!detailed && idx === 1) {
+        // Banda de costura intermedia en vista macro para idéntica lectura
+        ctx.strokeStyle = "#2E3842";
+        ctx.lineWidth = 2.0;
+        ctx.beginPath();
+        ctx.moveTo(xL - 2, fy); ctx.lineTo(xR + 2, fy);
+        ctx.stroke();
+        return;
+      }
+      const flExt = detailed ? 7.5 : 3.8;
+      const flH = detailed ? 6.5 : 4.0;
+      ctx.fillStyle = "#566474";
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 1.05;
+      ctx.fillRect(xL - flExt, fy - flH * 0.5, w + flExt * 2, flH);
+      ctx.strokeRect(xL - flExt, fy - flH * 0.5, w + flExt * 2, flH);
+      // Pernos
+      if (detailed) {
+        ctx.fillStyle = "#1E242B";
+        for (let bx = xL - flExt + 2.5; bx <= xR + flExt - 2.5; bx += 7.5) {
+          ctx.fillRect(bx - 1.0, fy - flH * 0.5 - 1.4, 2.0, flH + 2.8);
+        }
+      }
+    });
+
+    // 6. Boquillas coincidentes (NG in inf-izq, LNG out sup-der, MR spray sup-izq, MR vap inf-der)
+    const nzL = xL - cladT;
+    const nzR = xR + cladT;
+    const yNgIn = detailed ? cylBot - 7 : cylBot + 8;     // Macro: 822 | Detail: 856
+    const yLngOut = detailed ? cylTop + 5 : cylTop + 12;  // Macro: 696 | Detail: 676
+    const yMrIn = cylTop + (detailed ? 7 : 8);
+    const yMrOut = detailed ? cylBot + 1 : cylBot + 2;
+
+    // NG Feed IN (bottom-left)
+    ctx.fillStyle = "#4B8CE6";
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.1;
+    ctx.fillRect(nzL - 4, yNgIn - 3.5, 5, 7);
+    ctx.strokeRect(nzL - 4, yNgIn - 3.5, 5, 7);
+    drawLngFlange(nzL - 3, yNgIn, detailed ? 11 : 9, false);
+
+    // LNG Product OUT (top-right)
+    ctx.fillStyle = "#164A9E";
+    ctx.fillRect(nzR - 1, yLngOut - 3.5, 5, 7);
+    ctx.strokeRect(nzR - 1, yLngOut - 3.5, 5, 7);
+    drawLngFlange(nzR + 3, yLngOut, detailed ? 11 : 9, false);
+
+    // MR Liquid Spray IN (top-left)
+    ctx.fillStyle = KINETIA_MID;
+    ctx.fillRect(nzL - 4, yMrIn - 2.6, 5, 5.2);
+    ctx.strokeRect(nzL - 4, yMrIn - 2.6, 5, 5.2);
+    drawLngFlange(nzL - 3, yMrIn, detailed ? 9 : 7, false);
+
+    // MR Vapor OUT (bottom-right)
+    ctx.fillStyle = KINETIA_LIGHT;
+    ctx.fillRect(nzR - 1, yMrOut - 2.6, 5, 5.2);
+    ctx.strokeRect(nzR - 1, yMrOut - 2.6, 5, 5.2);
+    drawLngFlange(nzR + 3, yMrOut, detailed ? 9 : 7, false);
+
+    // Domo superior pequeño de purga / instrumentación en cabezal
+    ctx.fillStyle = "#5B6A7A";
+    ctx.fillRect(cx - (detailed ? 9 : 6), yTop - (detailed ? 6 : 4), detailed ? 18 : 12, detailed ? 7 : 5);
+    ctx.strokeRect(cx - (detailed ? 9 : 6), yTop - (detailed ? 6 : 4), detailed ? 18 : 12, detailed ? 7 : 5);
+    drawLngFlange(cx, yTop - (detailed ? 5.5 : 3.5), detailed ? 14 : 10, true);
+
+    ctx.restore();
+
+    return {
+      cx, yTop, yBot, cylTop, cylBot,
+      warmBot, coldTop, innerHalf,
+      xL, xR, nzL, nzR,
+      yNgIn, yLngOut, yMrIn, yMrOut
+    };
+  }
+
+  // Posición determinista de una polilínea en u ∈ [0, 1]
+  function lngSamplePolyline(pts, u) {
+    const k = lngClamp01(u);
+    let total = 0;
+    const segs = [];
+    for (let i = 0; i < pts.length - 1; i++) {
+      const len = Math.hypot(pts[i + 1].x - pts[i].x, pts[i + 1].y - pts[i].y);
+      segs.push(len);
+      total += len;
+    }
+    if (total <= 0.001) return { x: pts[0].x, y: pts[0].y };
+    let d = k * total;
+    for (let i = 0; i < segs.length; i++) {
+      if (d <= segs[i] || i === segs.length - 1) {
+        const f = segs[i] > 0 ? d / segs[i] : 0;
+        return {
+          x: lngLerp(pts[i].x, pts[i + 1].x, f),
+          y: lngLerp(pts[i].y, pts[i + 1].y, f)
+        };
+      }
+      d -= segs[i];
+    }
+    return { x: pts[pts.length - 1].x, y: pts[pts.length - 1].y };
+  }
+
+  // Estado Lagrangiano único de la parcela trazada (sincronizado 1:1 con T, Qc, Wc, Qr de getStateAtTime)
+  function getParcelState(state) {
+    const t = state.t;
+
+    const pS1 = [
+      { x: 150, y: 298 }, { x: 150, y: 494 }, { x: 195, y: 494 }, { x: 195, y: 394 }, { x: 224, y: 394 }
+    ];
+    const pS2 = [
+      { x: 224, y: 394 }, { x: 262, y: 394 }, { x: 281, y: 394 }, { x: 281, y: 526 },
+      { x: 306, y: 526 }, { x: 306, y: 424 }, { x: 350, y: 424 }
+    ];
+    const pS3 = [
+      { x: 350, y: 424 }, { x: 403, y: 424 }, { x: 403, y: 496 }, { x: 412, y: 496 },
+      { x: 412, y: 428 }, { x: 446, y: 428 }, { x: 471, y: 428 }, { x: 471, y: 384 },
+      { x: 496, y: 384 }, { x: 584, y: 384 }, { x: 584, y: 606 }, { x: 156, y: 606 },
+      { x: 156, y: 698 }, { x: 160, y: 698 }
+    ];
+    const pS4Chill = [
+      { x: 160, y: 698 }, { x: 244, y: 704 },
+      { x: 252, y: 704 }, { x: 252, y: 732 }, { x: 186, y: 732 }, { x: 186, y: 760 }, { x: 198, y: 760 },
+      { x: 292, y: 766 },
+      { x: 301, y: 766 }, { x: 301, y: 795 }, { x: 228, y: 795 }, { x: 228, y: 824 }, { x: 242, y: 824 },
+      { x: 346, y: 822 }
+    ];
+    const pS4Pipe = [{ x: 346, y: 822 }, { x: 432, y: 822 }];
+    const pS5Exit = [{ x: 524, y: 696 }, { x: 538, y: 696 }, { x: 538, y: 760 }];
+    const pS6Jt = [{ x: 538, y: 760 }, { x: 538, y: 846 }, { x: 478, y: 846 }, { x: 478, y: 870 }, { x: 478, y: 922 }];
+    const pS6Lng = [{ x: 478, y: 922 }, { x: 496, y: 937 }, { x: 560, y: 937 }];
+
+    // Coordenadas de hélice en MCHE (cx=478, macro; yBot=809, yTop=691, rX=29)
+    const macroHelix = (u) => {
+      if (u < 0.06) {
+        const f = u / 0.06;
+        return { x: lngLerp(432, 449, f), y: lngLerp(822, 809, f) };
+      }
+      if (u > 0.94) {
+        const f = (u - 0.94) / 0.06;
+        return { x: lngLerp(507, 524, f), y: lngLerp(691, 696, f) };
+      }
+      const uh = (u - 0.06) / 0.88;
+      const th = Math.PI + uh * (3 * Math.PI * 2 + Math.PI);
+      return { x: 478 + 29 * Math.cos(th), y: lngLerp(809, 691, uh) + 5.0 * Math.sin(th) };
+    };
+
+    // Espejo en corte detallado (A) Level 2 y Level 3
+    const detailHelix = (u) => {
+      if (u < 0.06) {
+        const f = u / 0.06;
+        return { x: lngLerp(706, 735, f), y: lngLerp(856, 855, f) };
+      }
+      if (u > 0.94) {
+        const f = (u - 0.94) / 0.06;
+        return { x: lngLerp(825, 854, f), y: lngLerp(681, 676, f) };
+      }
+      const uh = (u - 0.06) / 0.88;
+      const th = Math.PI + uh * (3 * Math.PI * 2 + Math.PI);
+      return { x: 780 + 45 * Math.cos(th), y: lngLerp(855, 681, uh) + 8.5 * Math.sin(th) };
+    };
+
+    const atTime = (tau) => {
+      if (tau < 1.4) return { pos: lngSamplePolyline(pS1, tau / 1.4), detail: null, color: VIBRANT_AMBER, alpha: 1 };
+      if (tau < 2.5) return { pos: lngSamplePolyline(pS2, (tau - 1.4) / 1.1), detail: null, color: VIBRANT_AMBER, alpha: 1 };
+      if (tau < 4.2) return { pos: lngSamplePolyline(pS3, (tau - 2.5) / 1.7), detail: null, color: VIBRANT_AMBER, alpha: 1 };
+      if (tau < 5.7) return { pos: lngSamplePolyline(pS4Chill, lngSmooth01((tau - 4.2) / 1.5)), detail: null, color: VIBRANT_BLUE, alpha: 1 };
+      if (tau < 6.2) return { pos: lngSamplePolyline(pS4Pipe, (tau - 5.7) / 0.5), detail: null, color: VIBRANT_BLUE, alpha: 1 };
+      if (tau < 8.2) {
+        const u = lngSmooth01((tau - 6.2) / 2.0);
+        return { pos: macroHelix(u), detail: detailHelix(u), color: VIBRANT_BLUE, alpha: 1 };
+      }
+      if (tau < 10.2) {
+        const u = (tau - 8.2) / 2.0;
+        const detExit = lngSamplePolyline([{ x: 854, y: 676 }, { x: 862, y: 676 }, { x: 862, y: 760 }], u);
+        return { pos: lngSamplePolyline(pS5Exit, u), detail: detExit, color: VIBRANT_BLUE, alpha: 1 };
+      }
+      if (tau < 11.1) {
+        const u = lngSmooth01((tau - 10.2) / 0.9);
+        const detJt = lngSamplePolyline([
+          { x: 862, y: 760 }, { x: 862, y: 902 }, { x: 787.5, y: 902 },
+          { x: 787.5, y: 968 }, { x: 787.5, y: 1022 }
+        ], u);
+        return { pos: lngSamplePolyline(pS6Jt, u), detail: detJt, color: VIBRANT_BLUE, alpha: 1 };
+      }
+      if (tau < 12.8) {
+        const u = (tau - 11.1) / 1.7;
+        const detLng = lngSamplePolyline([{ x: 787.5, y: 1022 }, { x: 787.5, y: 1038 }, { x: 842, y: 1038 }], u);
+        return { pos: lngSamplePolyline(pS6Lng, u), detail: detLng, color: VIBRANT_BLUE, alpha: 1 };
+      }
+      // Reinicio limpio (fade-out en salida LNG -> fade-in en entrada Feed)
+      if (tau < 13.4) {
+        const a = 1 - lngClamp01((tau - 12.8) / 0.6);
+        return { pos: { x: 560, y: 937 }, detail: { x: 842, y: 1038 }, color: VIBRANT_BLUE, alpha: a };
+      }
+      const aIn = lngClamp01((tau - 13.4) / 0.6);
+      return { pos: { x: 150, y: 298 }, detail: null, color: VIBRANT_AMBER, alpha: aIn };
+    };
+
+    const cur = atTime(t);
+    const trail = [];
+    if (t < 12.8) {
+      for (let k = 1; k <= 5; k++) {
+        const tk = Math.max(0, t - k * 0.055);
+        const s = atTime(tk);
+        trail.push({ pos: s.pos, detail: s.detail, alpha: (1 - k / 6) * 0.45 * cur.alpha });
+      }
+    }
+    return { pos: cur.pos, detail: cur.detail, color: cur.color, alpha: cur.alpha, trail };
+  }
+
+  function drawTrackedParcel(x, y, color, alpha, t, scale = 1.0, showLabel = false) {
+    if (alpha <= 0.02) return;
+    const pulse = 1.0 + 0.14 * Math.sin(t * 9.0);
+    const rOuter = 8.4 * scale * pulse;
+    const rRing = 5.8 * scale;
+    ctx.save();
+    ctx.globalAlpha = alpha;
+
+    // Halo blanco exterior para contraste máximo sobre cualquier tubería
+    ctx.fillStyle = "rgba(255, 255, 255, 0.88)";
+    ctx.beginPath();
+    ctx.arc(x, y, rOuter + 1.5 * scale, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Anillo objetivo con cruceta de instrumentación
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.65 * scale;
+    ctx.beginPath();
+    ctx.arc(x, y, rRing, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.lineWidth = 1.15 * scale;
+    const tk0 = rRing + 0.6 * scale;
+    const tk1 = rOuter + 1.2 * scale;
+    [[1, 0], [-1, 0], [0, 1], [0, -1]].forEach(([dx, dy]) => {
+      ctx.beginPath();
+      ctx.moveTo(x + dx * tk0, y + dy * tk0);
+      ctx.lineTo(x + dx * tk1, y + dy * tk1);
+      ctx.stroke();
+    });
+
+    // Núcleo coloreado de la parcela
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.arc(x, y, 3.2 * scale, 0, Math.PI * 2);
+    ctx.fill();
+
+    if (showLabel) {
+      const lx = x < 200 ? x + 12 : (x > 520 ? x - 26 : x + 11);
+      const ly = y < 320 ? y + 18 : y - 10;
+      drawHaloText("P*", lx + 2.5, ly, `700 8.6px ${SERIF}`, INK, "left", "#FFFFFF", 3.8);
+    }
+    ctx.restore();
+  }
+
+  // =========================================================================
+  // KINEMATICS & THERMODYNAMIC STATE (PURE FUNCTION OF t)
+  // =========================================================================
+  function getStateAtTime(tRaw) {
+    const dur = CFG.duration;
+    const t = ((tRaw % dur) + dur) % dur;
+    const b = CFG.balanceStages;
+
+    let stage = 1;
+    let T = CFG.T_feed;
+    let P = CFG.P_feed;
+    let rho = CFG.rho_feed_60;
+    let QcRaw = b.pretreat.Qc;
+    let WcRaw = b.pretreat.Wc;
+    let impPulse = 0.25;
+    let c3Active = 0.0;
+    let mcheActive = 0.0;
+    let jtActive = 0.0;
+    let lngLevel = 0.16;
+    let loopReset = 0.0;
+
+    if (t < 1.4) {
+      stage = 1;
+      impPulse = 0.65 + 0.35 * Math.sin(t * 5.0);
+    } else if (t < 2.5) {
+      stage = 2;
+      impPulse = 0.65 + 0.35 * Math.sin((t - 1.4) * 5.5);
+    } else if (t < 4.2) {
+      // [1] = 2.6 s lands cleanly in Stage 3 (T = +35.0 °C, rho = 46 kg/m³, 0 MW)
+      stage = 3;
+      impPulse = 0.72 + 0.28 * Math.sin((t - 2.5) * 4.5);
+    } else if (t < 6.2) {
+      stage = 4;
+      const u = lngSmooth01((t - 4.2) / 1.5);
+      T = lngLerp(CFG.T_feed, CFG.T_c3, u);
+      rho = lngLerp(CFG.rho_feed_60, CFG.rho_c3_m35, u);
+      QcRaw = lngLerp(b.pretreat.Qc, b.c3.Qc, u);
+      WcRaw = lngLerp(b.pretreat.Wc, b.c3.Wc, u);
+      c3Active = 0.4 + 0.6 * u;
+      impPulse = 0.45;
+    } else if (t < 10.2) {
+      // [2] = 8.4 s lands on steady plateau (T = −155.0 °C, rho = 435 kg/m³, 108.0/145.5/253.5 MW)
+      stage = 5;
+      const u = lngSmooth01((t - 6.2) / 2.0);
+      T = lngLerp(CFG.T_c3, CFG.T_mche, u);
+      rho = lngLerp(CFG.rho_c3_m35, CFG.rho_mche_155, u);
+      QcRaw = lngLerp(b.c3.Qc, b.mche.Qc, u);
+      WcRaw = lngLerp(b.c3.Wc, b.mche.Wc, u);
+      c3Active = 0.75;
+      mcheActive = 0.35 + 0.65 * u;
+      lngLevel = lngLerp(0.18, 0.34, u);
+      impPulse = 0.40;
+    } else if (t < 12.8) {
+      // [3] = 11.4 s hero frame (T = −162.2 °C, P = 1.1 bara, rho = 450 kg/m³, 111.1/150.0/261.1 MW)
+      stage = 6;
+      const u = lngSmooth01((t - 10.2) / 0.9);
+      T = lngLerp(CFG.T_mche, CFG.T_lng, u);
+      P = lngLerp(CFG.P_feed, CFG.P_lng, u);
+      rho = lngLerp(CFG.rho_mche_155, CFG.rho_lng, u);
+      QcRaw = lngLerp(b.mche.Qc, b.jt.Qc, u);
+      WcRaw = lngLerp(b.mche.Wc, b.jt.Wc, u);
+      c3Active = 0.65;
+      mcheActive = 0.85;
+      jtActive = 0.35 + 0.65 * u;
+      lngLevel = lngLerp(0.34, 0.76, u);
+      impPulse = 0.40;
+    } else {
+      // Smooth loop closure back to Stage 1 initial state
+      const u = lngSmooth01((t - 12.8) / 1.15);
+      loopReset = u;
+      stage = u < 0.65 ? 6 : 1;
+      T = lngLerp(CFG.T_lng, CFG.T_feed, u);
+      P = lngLerp(CFG.P_lng, CFG.P_feed, u);
+      rho = lngLerp(CFG.rho_lng, CFG.rho_feed_60, u);
+      QcRaw = lngLerp(b.jt.Qc, 0.0, u);
+      WcRaw = lngLerp(b.jt.Wc, 0.0, u);
+      c3Active = (1 - u) * 0.6;
+      mcheActive = (1 - u) * 0.75;
+      jtActive = (1 - u) * 0.7;
+      lngLevel = lngLerp(0.76, 0.16, u);
+      impPulse = lngLerp(0.4, 0.65, u);
+    }
+
+    // Exact First-Law enforcement on displayed values: Q_rej = Q_c + W_comp
+    const Qc = lngRound1(QcRaw);
+    const Wc = lngRound1(WcRaw);
+    const Qr = lngRound1(Qc + Wc);
+    const compaction = rho / CFG.rho_gas_std;
+    const vRatioPct = (CFG.rho_gas_std / rho) * 100.0;
+    const stageMeta = CFG.stages[stage - 1] || CFG.stages[0];
+
+    return {
+      t,
+      stage,
+      stageLabel: stageMeta.label,
+      stageColor: stageMeta.color,
+      T,
+      P,
+      rho,
+      compaction,
+      vRatioPct,
+      Qc,
+      Wc,
+      Qr,
+      impPulse,
+      c3Active,
+      mcheActive,
+      jtActive,
+      lngLevel,
+      loopReset,
+      flowPhase: t * 52.0
+    };
+  }
+
+  // =========================================================================
+  // PROCEDURAL AUDIO HOOKS (DETERMINISTIC NOISE BUFFER VIA mulberry32)
+  // =========================================================================
+  let lngAudio = null;
+
+  function initEpisodeAudio(ac, master) {
+    const sr = ac.sampleRate;
+    const len = Math.max(sr, Math.floor(sr * 2.0));
+    const rng = mulberry32(0x4001C3);
+    const noiseBuf = ac.createBuffer(1, len, sr);
+    const data = noiseBuf.getChannelData(0);
+    for (let i = 0; i < len; i++) {
+      data[i] = (rng() * 2 - 1) * 0.85;
+    }
+
+    // Layer 1: 60 bara gas flow bed
+    const gasSrc = ac.createBufferSource();
+    gasSrc.buffer = noiseBuf;
+    gasSrc.loop = true;
+    const gasFilter = ac.createBiquadFilter();
+    gasFilter.type = "bandpass";
+    gasFilter.frequency.value = 390;
+    gasFilter.Q.value = 1.3;
+    const gasGain = ac.createGain();
+    gasGain.gain.value = 0.0001;
+    gasSrc.connect(gasFilter);
+    gasFilter.connect(gasGain);
+    gasGain.connect(master);
+    gasSrc.start(0);
+
+    // Layer 2: C3 / MR compressor hum (dual harmonic oscillators)
+    const compOsc1 = ac.createOscillator();
+    compOsc1.type = "sawtooth";
+    compOsc1.frequency.value = 58;
+    const compOsc2 = ac.createOscillator();
+    compOsc2.type = "triangle";
+    compOsc2.frequency.value = 116;
+    const compFilter = ac.createBiquadFilter();
+    compFilter.type = "lowpass";
+    compFilter.frequency.value = 190;
+    const compGain = ac.createGain();
+    compGain.gain.value = 0.0001;
+    compOsc1.connect(compFilter);
+    compOsc2.connect(compFilter);
+    compFilter.connect(compGain);
+    compGain.connect(master);
+    compOsc1.start(0);
+    compOsc2.start(0);
+
+    // Layer 3: JT cryogenic flashing hiss
+    const jtSrc = ac.createBufferSource();
+    jtSrc.buffer = noiseBuf;
+    jtSrc.loop = true;
+    const jtFilter = ac.createBiquadFilter();
+    jtFilter.type = "bandpass";
+    jtFilter.frequency.value = 3100;
+    jtFilter.Q.value = 0.85;
+    const jtGain = ac.createGain();
+    jtGain.gain.value = 0.0001;
+    jtSrc.connect(jtFilter);
+    jtFilter.connect(jtGain);
+    jtGain.connect(master);
+    jtSrc.start(0);
+
+    lngAudio = {
+      gasGain, gasFilter,
+      compGain, compFilter, compOsc1, compOsc2,
+      jtGain, jtFilter
+    };
+  }
+
+  function updateEpisodeAudio(state, ac, now) {
+    if (!lngAudio) return;
+    const quiet = paused || manualHold !== null;
+    if (quiet) {
+      lngAudio.gasGain.gain.setTargetAtTime(0.0001, now, 0.06);
+      lngAudio.compGain.gain.setTargetAtTime(0.0001, now, 0.06);
+      lngAudio.jtGain.gain.setTargetAtTime(0.0001, now, 0.06);
+      return;
+    }
+
+    const wFrac = lngClamp01(state.Wc / CFG.W_comp_total);
+    const gasLevel = 0.018 + 0.012 * (1 - state.loopReset * 0.5);
+    lngAudio.gasGain.gain.setTargetAtTime(gasLevel, now, 0.08);
+    lngAudio.gasFilter.frequency.setTargetAtTime(340 + 180 * wFrac, now, 0.12);
+
+    lngAudio.compGain.gain.setTargetAtTime(0.0008 + 0.058 * wFrac, now, 0.09);
+    lngAudio.compFilter.frequency.setTargetAtTime(160 + 260 * wFrac, now, 0.12);
+    lngAudio.compOsc1.frequency.setTargetAtTime(52 + 24 * wFrac, now, 0.12);
+    lngAudio.compOsc2.frequency.setTargetAtTime(104 + 48 * wFrac, now, 0.12);
+
+    const jtLevel = 0.0001 + 0.048 * state.jtActive;
+    lngAudio.jtGain.gain.setTargetAtTime(jtLevel, now, 0.07);
+    lngAudio.jtFilter.frequency.setTargetAtTime(2400 + 1500 * state.jtActive, now, 0.10);
+
+    // Crisp detent cues on major process transitions
+    const dId = "S" + state.stage;
+    if (soundEngine.lastDetentId !== dId && state.loopReset < 0.1) {
+      if (soundEngine.lastDetentId !== "") {
+        if (state.stage === 4) playMechanicalDetent(660, 175, 0.09);
+        else if (state.stage === 5) playMechanicalDetent(760, 195, 0.10);
+        else if (state.stage === 6) playMechanicalDetent(860, 210, 0.12);
+      }
+      soundEngine.lastDetentId = dId;
+    }
+  }
+
+  // =========================================================================
+  // BANDA 2A — ELEVATION & PFD (x = 135 .. 604, y = 260 .. 1110)
+  // =========================================================================
+    function renderMacroView(state) {
+    const flowP = state.flowPhase;
+    const rngPellet = mulberry32(0x4002B7);
+    const parcel = getParcelState(state);
+
+    // Fondo ambiental de planta industrial
+    ctx.save();
+    const backGrad = ctx.createLinearGradient(0, 260, 0, 960);
+    backGrad.addColorStop(0.0, "rgba(224, 235, 248, 0.28)");
+    backGrad.addColorStop(0.65, "rgba(245, 248, 252, 0.15)");
+    backGrad.addColorStop(1.0, "rgba(235, 240, 245, 0.35)");
+    ctx.fillStyle = backGrad;
+    ctx.fillRect(140, 262, 460, 694);
+    ctx.restore();
+
+    // Racks de tuberías y vigas estructurales en fondo
+    ctx.save();
+    ctx.strokeStyle = "rgba(165, 178, 192, 0.45)";
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(148, 536); ctx.lineTo(526, 536);
+    ctx.moveTo(148, 540); ctx.lineTo(526, 540);
+    ctx.stroke();
+    ctx.restore();
+
+    // Proyecciones sutiles hacia CORTE (A)
+    ctx.save();
+    ctx.setLineDash([4, 4]);
+    ctx.strokeStyle = "rgba(22, 24, 26, 0.30)";
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(524, 672);
+    ctx.lineTo(630, 466);
+    ctx.moveTo(524, 826);
+    ctx.lineTo(630, 1072);
+    ctx.stroke();
+    ctx.restore();
+
+    // -----------------------------------------------------------------------
+    // 1. FEED HEADER [Feed 60 bar +35 °C]
+    // -----------------------------------------------------------------------
+    const feedPts = [
+      { x: 204, y: 298 },
+      { x: 150, y: 298 },
+      { x: 150, y: 494 },
+      { x: 168, y: 494 }
+    ];
+    strokeLngPipe(feedPts, 7.8, "#D4E5F9", 4.2);
+    drawLngFlange(204, 298, 14, false);
+    drawLngFlange(168, 494, 14, false);
+    drawLngFlowBeads(feedPts, flowP, 8, 36, VIBRANT_BLUE, 1.7, 0.45);
+    drawArrow(150, 316, 150, 344, VIBRANT_BLUE, 2.2, 7.5);
+
+    drawHaloText("Feed · 60 bara · +35 °C", 148, 282, `700 13.5px ${SERIF}`, VIBRANT_BLUE, "left", "#FFFFFF", 4.5);
+
+    // -----------------------------------------------------------------------
+    // 2. PRETREATMENT: 1 AGRU -> 2 Sieves -> 3 MRU + Scrub
+    // -----------------------------------------------------------------------
+    drawLngHighlightHalo(166, 368, 58, 168, VIBRANT_AMBER, state.stage === 1 ? 1.0 : 0.0, 5);
+    drawLngColumn(166, 368, 58, 168, 12, "#FFFFFF", "#CAD2DC", "#788796", 1.8);
+
+    ctx.save();
+    lngRoundedRectPath(175, 392, 40, 122, 3);
+    ctx.fillStyle = "rgba(226, 139, 0, 0.16)";
+    ctx.fill();
+    ctx.strokeStyle = "rgba(22, 24, 26, 0.4)";
+    ctx.lineWidth = 1.0;
+    ctx.stroke();
+    for (let i = 0; i < 6; i++) {
+      const ty = 408 + i * 17;
+      ctx.beginPath();
+      ctx.moveTo(i % 2 === 0 ? 176 : 183, ty);
+      ctx.lineTo(i % 2 === 0 ? 207 : 214, ty);
+      ctx.strokeStyle = "#404852";
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+    }
+    for (let i = 0; i < 9; i++) {
+      const bx = 179 + rngPellet() * 32;
+      const by = 510 - ((rngPellet() * 112 + flowP * 0.7) % 112);
+      ctx.fillStyle = VIBRANT_AMBER;
+      ctx.globalAlpha = 0.55;
+      ctx.beginPath();
+      ctx.arc(bx, by, 1.8, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+
+    drawHaloText("1 · AGRU", 195, 344, `700 13.5px ${SERIF}`, state.stage === 1 ? VIBRANT_AMBER : INK, "center", "#FFFFFF", 3.6);
+    drawHaloText("CO₂ ≤ 50", 195, 558, `700 11.5px ${SERIF}`, INK, "center", "#FFFFFF", 3.4);
+    drawHaloText("H₂S < 4 ppmv", 195, 574, `400 10.5px ${SERIF}`, MUTED, "center", "#FFFFFF", 3.2);
+
+    const p12 = [{ x: 224, y: 394 }, { x: 262, y: 394 }];
+    strokeLngPipe(p12, 6.8, "#E3ECF7", 3.4);
+    drawLngFlange(224, 394, 12, false);
+    drawLngFlange(262, 394, 12, false);
+    drawLngFlowBeads(p12, flowP, 2, 19, VIBRANT_BLUE, 1.6, 0.42);
+    drawArrow(232, 394, 254, 394, VIBRANT_BLUE, 2.0, 6.5);
+
+    drawLngHighlightHalo(260, 374, 92, 162, VIBRANT_AMBER, state.stage === 2 ? 1.0 : 0.0, 5);
+    strokeLngPipe([{ x: 281, y: 368 }, { x: 331, y: 368 }], 5.4, "#D1D9E4", 2.8);
+    strokeLngPipe([{ x: 281, y: 530 }, { x: 331, y: 530 }], 5.4, "#D1D9E4", 2.8);
+    drawLngFlange(281, 368, 11, true);
+    drawLngFlange(331, 368, 11, true);
+    drawLngFlange(281, 530, 11, true);
+    drawLngFlange(331, 530, 11, true);
+
+    drawLngColumn(262, 376, 38, 152, 9, "#FFFFFF", "#C2CBD6", "#6F7D8E", 1.7);
+    drawLngColumn(312, 376, 38, 152, 9, "#FFFFFF", "#C0C9D4", "#6C7A8A", 1.5);
+
+    ctx.save();
+    for (let i = 0; i < 24; i++) {
+      const px = 268 + rngPellet() * 26;
+      const py = 398 + rngPellet() * 108;
+      ctx.fillStyle = i % 5 === 0 ? VIBRANT_BLUE : "#687687";
+      ctx.globalAlpha = 0.62;
+      ctx.beginPath();
+      ctx.arc(px, py, 1.7, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.setLineDash([3, 3]);
+    ctx.strokeStyle = "rgba(50, 60, 70, 0.55)";
+    ctx.lineWidth = 1.0;
+    ctx.strokeRect(318, 398, 26, 108);
+    ctx.setLineDash([]);
+    ctx.restore();
+
+    drawHaloText("ADS", 281, 519, `700 8.8px ${SERIF}`, "#333A42", "center", "#FFFFFF", 2.6);
+    drawHaloText("REG", 331, 519, `700 8.8px ${SERIF}`, "#333A42", "center", "#FFFFFF", 2.6);
+    drawHaloText("2 · Sieves", 306, 344, `700 13.5px ${SERIF}`, state.stage === 2 ? VIBRANT_AMBER : INK, "center", "#FFFFFF", 3.6);
+    drawHaloText("H₂O ≤ 0.1", 306, 558, `700 11.5px ${SERIF}`, INK, "center", "#FFFFFF", 3.4);
+    drawHaloText("ppmv (twin)", 306, 574, `400 10.5px ${SERIF}`, MUTED, "center", "#FFFFFF", 3.2);
+
+    const p23 = [{ x: 350, y: 424 }, { x: 386, y: 424 }];
+    strokeLngPipe(p23, 6.8, "#E3ECF7", 3.4);
+    drawLngFlange(350, 424, 12, false);
+    drawLngFlange(386, 424, 12, false);
+    drawLngFlowBeads(p23, flowP, 2, 18, VIBRANT_BLUE, 1.6, 0.42);
+    drawArrow(358, 424, 378, 424, VIBRANT_BLUE, 2.0, 6.5);
+
+    drawLngHighlightHalo(384, 366, 114, 170, VIBRANT_AMBER, state.stage === 3 ? 1.0 : 0.0, 5);
+    drawLngColumn(386, 412, 34, 122, 8, "#7E8A9A", "#4A5462", "#29313C", 1.7);
+    ctx.save();
+    for (let i = 0; i < 18; i++) {
+      const mx = 392 + rngPellet() * 22;
+      const my = 432 + rngPellet() * 82;
+      ctx.fillStyle = i % 3 === 0 ? VIBRANT_AMBER : "#1C2128";
+      ctx.beginPath();
+      ctx.arc(mx, my, i % 3 === 0 ? 1.9 : 1.4, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+
+    drawHaloText("C", 403, 428, `700 8.5px ${SERIF}`, "#FFFFFF", "center", "#1C2128", 2.0);
+
+    strokeLngPipe([{ x: 420, y: 428 }, { x: 446, y: 428 }], 6.2, "#E3ECF7", 3.0);
+    drawLngFlange(420, 428, 11, false);
+    drawLngFlange(446, 428, 11, false);
+
+    drawLngColumn(446, 368, 50, 166, 11, "#FFFFFF", "#C9D4E0", "#768698", 1.8);
+    ctx.save();
+    for (let i = 0; i < 5; i++) {
+      const sy = 406 + i * 21;
+      ctx.strokeStyle = "rgba(22, 24, 26, 0.45)";
+      ctx.lineWidth = 1.3;
+      ctx.beginPath();
+      ctx.moveTo(454, sy); ctx.lineTo(488, sy);
+      ctx.stroke();
+    }
+    ctx.fillStyle = "rgba(226, 139, 0, 0.28)";
+    ctx.fillRect(448, 500, 46, 18);
+    ctx.restore();
+
+    const c3CutPts = [{ x: 471, y: 534 }, { x: 471, y: 550 }, { x: 496, y: 550 }];
+    strokeLngPipe(c3CutPts, 4.6, "#FCDFA2", 2.4);
+    drawLngFlange(471, 534, 10, true);
+    drawLngFlange(496, 550, 10, false);
+    drawArrow(476, 550, 496, 550, VIBRANT_AMBER, 1.8, 5.5);
+
+    drawHaloText("► C₃ → 036", 499, 553, `700 10.5px ${SERIF}`, KINETIA_DARK, "left", "#FFFFFF", 3.4);
+    drawHaloText("C₅⁺ cut", 471, 574, `400 10px ${SERIF}`, MUTED, "center", "#FFFFFF", 3.2);
+    drawHaloText("3 · MRU+Scrub", 442, 344, `700 13px ${SERIF}`, state.stage === 3 ? VIBRANT_AMBER : INK, "center", "#FFFFFF", 3.6);
+    drawHaloText("Hg ≤ 10", 403, 558, `700 10.8px ${SERIF}`, INK, "center", "#FFFFFF", 3.4);
+    drawHaloText("ng/Nm³", 403, 574, `400 9.8px ${SERIF}`, MUTED, "center", "#FFFFFF", 3.2);
+
+    // -----------------------------------------------------------------------
+    // 3. TRANSFER PIPING
+    // -----------------------------------------------------------------------
+    const xferPts = [
+      { x: 496, y: 384 },
+      { x: 584, y: 384 },
+      { x: 584, y: 606 },
+      { x: 156, y: 606 },
+      { x: 156, y: 698 },
+      { x: 160, y: 698 }
+    ];
+    strokeLngPipe(xferPts, 7.4, "#DCE8FA", 4.0);
+    drawLngFlange(496, 384, 14, false);
+    drawLngFlange(160, 698, 12, false);
+    drawLngFlowBeads(xferPts, flowP * 1.15, 14, 52, VIBRANT_BLUE, 1.7, 0.42);
+    drawArrow(362, 606, 326, 606, VIBRANT_BLUE, 2.2, 7.5);
+
+    drawHaloText("Clean gas · 60 bara · +35 °C", 385, 596, `700 10.8px ${SERIF}`, VIBRANT_BLUE, "center", "#FFFFFF", 4.4);
+
+    // -----------------------------------------------------------------------
+    // 4. STATION 4 — TEMA AKT C₃ KETTLE CHILLERS SOBRE RACK DE ACERO REAL
+    // -----------------------------------------------------------------------
+    drawLngHighlightHalo(154, 666, 200, 190, VIBRANT_BLUE, state.c3Active * 0.9, 6);
+
+    drawHaloText("4 · C₃ Chillers", 164, 636, `700 13.5px ${SERIF}`, state.stage === 4 ? VIBRANT_BLUE : INK, "left", "#FFFFFF", 3.6);
+    drawHaloText("(+35 → −35 °C)", 259, 636, `400 11.5px ${SERIF}`, VIBRANT_BLUE, "left", "#FFFFFF", 3.4);
+
+    // Estructura metálica completa (reemplaza las 4 líneas verticales sueltas)
+    drawChillerSteelRack();
+
+    // Interconexiones HP -> MP -> LP en el claro entre viga superior y tambor inferior
+    const pHpMp = [
+      { x: 244, y: 704 }, { x: 252, y: 704 }, { x: 252, y: 732 },
+      { x: 186, y: 732 }, { x: 186, y: 760 }, { x: 198, y: 760 }
+    ];
+    strokeLngPipe(pHpMp, 5.2, "#BDD5F5", 2.6);
+    drawLngFlange(244, 704, 10, false);
+    drawLngFlange(198, 760, 10, false);
+    drawLngFlowBeads(pHpMp, flowP, 4, 30, VIBRANT_BLUE, 1.5, 0.45);
+
+    const pMpLp = [
+      { x: 292, y: 766 }, { x: 301, y: 766 }, { x: 301, y: 795 },
+      { x: 228, y: 795 }, { x: 228, y: 824 }, { x: 242, y: 824 }
+    ];
+    strokeLngPipe(pMpLp, 5.2, "#9AC0F2", 2.6);
+    drawLngFlange(292, 766, 10, false);
+    drawLngFlange(242, 824, 10, false);
+    drawLngFlowBeads(pMpLp, flowP, 4, 30, VIBRANT_BLUE, 1.5, 0.45);
+
+    // 3 etapas TEMA AKT apoyadas sobre las vigas I-beam
+    drawHiFiKettle(160, 674, 84, 40, "HP C₃", 55.4, 0, state.c3Active, flowP);
+    drawHiFiKettle(198, 738, 94, 40, "MP C₃", 69.6, 13, state.c3Active, flowP);
+    drawHiFiKettle(242, 802, 104, 42, "LP C₃", 77.0, 27, state.c3Active, flowP);
+
+    // Flechas de extracción de vapor C₃ hacia compresor (sin solapar tuberías)
+    drawArrow(215.4, 661, 215.4, 644, VIBRANT_BLUE, 2.0, 6.2);
+    drawArrow(267.6, 725, 267.6, 707, VIBRANT_BLUE, 2.0, 6.2);
+    drawArrow(319.0, 789, 319.0, 771, VIBRANT_BLUE, 2.0, 6.2);
+    drawRichMathTextHalo("Q_{C3}", 335, 782, 11, VIBRANT_BLUE, "700", "normal", "left", SERIF, "#FFFFFF", 3.4);
+
+    // Tubería transfer C₃ -> MCHE entrada inferior izquierda (432, 822)
+    const pC3Mche = [{ x: 346, y: 822 }, { x: 432, y: 822 }];
+    strokeLngPipe(pC3Mche, 7.0, "#A9CAF5", 3.6);
+    drawLngFlange(346, 822, 13, false);
+    drawLngFlowBeads(pC3Mche, flowP * 1.1, 3, 28, VIBRANT_BLUE, 1.6, 0.45);
+    drawArrow(382, 822, 422, 822, VIBRANT_BLUE, 2.4, 7.5);
+
+    // -----------------------------------------------------------------------
+    // 5. STATION 5 — MCHE SPIRAL (PARIDAD EXACTA CON CORTE (A))
+    // -----------------------------------------------------------------------
+    drawLngHighlightHalo(432, 664, 92, 170, KINETIA_DARK, state.mcheActive * 0.9, 6);
+
+    drawHaloText("5 · MCHE Spiral", 478, 636, `700 13.5px ${SERIF}`, state.stage === 5 ? KINETIA_DARK : INK, "center", "#FFFFFF", 3.6);
+    drawHaloText("Al 5083 · −35 → −155 °C", 478, 652, `400 10.5px ${SERIF}`, MUTED, "center", "#FFFFFF", 3.2);
+
+    // Pórtico elevado de soporte lateral para MCHE (detrás del Flash Drum)
+    drawRackColumn(438, 822, 956);
+    drawRackColumn(518, 822, 956);
+
+    // Salida lateral de vapor MR (detrás de la bajante LNG con paso limpio)
+    strokeLngPipe([{ x: 524, y: 816 }, { x: 556, y: 816 }], 4.0, "#C6E3DA", 2.0);
+    drawArrow(544, 816, 560, 816, KINETIA_MID, 1.5, 4.8);
+    drawHaloText("MR", 562, 819, `700 8.5px ${SERIF}`, KINETIA_DARK, "left", "#FFFFFF", 3.0);
+
+    // Dibujo compartido del MCHE Spiral (exactamente el mismo modelo que en (A))
+    drawMcheSpiralVessel(478, 664, 92, 170, state, false);
+
+    // Bajante criogénica LNG MCHE -> JT (pasa por delante del ramal MR con halo limpio)
+    const mcheJtPts = [
+      { x: 524, y: 696 },
+      { x: 538, y: 696 },
+      { x: 538, y: 846 },
+      { x: 478, y: 846 },
+      { x: 478, y: 858 }
+    ];
+    ctx.save();
+    ctx.strokeStyle = "#FFFFFF";
+    ctx.lineWidth = 9.0;
+    ctx.beginPath();
+    ctx.moveTo(538, 804); ctx.lineTo(538, 828);
+    ctx.stroke();
+    ctx.restore();
+    strokeLngPipe(mcheJtPts, 6.4, "#8AB7F0", 3.4);
+    drawLngFlange(478, 858, 11, true);
+    drawLngFlowBeads(mcheJtPts, flowP * 1.1, 6, 40, VIBRANT_BLUE, 1.5, 0.45);
+
+    // -----------------------------------------------------------------------
+    // 6. STATION 6 — JT VALVE & FLASH DRUM (−162.2 °C)
+    // -----------------------------------------------------------------------
+    ctx.save();
+    const jtCol = state.stage === 6 ? VIBRANT_BLUE : "#9AA8B8";
+    ctx.fillStyle = jtCol;
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(464, 858); ctx.lineTo(492, 858); ctx.lineTo(478, 870); ctx.closePath();
+    ctx.moveTo(464, 882); ctx.lineTo(492, 882); ctx.lineTo(478, 870); ctx.closePath();
+    ctx.fill(); ctx.stroke();
+
+    ctx.beginPath();
+    ctx.moveTo(478, 870); ctx.lineTo(458, 870);
+    ctx.stroke();
+    ctx.fillStyle = "#404852";
+    ctx.beginPath();
+    ctx.arc(455, 870, 4.2, 0, Math.PI * 2);
+    ctx.fill(); ctx.stroke();
+    ctx.restore();
+
+    drawArrow(478, 882, 478, 900, VIBRANT_BLUE, 2.2, 6.5);
+
+    drawHaloText("6 · JT ▼", 500, 864, `700 11px ${SERIF}`, state.stage === 6 ? VIBRANT_BLUE : INK, "left", "#FFFFFF", 3.4);
+    drawHaloText("60 → 1.1 bara", 500, 877, `400 10px ${SERIF}`, INK, "left", "#FFFFFF", 3.2);
+    drawHaloText("−162.2 °C", 500, 890, `700 10.5px ${SERIF}`, VIBRANT_BLUE, "left", "#FFFFFF", 3.4);
+
+    drawLngHighlightHalo(434, 898, 88, 52, VIBRANT_BLUE, state.jtActive * 0.9, 4);
+    drawLngColumn(434, 900, 88, 48, 14, "#FFFFFF", "#CAD2DC", "#788796", 1.8);
+
+    ctx.save();
+    lngRoundedRectPath(435, 901, 86, 46, 13);
+    ctx.clip();
+    const fillH = 46 * (0.28 + 0.42 * state.lngLevel);
+    const lngGrad = ctx.createLinearGradient(0, 947 - fillH, 0, 947);
+    lngGrad.addColorStop(0.0, "#4B8CE6");
+    lngGrad.addColorStop(1.0, "#123E84");
+    ctx.fillStyle = lngGrad;
+    ctx.fillRect(435, 947 - fillH, 86, fillH);
+    ctx.restore();
+
+    drawHaloText(
+      "Flash", 478, 929, `700 10px ${SERIF}`,
+      state.lngLevel > 0.45 ? "#FFFFFF" : INK, "center",
+      state.lngLevel > 0.45 ? "#123E84" : "#FFFFFF", 2.8
+    );
+
+    strokeLngPipe([{ x: 522, y: 911 }, { x: 560, y: 911 }], 4.0, "#EEF2F7", 2.0);
+    drawLngFlange(522, 911, 10, false);
+    drawArrow(536, 911, 560, 911, MUTED, 1.6, 5.5);
+
+    strokeLngPipe([{ x: 522, y: 937 }, { x: 560, y: 937 }], 5.0, VIBRANT_BLUE, 2.6);
+    drawLngFlange(522, 937, 11, false);
+    drawArrow(534, 937, 560, 937, VIBRANT_BLUE, 1.9, 6.0);
+
+    drawHaloText("BOG", 564, 915, `700 10px ${SERIF}`, MUTED, "left", "#FFFFFF", 3.2);
+    drawHaloText("LNG", 564, 941, `700 10px ${SERIF}`, VIBRANT_BLUE, "left", "#FFFFFF", 3.2);
+
+    // Cimentación y base de concreto
+    drawHatchPolygon(
+      [
+        { x: 142, y: 956 },
+        { x: 598, y: 956 },
+        { x: 598, y: 970 },
+        { x: 142, y: 970 }
+      ],
+      HATCH_BG, HATCH_LINE, 11, 1.1, INK, 1.5
+    );
+    ctx.save();
+    ctx.fillStyle = "#5A6472";
+    ctx.fillRect(448, 948, 8, 8);
+    ctx.fillRect(500, 948, 8, 8);
+    ctx.restore();
+
+    // Silueta humana de escala 1.8 m
+    ctx.save();
+    const hx = 382, hy = 956;
+    ctx.fillStyle = "#2D343E";
+    ctx.fillRect(hx - 4.5, hy - 22, 3.6, 22);
+    ctx.fillRect(hx + 1.0, hy - 22, 3.6, 22);
+    lngRoundedRectPath(hx - 6.5, hy - 42, 13, 21, 3);
+    ctx.fill();
+    ctx.fillRect(hx - 9.0, hy - 40, 2.5, 16);
+    ctx.fillRect(hx + 6.5, hy - 40, 2.5, 16);
+    ctx.beginPath();
+    ctx.arc(hx, hy - 48, 4.6, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = VIBRANT_AMBER;
+    ctx.beginPath();
+    ctx.arc(hx, hy - 49.5, 5.1, Math.PI, 0, false);
+    ctx.fill();
+
+    ctx.strokeStyle = MUTED;
+    ctx.lineWidth = 1.0;
+    ctx.beginPath();
+    ctx.moveTo(hx - 14, hy - 54); ctx.lineTo(hx - 14, hy);
+    ctx.moveTo(hx - 18, hy - 54); ctx.lineTo(hx - 10, hy - 54);
+    ctx.moveTo(hx - 18, hy);      ctx.lineTo(hx - 10, hy);
+    ctx.stroke();
+
+    drawHaloText("1.8 m", hx - 20, hy - 24, `700 9.6px ${SERIF}`, MUTED, "right", "#FFFFFF", 3.2);
+    drawHaloText("escala 1.8 m · ref. skid/valve only (not full commercial MCHE height)", 370, 988, `italic 9.8px ${SERIF}`, MUTED, "center", "#FFFFFF", 3.2);
+    ctx.restore();
+
+    // -----------------------------------------------------------------------
+    // 7. BOTTOM VOLUMETRIC COMPARISON STRIP
+    // -----------------------------------------------------------------------
+    ctx.save();
+    // Contenedor externo sin fondo (solo contorno sutil)
+    lngRoundedRectPath(142, 1006, 456, 88, 6);
+    ctx.lineWidth = 1.2;
+    ctx.strokeStyle = "#CFD5DC";
+    ctx.stroke();
+
+    // 600 m³ gas
+    ctx.save();
+    ctx.setLineDash([4, 3]);
+    ctx.fillStyle = "#ECEFF3";
+    ctx.strokeStyle = "#555A60";
+    ctx.lineWidth = 1.3;
+    ctx.fillRect(169, 1018, 62, 42);
+    ctx.strokeRect(169, 1018, 62, 42);
+    ctx.setLineDash([]);
+    ctx.restore();
+
+    drawHaloText("600 m³", 200, 1043, `700 11px ${SERIF}`, "#16181A", "center", "#FFFFFF", 3.0);
+    drawHaloText("600 m³ gas", 200, 1074, `700 11px ${SERIF}`, "#16181A", "center", "#FFFFFF", 3.2);
+    drawHaloText("1 bara · 0.75 kg/m³", 200, 1087, `400 9.5px ${SERIF}`, MUTED, "center", "#FFFFFF", 3.0);
+    drawHaloText("vs", 252, 1044, `italic 11px ${SERIF}`, MUTED, "center", "#FFFFFF", 3.0);
+
+    // 2.5 CNG
+    ctx.save();
+    lngRoundedRectPath(286, 1028, 42, 26, 7);
+    ctx.fillStyle = "#D8DFE6";
+    ctx.fill();
+    ctx.lineWidth = 1.6;
+    ctx.strokeStyle = KINETIA_DARK;
+    ctx.stroke();
+    ctx.restore();
+
+    drawHaloText("2.5", 307, 1045, `700 10px ${SERIF}`, KINETIA_DARK, "center", "#FFFFFF", 2.8);
+    drawHaloText("2.5 CNG", 307, 1074, `700 11px ${SERIF}`, KINETIA_DARK, "center", "#FFFFFF", 3.2);
+    drawHaloText("200 bara", 307, 1087, `400 9.5px ${SERIF}`, MUTED, "center", "#FFFFFF", 3.0);
+    drawHaloText("vs", 352, 1044, `italic 11px ${SERIF}`, MUTED, "center", "#FFFFFF", 3.0);
+
+    // 1 LNG
+    ctx.save();
+    const lx = 392, ly = 1034;
+    if (state.stage === 6) {
+      ctx.strokeStyle = VIBRANT_BLUE;
+      ctx.globalAlpha = 0.45;
+      ctx.lineWidth = 2.0;
+      ctx.strokeRect(lx - 4, ly - 9, 30, 34);
+      ctx.globalAlpha = 1.0;
+    }
+    ctx.fillStyle = VIBRANT_BLUE;
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.4;
+    ctx.fillRect(lx, ly, 20, 20);
+    ctx.strokeRect(lx, ly, 20, 20);
+    ctx.fillStyle = "#5F9AE8";
+    ctx.beginPath();
+    ctx.moveTo(lx, ly); ctx.lineTo(lx + 6, ly - 5); ctx.lineTo(lx + 26, ly - 5); ctx.lineTo(lx + 20, ly); ctx.closePath();
+    ctx.fill(); ctx.stroke();
+    ctx.fillStyle = "#174B94";
+    ctx.beginPath();
+    ctx.moveTo(lx + 20, ly); ctx.lineTo(lx + 26, ly - 5); ctx.lineTo(lx + 26, ly + 15); ctx.lineTo(lx + 20, ly + 20); ctx.closePath();
+    ctx.fill(); ctx.stroke();
+    ctx.restore();
+
+    drawHaloText("1", lx + 10, ly + 14, `700 10.5px ${SERIF}`, "#FFFFFF", "center", "#174B94", 2.2);
+    drawHaloText("1 LNG", 404, 1074, `700 11px ${SERIF}`, VIBRANT_BLUE, "center", "#FFFFFF", 3.2);
+    drawHaloText("−162.2 °C", 404, 1087, `400 9.5px ${SERIF}`, MUTED, "center", "#FFFFFF", 3.0);
+
+    drawArrow(440, 1044, 469, 1044, VIBRANT_BLUE, 2.2, 7.0);
+
+    // Ícono de tanque sin caja blanca alrededor de LAB-035-01
+    ctx.save();
+    ctx.fillStyle = "#E1E7EC";
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.arc(532, 1034, 14, Math.PI, 0, false);
+    ctx.lineTo(546, 1048); ctx.lineTo(518, 1048); ctx.closePath();
+    ctx.fill(); ctx.stroke();
+    ctx.fillStyle = VIBRANT_BLUE;
+    ctx.fillRect(522, 1037, 20, 10);
+    ctx.restore();
+
+    drawHaloText("► LAB-035-01", 532, 1066, `700 10.5px ${SERIF}`, KINETIA_DARK, "center", "#FFFFFF", 3.2);
+    drawHaloText("full-cont. tank", 532, 1079, `400 9.0px ${SERIF}`, MUTED, "center", "#FFFFFF", 3.0);
+
+    ctx.restore();
+
+    // -----------------------------------------------------------------------
+    // 8. ESTELA Y RETÍCULA DE LA PARCELA TRAZADA (siempre encima del PFD)
+    // -----------------------------------------------------------------------
+    parcel.trail.forEach(tr => {
+      ctx.save();
+      ctx.globalAlpha = tr.alpha;
+      ctx.fillStyle = parcel.color;
+      ctx.beginPath();
+      ctx.arc(tr.pos.x, tr.pos.y, 3.0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    });
+    drawTrackedParcel(parcel.pos.x, parcel.pos.y, parcel.color, parcel.alpha, state.t, 1.0, true);
+  }
+
+
+
+  // =========================================================================
+  // BANDA 2B — LIVE READINGS (y = 294..438) & CORTE (A) (630, 450, 315×640)
+  // =========================================================================
+   function renderDetailCutaway(state) {
+    const L = CFG.layout;
+    const rng = mulberry32(0x4003D9);
+    const parcel = getParcelState(state);
+
+    // A. LECTURAS EN VIVO (x = 634 .. 942)
+    const compLabel = state.stage === 6 && state.rho >= 449.5
+      ? "(600:1 vs gas)"
+      : `(${Math.round(state.compaction)}:1 vs gas)`;
+    drawHaloText(`T = ${lngFmtTemp(state.T)} °C`, L.readX, 328, `700 36px ${SERIF}`, state.T < 0 ? VIBRANT_BLUE : INK, "left", "#FFFFFF", 5.0);
+    drawHaloText(state.stageLabel, L.readX, 368, `700 21px ${SERIF}`, state.stageColor, "left", "#FFFFFF", 4.0);
+    drawHaloText(`ρ = ${Math.round(state.rho)} kg/m³`, L.readX, 400, `400 20px ${SERIF}`, INK, "left", "#FFFFFF", 3.8);
+    drawHaloText(compLabel, L.readX, 428, `400 18px ${SERIF}`, MUTED, "left", "#FFFFFF", 3.6);
+
+    // B. MARCO RECTANGULAR (A) (630, 450, 315 × 640)
+    const bx = L.cutX, by = L.cutY, bw = L.cutW, bh = L.cutH;
+    ctx.save();
+    ctx.fillStyle = "#FAFAF8";
+    ctx.fillRect(bx, by, bw, bh);
+
+    ctx.save();
+    ctx.globalAlpha = 0.035;
+    drawKinetiaIsotype(bx + bw * 0.5, by + bh * 0.5, 92, KINETIA_DARK);
+    ctx.restore();
+
+    ctx.lineWidth = 2.0;
+    ctx.strokeStyle = INK;
+    ctx.strokeRect(bx, by, bw, bh);
+    ctx.restore();
+
+    drawHaloText("(A)", bx + 24, by + 40, `700 22px ${SERIF}`, INK, "left", "#FFFFFF", 4.0);
+    drawHaloText("Al 5083 Spiral Core", bx + bw - 24, by + 38, `italic 11.5px ${SERIF}`, MUTED, "right", "#FFFFFF", 3.2);
+
+    const cxA = bx + bw * 0.5; // 787.5
+
+    // NIVEL 1 — BARRERA DE PUREZA
+    ctx.save();
+    drawHaloText("1 · Impurity Guard Barrier", 654, 512, `700 11.5px ${SERIF}`, KINETIA_DARK, "left", "#FFFFFF", 3.4);
+
+    ctx.fillStyle = `rgba(226, 139, 0, ${0.09 + 0.12 * state.impPulse})`;
+    ctx.fillRect(664, 518, 247, 40);
+
+    const impTags = ["CO₂", "H₂O", "Hg", "C₅⁺"];
+    for (let i = 0; i < 4; i++) {
+      const tx = 696 + i * 61;
+      const bounce = Math.abs(Math.sin(state.t * (2.6 + i * 0.55) + i * 1.4)) * 12;
+      const ty = 547 - bounce * (0.45 + 0.55 * state.impPulse);
+
+      ctx.fillStyle = VIBRANT_AMBER;
+      ctx.globalAlpha = 0.25 + 0.25 * state.impPulse;
+      ctx.beginPath();
+      ctx.arc(tx, ty, 12.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.globalAlpha = 1.0;
+
+      ctx.fillStyle = "#FFFFFF";
+      ctx.strokeStyle = VIBRANT_AMBER;
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.arc(tx, ty, 10.5, 0, Math.PI * 2);
+      ctx.fill(); ctx.stroke();
+
+      ctx.fillStyle = INK;
+      ctx.font = `700 8.8px ${SERIF}`;
+      ctx.textAlign = "center";
+      ctx.fillText(impTags[i], tx, ty + 3);
+    }
+
+    for (let k = 0; k < 14; k++) {
+      const sx = 672 + rng() * 231;
+      const sy = 553 - rng() * 11;
+      ctx.fillStyle = VIBRANT_AMBER;
+      ctx.globalAlpha = 0.6 + 0.35 * rng();
+      ctx.beginPath();
+      ctx.arc(sx, sy, 1.9, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1.0;
+
+    drawHatchPolygon(
+      [{ x: 664, y: 558 }, { x: 911, y: 558 }, { x: 911, y: 576 }, { x: 664, y: 576 }],
+      "#D8DFE6", "#99A5B4", 9, 1.1, INK, 1.6
+    );
+    for (let xSlot = 682; xSlot <= 896; xSlot += 24) {
+      ctx.fillStyle = "#FAFAF8";
+      ctx.fillRect(xSlot, 559, 4, 16);
+    }
+
+    ctx.fillStyle = "rgba(27, 102, 216, 0.08)";
+    ctx.fillRect(664, 577, 247, 30);
+    for (let d = 0; d < 9; d++) {
+      const dx = 682 + d * 26;
+      const dy = 581 + ((state.flowPhase * 0.45 + d * 9) % 21);
+      ctx.fillStyle = VIBRANT_BLUE;
+      ctx.globalAlpha = 0.55;
+      ctx.beginPath();
+      ctx.arc(dx, dy, 1.7, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1.0;
+    drawHaloText("blocks dry ice · hydrates · Hg attack on Al", cxA, 616, `italic 9.8px ${SERIF}`, MUTED, "center", "#FFFFFF", 3.2);
+    ctx.restore();
+
+    // NIVEL 2 — MCHE SPIRAL DETALLADO (idéntica silueta y componentes que vista macro)
+    ctx.save();
+    drawHaloText("2 · Al 5083 SWHE (−35 → −155 °C)", 646, 632, `700 11.5px ${SERIF}`, INK, "left", "#FFFFFF", 3.4);
+
+    // Salida lateral MR vapor (debajo de la bajante LNG)
+    strokeLngPipe([{ x: 854, y: 864 }, { x: 874, y: 864 }], 4.4, "#C6E3DA", 2.2);
+    drawArrow(866, 864, 878, 864, KINETIA_MID, 1.6, 4.8);
+
+    // Vasija compartida en modo detallado (cx=780, w=136, yTop=642, h=250 -> H/W=1.84)
+    const dm = drawMcheSpiralVessel(780, 642, 136, 250, state, true);
+
+    // Bajante criogénica LNG (con paso limpio por delante del ramal MR) conectando a válvula JT
+    const detDownPts = [
+      { x: dm.nzR, y: dm.yLngOut },
+      { x: 862, y: dm.yLngOut },
+      { x: 862, y: 902 },
+      { x: cxA, y: 902 },
+      { x: cxA, y: 947 }
+    ];
+    ctx.save();
+    ctx.strokeStyle = "#FAFAF8";
+    ctx.lineWidth = 9.0;
+    ctx.beginPath();
+    ctx.moveTo(862, 854); ctx.lineTo(862, 876);
+    ctx.stroke();
+    ctx.restore();
+    strokeLngPipe(detDownPts, 6.2, "#8AB7F0", 3.2);
+    drawLngFlange(cxA, 912, 14, true);
+
+    // Cotas periféricas limpias (verificadas dentro de x=630..945)
+    drawLngLeader(dm.nzL - 2, dm.yMrIn, 686, dm.yMrIn, KINETIA_DARK);
+    drawHaloText("MR in", 644, dm.yMrIn + 3, `700 9.0px ${SERIF}`, KINETIA_DARK, "left", "#FFFFFF", 3.4);
+
+    drawLngLeader(dm.xL - 5, 740, 688, 740, INK);
+    drawHaloText("Al 5083", 644, 738, `700 9.2px ${SERIF}`, INK, "left", "#FFFFFF", 3.4);
+    drawHaloText("cladding", 644, 750, `400 8.8px ${SERIF}`, MUTED, "left", "#FFFFFF", 3.2);
+
+    drawLngLeader(dm.nzL - 2, dm.yNgIn, 684, dm.yNgIn, VIBRANT_BLUE);
+    drawHaloText("NG in", 644, dm.yNgIn - 8, `700 9.1px ${SERIF}`, VIBRANT_BLUE, "left", "#FFFFFF", 3.4);
+    drawHaloText("−35 °C", 644, dm.yNgIn + 3, `400 8.8px ${SERIF}`, VIBRANT_BLUE, "left", "#FFFFFF", 3.2);
+    drawHaloText("↑ 60 b", 644, dm.yNgIn + 14, `400 8.8px ${SERIF}`, VIBRANT_BLUE, "left", "#FFFFFF", 3.2);
+
+    drawHaloText("−155°C", 872, 678, `700 9.2px ${SERIF}`, VIBRANT_BLUE, "left", "#FFFFFF", 3.4);
+    drawHaloText("LNG ↓", 872, 690, `400 8.8px ${SERIF}`, VIBRANT_BLUE, "left", "#FFFFFF", 3.2);
+
+    drawLngLeader(dm.xR + 2, 765, 870, 765, KINETIA_DARK);
+    drawHaloText("Dist. tray", 872, 768, `700 8.9px ${SERIF}`, KINETIA_DARK, "left", "#FFFFFF", 3.4);
+
+    drawHaloText("MR ↓", 872, 814, `700 8.9px ${SERIF}`, KINETIA_MID, "left", "#FFFFFF", 3.2);
+    drawHaloText("evap.", 872, 825, `400 8.6px ${SERIF}`, MUTED, "left", "#FFFFFF", 3.2);
+
+    drawHaloText("MR vap.", 872, 864, `700 8.9px ${SERIF}`, KINETIA_DARK, "left", "#FFFFFF", 3.4);
+    drawHaloText("−35 °C", 872, 875, `400 8.6px ${SERIF}`, MUTED, "left", "#FFFFFF", 3.2);
+    ctx.restore();
+
+    // NIVEL 3 — VÁLVULA JT Y TANQUE FLASH
+    ctx.save();
+    drawHaloText("3 · JT Expansion (60 → 1.1 bara)", 654, 926, `700 11.5px ${SERIF}`, INK, "left", "#FFFFFF", 3.4);
+
+    const throatHalf = 6.5;
+    drawHatchPolygon(
+      [{ x: 740, y: 947 }, { x: cxA - throatHalf, y: 947 }, { x: cxA - throatHalf, y: 975 }, { x: 740, y: 975 }],
+      "#D4DCE5", "#929FB0", 7, 1.0, INK, 1.5
+    );
+    drawHatchPolygon(
+      [{ x: cxA + throatHalf, y: 947 }, { x: 835, y: 947 }, { x: 835, y: 975 }, { x: cxA + throatHalf, y: 975 }],
+      "#D4DCE5", "#929FB0", 7, 1.0, INK, 1.5
+    );
+
+    const plugLift = 5.0 * (0.35 + 0.65 * state.jtActive);
+    const plugTipY = 968 - plugLift;
+    const stemGrad = ctx.createLinearGradient(cxA - 3.5, 0, cxA + 3.5, 0);
+    stemGrad.addColorStop(0.0, "#5A6574");
+    stemGrad.addColorStop(0.5, "#FFFFFF");
+    stemGrad.addColorStop(1.0, "#3A4452");
+    ctx.fillStyle = stemGrad;
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.3;
+    ctx.fillRect(cxA - 3.2, 932 - plugLift * 0.4, 6.4, plugTipY - 16 - (932 - plugLift * 0.4));
+    ctx.strokeRect(cxA - 3.2, 932 - plugLift * 0.4, 6.4, plugTipY - 16 - (932 - plugLift * 0.4));
+
+    ctx.beginPath();
+    ctx.moveTo(cxA - 10, plugTipY - 16);
+    ctx.lineTo(cxA + 10, plugTipY - 16);
+    ctx.lineTo(cxA, plugTipY);
+    ctx.closePath();
+    ctx.fillStyle = "#465262";
+    ctx.fill(); ctx.stroke();
+
+    drawMovingJoint(cxA, 932 - plugLift * 0.4, 3.6, state.stage === 6 ? VIBRANT_BLUE : INK);
+
+    ctx.fillStyle = "#2D343E";
+    ctx.fillRect(754, 941, 66, 6);
+    ctx.strokeRect(754, 941, 66, 6);
+
+    drawLngLeader(740, 954, 712, 952, INK);
+    drawHaloText("60 bara", 658, 955, `700 9.6px ${SERIF}`, INK, "left", "#FFFFFF", 3.2);
+
+    drawLngLeader(835, 962, 858, 962, VIBRANT_BLUE);
+    drawHaloText("1.1 bara", 862, 965, `700 9.6px ${SERIF}`, VIBRANT_BLUE, "left", "#FFFFFF", 3.2);
+
+    const sprayAlpha = 0.24 + 0.56 * state.jtActive;
+    const spGrad = ctx.createLinearGradient(cxA, 975, cxA, 1022);
+    spGrad.addColorStop(0.0, `rgba(255, 255, 255, ${0.95 * sprayAlpha})`);
+    spGrad.addColorStop(0.35, `rgba(90, 165, 245, ${0.72 * sprayAlpha})`);
+    spGrad.addColorStop(1.0, `rgba(25, 95, 195, ${0.22 * sprayAlpha})`);
+    ctx.fillStyle = spGrad;
+    ctx.beginPath();
+    ctx.moveTo(cxA - 6, 975);
+    ctx.lineTo(cxA + 6, 975);
+    ctx.lineTo(cxA + 62, 1022);
+    ctx.lineTo(cxA - 62, 1022);
+    ctx.closePath();
+    ctx.fill();
+
+    const nDrops = 16;
+    for (let d = 0; d < nDrops; d++) {
+      const fracY = ((state.t * 2.1 + d / nDrops) % 1);
+      const spread = (rng() * 2 - 1) * (5 + fracY * 52);
+      const px = cxA + spread;
+      const py = 976 + fracY * 44;
+      ctx.fillStyle = d % 3 === 0 ? "#FFFFFF" : VIBRANT_BLUE;
+      ctx.globalAlpha = (1 - fracY * 0.45) * sprayAlpha;
+      ctx.beginPath();
+      ctx.arc(px, py, d % 3 === 0 ? 1.8 : 2.3, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1.0;
+
+    drawHaloText("−162.2 °C", 854, 1004, `700 11.2px ${SERIF}`, VIBRANT_BLUE, "left", "#FFFFFF", 3.6);
+
+    lngRoundedRectPath(674, 1014, 227, 46, 8);
+    ctx.fillStyle = "#EDF2F7";
+    ctx.fill();
+
+    ctx.save();
+    lngRoundedRectPath(675, 1015, 225, 44, 7);
+    ctx.clip();
+    const pFillH = 44 * state.lngLevel;
+    const poolTop = 1059 - pFillH;
+    const pGrad = ctx.createLinearGradient(0, poolTop, 0, 1059);
+    pGrad.addColorStop(0.0, "#4689E3");
+    pGrad.addColorStop(1.0, "#123E84");
+    ctx.fillStyle = pGrad;
+    ctx.beginPath();
+    ctx.moveTo(675, 1059);
+    for (let xw = 675; xw <= 900; xw += 15) {
+      const wave = Math.sin((xw - 675) * 0.09 + state.t * 4.2) * (1.2 + state.jtActive * 1.4);
+      ctx.lineTo(xw, poolTop + wave);
+    }
+    ctx.lineTo(900, 1059);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+
+    lngRoundedRectPath(674, 1014, 227, 46, 8);
+    ctx.lineWidth = 1.8;
+    ctx.strokeStyle = INK;
+    ctx.stroke();
+
+    drawHaloText(
+      "LNG · ρ = 450 kg/m³", cxA, 1044, `700 10.8px ${SERIF}`,
+      state.lngLevel > 0.45 ? "#FFFFFF" : INK, "center",
+      state.lngLevel > 0.45 ? "#123E84" : "#FFFFFF", 2.8
+    );
+
+    drawArrow(686, 1010, 686, 982, MUTED, 1.5, 5.5);
+    drawHaloText("BOG", 686, 976, `700 9.0px ${SERIF}`, MUTED, "center", "#FFFFFF", 3.2);
+    ctx.restore();
+
+    // Espejo de la parcela trazada dentro de (A) mientras atraviesa MCHE o JT
+    if (parcel.detail) {
+      parcel.trail.forEach(tr => {
+        if (!tr.detail) return;
+        ctx.save();
+        ctx.globalAlpha = tr.alpha;
+        ctx.fillStyle = parcel.color;
+        ctx.beginPath();
+        ctx.arc(tr.detail.x, tr.detail.y, 2.8, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      });
+      drawTrackedParcel(parcel.detail.x, parcel.detail.y, parcel.color, parcel.alpha, state.t, 0.92, true);
+    }
+  }
+
+
+
+  // =========================================================================
+  // BANDA 3 — LIVE EQUATIONS (y = 1185, 1245; true typographic subscripts)
+  // =========================================================================
+ // === PATCH 7: reemplazar funcion renderLiveEquations(state) (Banda 3, sin caja ni divisor) ===
+  function renderLiveEquations(state) {
+    const L = CFG.layout;
+    const tCol = state.T < 0 ? VIBRANT_BLUE : INK;
+    const rCol = state.rho >= 200 ? VIBRANT_BLUE : INK;
+    const vCol = state.vRatioPct <= 0.5 ? VIBRANT_BLUE : INK;
+    const compStr = state.stage === 6 && state.rho >= 449.5 ? "600:1" : `${Math.round(state.compaction)}:1`;
+
+    // Linea 1: T = −162.2 °C  |  ρ = 450 kg/m³ (600:1)  |  V/V₀ = 0.17%
+    drawFittedRichCenteredHalo(
+      [
+        { text: "T = ", color: INK, weight: "400" },
+        { text: `${lngFmtTemp(state.T)} °C`, color: tCol, weight: "700" },
+        { text: "   |   ", color: MUTED, weight: "400" },
+        { text: "ρ = ", color: INK, weight: "400" },
+        { text: `${Math.round(state.rho)} kg/m³`, color: rCol, weight: "700" },
+        { text: ` (${compStr})`, color: MUTED, weight: "400" },
+        { text: "   |   ", color: MUTED, weight: "400" },
+        { text: "V/V_{0} = ", color: INK, weight: "400" },
+        { text: `${state.vRatioPct.toFixed(2)}%`, color: vCol, weight: "700" }
+      ],
+      L.eqY1, 34, 20, SAFE_W - 12, "#FFFFFF", 5.0
+    );
+
+    // Linea 2: Q_c = 111.1 MW  +  W_comp = 150.0 MW  →  Q_rej = 261.1 MW
+    drawFittedRichCenteredHalo(
+      [
+        { text: `Q_{c} = ${state.Qc.toFixed(1)} MW`, color: VIBRANT_BLUE, weight: "700" },
+        { text: "   +   ", color: INK, weight: "400" },
+        { text: `W_{comp} = ${state.Wc.toFixed(1)} MW`, color: KINETIA_DARK, weight: "700" },
+        { text: "   →   ", color: INK, weight: "400" },
+        { text: `Q_{rej} = ${state.Qr.toFixed(1)} MW`, color: VIBRANT_RED, weight: "700" }
+      ],
+      L.eqY2, 34, 20, SAFE_W - 12, "#FFFFFF", 5.0
+    );
+  }
+
+  // =========================================================================
+  // BANDA 4 — TELEMETRY PANELS (Gauge +40 -> −170 °C & 3-Bar Balance 0..300 MW)
+  // =========================================================================
+  // === PATCH C: reemplazar completamente renderTelemetryPanel(state) (incluye datos PR+Peneloux CH₄) ===
+  const CH4_TV_DATA = {
+    // Pure CH4 saturation dome — Peng-Robinson + Peneloux shift c = +0.00026 m³/kg
+    domeLiq: [
+      [-175, 0.00227], [-170, 0.00230], [-165, 0.00234], [-160.6, 0.00237],
+      [-155, 0.00242], [-145, 0.00252], [-135, 0.00264], [-125, 0.00280],
+      [-115, 0.00301], [-105, 0.00332], [-97, 0.00371],  [-91, 0.00417],
+      [-87, 0.00470],  [-84.5, 0.00529], [-83.2, 0.00589], [-82.59, 0.00686]
+    ],
+    domeVap: [
+      [-175, 1.76010], [-170, 1.10088], [-165, 0.72117], [-160.6, 0.51342],
+      [-155, 0.34577], [-145, 0.18546], [-135, 0.10777], [-125, 0.06622],
+      [-115, 0.04218], [-105, 0.02728], [-97, 0.01908],  [-91, 0.01423],
+      [-87, 0.01130],  [-84.5, 0.00937], [-83.2, 0.00813], [-82.59, 0.00686]
+    ],
+    iso60: [
+      [-175, 0.00225], [-165, 0.00231], [-155, 0.00238], [-145, 0.00247],
+      [-135, 0.00257], [-125, 0.00270], [-115, 0.00286], [-105, 0.00309],
+      [-95, 0.00341],  [-85, 0.00400],  [-75, 0.00573],  [-65, 0.00952],
+      [-55, 0.01188],  [-45, 0.01373],  [-35, 0.01533],  [-20, 0.01747],
+      [0, 0.02004],    [20, 0.02242],   [35, 0.02412],   [40, 0.02467]
+    ],
+    iso11: [
+      [-175, 0.00227], [-168, 0.00232], [-160.57, 0.00237], [-160.57, 0.5121],
+      [-150, 0.5642],  [-130, 0.6618],  [-100, 0.8065],     [-60, 0.9978],
+      [-20, 1.1881],   [20, 1.3779],    [40, 1.4727]
+    ],
+    cp:       { T: -82.59, v: 0.00686 },
+    tSat11:   -160.57,
+    feedPt:   { T: 35.0,   v: 0.02412 },
+    c3Pt:     { T: -35.0,  v: 0.01533 },
+    mchePt:   { T: -155.0, v: 0.00238 },
+    lngPt:    { T: -162.2, v: 0.00236 },
+    gasRefPt: { T: 15.0,   v: 1.0 / CFG.rho_gas_std }
+  };
+
+  function lngSampleIso60V(tempC) {
+    const arr = CH4_TV_DATA.iso60;
+    if (tempC <= arr[0][0]) return arr[0][1];
+    const last = arr[arr.length - 1];
+    if (tempC >= last[0]) return last[1];
+    for (let i = 0; i < arr.length - 1; i++) {
+      const [t0, v0] = arr[i];
+      const [t1, v1] = arr[i + 1];
+      if (tempC >= t0 && tempC <= t1) {
+        const u = (tempC - t0) / (t1 - t0);
+        // Interpolación lineal en log10(v) para adherirse exactamente a la curva trazada
+        return Math.pow(10, lngLerp(Math.log10(v0), Math.log10(v1), u));
+      }
+    }
+    return arr[0][1];
+  }
+
+  function lngGetStageStack(liveVal, c3Cap, mcheCap, totCap, loopReset) {
+    if (loopReset > 0.0) {
+      const f = totCap > 0 ? lngClamp01(liveVal / totCap) : 0;
+      return [c3Cap * f, (mcheCap - c3Cap) * f, (totCap - mcheCap) * f];
+    }
+    const sC3 = Math.min(Math.max(0, liveVal), c3Cap);
+    const sMche = Math.min(Math.max(0, liveVal - c3Cap), Math.max(0, mcheCap - c3Cap));
+    const sJt = Math.min(Math.max(0, liveVal - mcheCap), Math.max(0, totCap - mcheCap));
+    return [sC3, sMche, sJt];
+  }
+
+  function renderTelemetryPanel(state) {
+    const L = CFG.layout;
+    const bC3 = CFG.balanceStages.c3;
+    const bMche = CFG.balanceStages.mche;
+    const bJt = CFG.balanceStages.jt;
+
+    // -----------------------------------------------------------------------
+    // PANEL LEFT — DIAGRAMA T–log(v) CON DOMO DE REFERENCIA CH₄ E ISOBARAS
+    // -----------------------------------------------------------------------
+    const lx0 = 198, ly0 = L.barGy, lw = 290, lh = L.barGh; // y = 1370..1700
+    const lBaseY = ly0 + lh; // 1700 (alineado con barras derechas)
+    const logVMin = Math.log10(0.0015);
+    const logVMax = Math.log10(2.2);
+    const tMinPlot = -180.0;
+    const tMaxPlot = 50.0;
+
+    const mapX = (v) => lx0 + ((Math.log10(v) - logVMin) / (logVMax - logVMin)) * lw;
+    const mapY = (T) => lBaseY - ((T - tMinPlot) / (tMaxPlot - tMinPlot)) * lh;
+
+    ctx.save();
+    // Encabezado del diagrama
+    ctx.textAlign = "center";
+    ctx.fillStyle = INK;
+    ctx.font = `700 18px ${SERIF}`;
+    ctx.fillText("T–log(v) · CH₄ Ref. Dome", lx0 + lw * 0.5, 1322);
+    ctx.fillStyle = MUTED;
+    ctx.font = `italic 12px ${SERIF}`;
+    ctx.fillText("PR+Peneloux · 60 bara (> Pc) & 1.1 bara", lx0 + lw * 0.5, 1344);
+
+    // Fondo blanco del área de trazado
+    ctx.fillStyle = "#FFFFFF";
+    ctx.fillRect(lx0, ly0, lw, lh);
+
+    // Cuadrícula logarítmica mayor + marcas menores en X
+    [0.01, 0.1, 1.0].forEach((vg, idx) => {
+      const xg = mapX(vg);
+      ctx.strokeStyle = "#ECEFF3";
+      ctx.lineWidth = 1.1;
+      ctx.beginPath();
+      ctx.moveTo(xg, ly0);
+      ctx.lineTo(xg, lBaseY);
+      ctx.stroke();
+
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 1.3;
+      ctx.beginPath();
+      ctx.moveTo(xg, lBaseY);
+      ctx.lineTo(xg, lBaseY + 6);
+      ctx.stroke();
+
+      const expStr = idx === 0 ? "10^{-2}" : (idx === 1 ? "10^{-1}" : "10^{0}");
+      drawRichMathText(expStr, xg, lBaseY + 23, 13.5, MUTED, "400", "normal", "center");
+    });
+
+    [0.002, 0.003, 0.005, 0.02, 0.03, 0.05, 0.2, 0.3, 0.5, 2.0].forEach(vm => {
+      const xg = mapX(vm);
+      ctx.strokeStyle = "#8A94A0";
+      ctx.lineWidth = 0.9;
+      ctx.beginPath();
+      ctx.moveTo(xg, lBaseY);
+      ctx.lineTo(xg, lBaseY + 3.5);
+      ctx.stroke();
+    });
+
+    // Cuadrícula y etiquetas de temperatura en Y
+    [-160, -120, -80, -40, 0, 40].forEach(Tg => {
+      const yg = mapY(Tg);
+      ctx.strokeStyle = "#ECEFF3";
+      ctx.lineWidth = 1.1;
+      ctx.beginPath();
+      ctx.moveTo(lx0, yg);
+      ctx.lineTo(lx0 + lw, yg);
+      ctx.stroke();
+
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 1.3;
+      ctx.beginPath();
+      ctx.moveTo(lx0 - 5, yg);
+      ctx.lineTo(lx0, yg);
+      ctx.stroke();
+
+      const tStr = Tg > 0 ? `+${Tg}` : (Tg < 0 ? `−${Math.abs(Tg)}` : "0");
+      ctx.fillStyle = MUTED;
+      ctx.font = `400 13px ${SERIF}`;
+      ctx.textAlign = "right";
+      ctx.fillText(tStr, lx0 - 8, yg + 4.5);
+    });
+
+    // Curvas recortadas al marco del diagrama
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(lx0, ly0, lw, lh);
+    ctx.clip();
+
+    // 1. Domo bifásico de referencia CH₄
+    ctx.beginPath();
+    CH4_TV_DATA.domeLiq.forEach(([T, v], i) => {
+      const px = mapX(v), py = mapY(T);
+      if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+    });
+    for (let i = CH4_TV_DATA.domeVap.length - 1; i >= 0; i--) {
+      const [T, v] = CH4_TV_DATA.domeVap[i];
+      ctx.lineTo(mapX(v), mapY(T));
+    }
+    ctx.closePath();
+    ctx.fillStyle = "#EAECEF";
+    ctx.fill();
+    ctx.strokeStyle = "#555A60";
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+
+    ctx.fillStyle = "#6A7078";
+    ctx.font = `italic 11px ${SERIF}`;
+    ctx.textAlign = "center";
+    ctx.fillText("2-phase", mapX(0.032), mapY(-134));
+    ctx.fillText("L + V", mapX(0.032), mapY(-145));
+
+    // Punto crítico CP (−82.6 °C)
+    const cpx = mapX(CH4_TV_DATA.cp.v), cpy = mapY(CH4_TV_DATA.cp.T);
+    ctx.fillStyle = "#555A60";
+    ctx.beginPath();
+    ctx.arc(cpx, cpy, 3.6, 0, Math.PI * 2);
+    ctx.fill();
+    drawHaloText("CP −82.6°C", cpx + 6, cpy - 4, `700 9.6px ${SERIF}`, MUTED, "left", "#FFFFFF", 3.2);
+
+    // 2. Isobara de 1.1 bara (subcrítica, atraviesa el domo a −160.6 °C)
+    ctx.save();
+    ctx.setLineDash([5, 3]);
+    ctx.strokeStyle = RED;
+    ctx.lineWidth = 1.65;
+    ctx.beginPath();
+    CH4_TV_DATA.iso11.forEach(([T, v], i) => {
+      const px = mapX(v), py = mapY(T);
+      if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+    });
+    ctx.stroke();
+    ctx.restore();
+
+    drawHaloText("1.1 bara", mapX(0.115), mapY(-148), `700 10.6px ${SERIF}`, RED, "center", "#FFFFFF", 3.2);
+    drawHaloText("−160.6°C", mapX(0.115), mapY(-170), `400 9.4px ${SERIF}`, RED, "center", "#EAECEF", 2.8);
+
+    // 3. Isobara de 60 bara (supercrítica, > Pc)
+    ctx.strokeStyle = "rgba(36, 107, 206, 0.38)";
+    ctx.lineWidth = 2.0;
+    ctx.lineJoin = "round";
+    ctx.beginPath();
+    CH4_TV_DATA.iso60.forEach(([T, v], i) => {
+      const px = mapX(v), py = mapY(T);
+      if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+    });
+    ctx.stroke();
+
+    drawHaloText("60 bara", mapX(0.036), mapY(22), `700 10.8px ${SERIF}`, BLUE, "left", "#FFFFFF", 3.4);
+    drawHaloText("(> Pc)", mapX(0.036), mapY(9), `400 9.6px ${SERIF}`, BLUE, "left", "#FFFFFF", 3.2);
+
+    // Referencia de gas atmosférico 1 bara (600×)
+    const grx = mapX(CH4_TV_DATA.gasRefPt.v), gry = mapY(CH4_TV_DATA.gasRefPt.T);
+    ctx.fillStyle = MUTED;
+    ctx.fillRect(grx - 3.2, gry - 3.2, 6.4, 6.4);
+    drawHaloText("1 bara", grx - 7, gry - 10, `700 9.4px ${SERIF}`, MUTED, "right", "#FFFFFF", 3.0);
+    drawHaloText("gas (600×)", grx - 7, gry + 2, `400 8.8px ${SERIF}`, MUTED, "right", "#FFFFFF", 3.0);
+
+    // 4. Trayectoria activa acumulada de P* sobre 60 bara + escalón JT a 1.1 bara
+    let vCur = CH4_TV_DATA.feedPt.v;
+    let tCur = state.T;
+    if (state.loopReset > 0.0) {
+      vCur = lngSampleIso60V(tCur);
+    } else if (state.stage <= 3) {
+      tCur = CFG.T_feed;
+      vCur = CH4_TV_DATA.feedPt.v;
+    } else if (state.stage === 4 || state.stage === 5) {
+      vCur = lngSampleIso60V(tCur);
+    } else {
+      const uJt = lngClamp01((CFG.T_mche - state.T) / (CFG.T_mche - CFG.T_lng));
+      vCur = Math.pow(10, lngLerp(Math.log10(CH4_TV_DATA.mchePt.v), Math.log10(CH4_TV_DATA.lngPt.v), uJt));
+    }
+
+    if (state.loopReset < 0.85 && state.stage >= 4) {
+      ctx.save();
+      ctx.globalAlpha = 1.0 - state.loopReset;
+      ctx.strokeStyle = VIBRANT_BLUE;
+      ctx.lineWidth = 3.2;
+      ctx.lineCap = "round";
+      ctx.lineJoin = "round";
+      ctx.beginPath();
+      const tEnd60 = state.stage === 6 ? CFG.T_mche : tCur;
+      let started = false;
+      for (let i = CH4_TV_DATA.iso60.length - 1; i >= 0; i--) {
+        const [ti, vi] = CH4_TV_DATA.iso60[i];
+        if (ti <= CFG.T_feed && ti >= tEnd60) {
+          const px = mapX(vi), py = mapY(ti);
+          if (!started) { ctx.moveTo(px, py); started = true; } else ctx.lineTo(px, py);
+        }
+      }
+      const vEnd60 = lngSampleIso60V(tEnd60);
+      if (!started) ctx.moveTo(mapX(CH4_TV_DATA.feedPt.v), mapY(CFG.T_feed));
+      ctx.lineTo(mapX(vEnd60), mapY(tEnd60));
+      if (state.stage === 6) {
+        ctx.lineTo(mapX(vCur), mapY(tCur));
+      }
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Nodos clave fijos
+    [
+      { pt: CH4_TV_DATA.feedPt, lbl: "Feed", col: VIBRANT_AMBER, dx: -7, dy: 2,  align: "right" },
+      { pt: CH4_TV_DATA.c3Pt,   lbl: "C₃",   col: BLUE,          dx: 8,  dy: 4,  align: "left"  },
+      { pt: CH4_TV_DATA.mchePt, lbl: "MCHE", col: KINETIA_DARK,  dx: 9,  dy: -4, align: "left"  },
+      { pt: CH4_TV_DATA.lngPt,  lbl: "LNG",  col: VIBRANT_BLUE,  dx: 9,  dy: 9,  align: "left"  }
+    ].forEach(n => {
+      const nx = mapX(n.pt.v), ny = mapY(n.pt.T);
+      ctx.fillStyle = n.col;
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 1.0;
+      ctx.beginPath();
+      ctx.arc(nx, ny, 3.6, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      drawHaloText(n.lbl, nx + n.dx, ny + n.dy, `700 9.6px ${SERIF}`, n.col, n.align, "#FFFFFF", 3.0);
+    });
+
+    // Parcela viva P* (conectada visualmente con el PFD y el corte (A))
+    const pLiveCol = state.stage <= 3 ? VIBRANT_AMBER : VIBRANT_BLUE;
+    drawTrackedParcel(mapX(vCur), mapY(tCur), pLiveCol, 1.0, state.t, 0.72, false);
+
+    ctx.restore(); // fin clip del área T–log(v)
+
+    // Borde del área de trazado
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.8;
+    ctx.strokeRect(lx0, ly0, lw, lh);
+
+    // Títulos de ejes y lectura viva sincronizada
+    ctx.save();
+    ctx.translate(148, ly0 + lh * 0.5);
+    ctx.rotate(-Math.PI / 2);
+    ctx.textAlign = "center";
+    ctx.fillStyle = MUTED;
+    ctx.font = `400 13px ${SERIF}`;
+    ctx.fillText("T (°C)", 0, 0);
+    ctx.restore();
+
+    ctx.textAlign = "center";
+    ctx.fillStyle = MUTED;
+    ctx.font = `400 12.5px ${SERIF}`;
+    ctx.fillText("Specific volume v (m³/kg, log scale)", lx0 + lw * 0.5, 1748);
+
+    const readCol = state.T < 0 ? BLUE : RED;
+    drawRichMathText(
+      `P*: ${lngFmtTemp(tCur)} °C · ${state.P.toFixed(1)} bara · v(CH_{4}) = ${vCur.toFixed(4)} m³/kg`,
+      lx0 + lw * 0.5, 1775, 11.4, readCol, "700", "normal", "center"
+    );
+    ctx.restore();
+
+    // -----------------------------------------------------------------------
+    // PANEL RIGHT — BARRAS APILADAS POR ETAPA (C₃ + MCHE + JT)
+    // -----------------------------------------------------------------------
+    const gx = L.barGx, gy = L.barGy, gw = L.barGw, gh = L.barGh;
+    const baseY = gy + gh; // 1700
+    const yMax = L.barYMax; // 300 MW
+
+    ctx.save();
+    ctx.textAlign = "center";
+    ctx.fillStyle = INK;
+    ctx.font = `700 18px ${SERIF}`;
+    ctx.fillText("Energy by Stage (Parcel P*)", gx + gw * 0.5, 1322);
+
+    ctx.textAlign = "left";
+    ctx.fillStyle = MUTED;
+    ctx.font = `italic 12px ${SERIF}`;
+    ctx.fillText(`Basis: ${CFG.mDot.toFixed(2)} kg/s`, gx, 1344);
+
+    ctx.textAlign = "right";
+    ctx.fillStyle = KINETIA_DARK;
+    ctx.font = `700 12px ${SERIF}`;
+    ctx.fillText(`COP = ${CFG.cop.toFixed(2)}`, gx + gw, 1344);
+
+    // Leyenda tonal neutra (aplica a las 3 familias cromáticas sin contradecir summaryLine)
+    [
+      { label: "4 · C₃",   col: "#B9C2CD", active: state.stage === 4 },
+      { label: "5 · MCHE", col: "#646F7D", active: state.stage === 5 },
+      { label: "6 · JT",   col: "#262D35", active: state.stage === 6 }
+    ].forEach((lg, idx) => {
+      const sx = gx + 10 + idx * 116;
+      ctx.fillStyle = lg.col;
+      ctx.fillRect(sx, 1351, 16, 10);
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = lg.active ? 1.5 : 0.8;
+      ctx.strokeRect(sx, 1351, 16, 10);
+      ctx.textAlign = "left";
+      ctx.fillStyle = lg.active ? INK : MUTED;
+      ctx.font = `${lg.active ? "700" : "400"} 10.5px ${SERIF}`;
+      ctx.fillText(lg.label, sx + 21, 1360);
+    });
+
+    // Cuadrícula horizontal (0, 100, 200, 300 MW)
+    [0, 100, 200, 300].forEach(val => {
+      const yLine = baseY - (val / yMax) * gh;
+      if (val > 0) {
+        ctx.strokeStyle = FAINT;
+        ctx.lineWidth = 1.25;
+        ctx.beginPath();
+        ctx.moveTo(gx, yLine);
+        ctx.lineTo(gx + gw, yLine);
+        ctx.stroke();
+      }
+      ctx.fillStyle = MUTED;
+      ctx.font = `400 13.5px ${SERIF}`;
+      ctx.textAlign = "right";
+      ctx.fillText(String(val), gx - 9, yLine + 5);
+    });
+    ctx.fillStyle = MUTED;
+    ctx.font = `italic 12px ${SERIF}`;
+    ctx.fillText("MW", gx - 9, gy - 14);
+
+    const barDefs = [
+      {
+        key: "Q_{c}",
+        live: state.Qc, c3: bC3.Qc, mche: bMche.Qc, peak: bJt.Qc,
+        mainCol: BLUE,
+        segCols: ["#7AB3F5", BLUE, "#163F80"],
+        segTxt:  [INK, "#FFFFFF", "#FFFFFF"],
+        ghost:   "rgba(36, 107, 206, 0.34)"
+      },
+      {
+        key: "W_{comp}",
+        live: state.Wc, c3: bC3.Wc, mche: bMche.Wc, peak: bJt.Wc,
+        mainCol: KINETIA_DARK,
+        segCols: [KINETIA_LIGHT, "#386359", KINETIA_DARK],
+        segTxt:  [INK, "#FFFFFF", "#FFFFFF"],
+        ghost:   "rgba(31, 58, 52, 0.34)"
+      },
+      {
+        key: "Q_{rej}",
+        live: state.Qr, c3: bC3.Qr, mche: bMche.Qr, peak: bJt.Qr,
+        mainCol: RED,
+        segCols: ["#E67B73", RED, "#7E1913"],
+        segTxt:  [INK, "#FFFFFF", "#FFFFFF"],
+        ghost:   "rgba(200, 50, 40, 0.34)"
+      }
+    ];
+
+    const slotW = gw / 3;
+    const barW = 70;
+    barDefs.forEach((bd, idx) => {
+      const bcx = gx + slotW * (idx + 0.5);
+      const bx0 = bcx - barW * 0.5;
+      const peakH = (bd.peak / yMax) * gh;
+      const peakTop = baseY - peakH;
+      const c3Y = baseY - (bd.c3 / yMax) * gh;
+      const mcheY = baseY - (bd.mche / yMax) * gh;
+
+      // Contorno guía fantasma + divisores de etapa acumulada
+      ctx.save();
+      ctx.setLineDash([4, 4]);
+      ctx.strokeStyle = bd.ghost;
+      ctx.lineWidth = 1.25;
+      ctx.strokeRect(bx0, peakTop, barW, peakH);
+      [c3Y, mcheY].forEach(yRef => {
+        ctx.beginPath();
+        ctx.moveTo(bx0, yRef);
+        ctx.lineTo(bx0 + barW, yRef);
+        ctx.stroke();
+      });
+      ctx.restore();
+
+      // Apilamiento vivo de los 3 segmentos (C₃ -> MCHE -> JT)
+      const segs = lngGetStageStack(bd.live, bd.c3, bd.mche, bd.peak, state.loopReset);
+      let curY = baseY;
+      segs.forEach((sv, sIdx) => {
+        if (sv <= 0.05) return;
+        const sh = (sv / yMax) * gh;
+        ctx.fillStyle = bd.segCols[sIdx];
+        ctx.fillRect(bx0, curY - sh, barW, sh);
+        ctx.strokeStyle = INK;
+        ctx.lineWidth = 1.15;
+        ctx.strokeRect(bx0, curY - sh, barW, sh);
+
+        if (sh >= 20) {
+          ctx.fillStyle = bd.segTxt[sIdx];
+          ctx.font = `700 10.5px ${SERIF}`;
+          ctx.textAlign = "center";
+          ctx.fillText(sv.toFixed(1), bcx, curY - sh * 0.5 + 3.8);
+        }
+        curY -= sh;
+      });
+
+      // Llamada lateral discreta para la capa delgada superior (6 · JT)
+      if (segs[2] >= 0.4) {
+        ctx.fillStyle = MUTED;
+        ctx.font = `700 9.6px ${SERIF}`;
+        ctx.textAlign = "left";
+        ctx.fillText(`+${segs[2].toFixed(1)}`, bx0 + barW + 4, curY + 5);
+      }
+
+      // Totales fantasma (si aún no se alcanza) y total vivo sobre la barra
+      if (bd.live < bd.peak * 0.88) {
+        ctx.fillStyle = "rgba(85, 90, 96, 0.55)";
+        ctx.font = `400 12.5px ${SERIF}`;
+        ctx.textAlign = "center";
+        ctx.fillText(bd.peak.toFixed(1), bcx, peakTop - 7);
+      }
+
+      ctx.fillStyle = bd.mainCol;
+      ctx.font = `700 17px ${SERIF}`;
+      ctx.textAlign = "center";
+      ctx.fillText(bd.live.toFixed(1), bcx, Math.min(curY - 8, baseY - 8));
+
+      drawRichMathText(bd.key, bcx, 1730, 18.5, bd.mainCol, "700", "normal", "center");
+      ctx.fillStyle = MUTED;
+      ctx.font = `400 13.8px ${SERIF}`;
+      ctx.textAlign = "center";
+      ctx.fillText(`${bd.live.toFixed(1)} MW`, bcx, 1754);
+    });
+
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 2.0;
+    ctx.beginPath();
+    ctx.moveTo(gx, gy);
+    ctx.lineTo(gx, baseY);
+    ctx.lineTo(gx + gw, baseY);
+    ctx.stroke();
+
+    ctx.textAlign = "center";
+    ctx.fillStyle = MUTED;
+    ctx.font = `italic 10.6px ${SERIF}`;
+    ctx.fillText("Light = C₃ · Mid = MCHE · Dark = JT (1–3 = 0 MW)", gx + gw * 0.5, 1775);
+    ctx.restore();
+  }
+  // === [INJECT_ZONE_3_HERE] ===
+
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>
