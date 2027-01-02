@@ -74,7 +74,7 @@
 | **LAB-037-01** | Sucker-Rod Pumping Units | Conventional Crank-Balanced Unit (API 11E, 1/4) | [EN](https://jfpr07.github.io/kine-lab-videos/LAB-037_sucker-rod-pumping-units/01_conventional-crank-balance/LAB-037-01_9x16_en.html) | `9:16` |
 | **LAB-038-01** | Coriolis vs. Venturi Flowmeter | ISO 10790 Mass Phase Shift vs. ISO 5167-4:2022 ΔP Density Trap (+12.6%) | [EN](https://jfpr07.github.io/kine-lab-videos/LAB-038_flowmeter-operating-principles/01_coriolis-mass-vs-differential-pressure-flowmeter/LAB-038-01_9x16_en.html) | `9:16` |
 | **LAB-039-01** | Supersonic Whip Crack | Tapered Traveling-Wave Amplification (100:1) & Mach 1.62 Tip Boom | [EN](https://jfpr07.github.io/kine-lab-videos/LAB-039_whip-crack-supersonic-tip-acoustics/01_traveling-wave-whip-tip-mach-boom/LAB-039-01_9x16_en.html) | `9:16` |
-| **LAB-040-01** | LNG Pretreatment & Liquefaction | C3MR Train: Pretreatment to −162.2 °C LNG (4.0 MTPA, 600:1) | [EN](https://jfpr07.github.io/kine-lab-videos/LAB-040_lng-pretreatment-liquefaction/01_c3mr-train-pretreatment-to-liquefaction/LAB-040-01_9x16_en.html) | `9:16` |
+| **LAB-040-01** | LNG Value Chain | Feed Gas Pretreatment & Liquefaction — C3MR Train (4.0 MTPA, −162.2 °C, 600:1) | [EN](https://jfpr07.github.io/kine-lab-videos/LAB-040_lng-value-chain/01_feed-gas-pretreatment-liquefaction/LAB-040-01_9x16_en.html) | `9:16` |
 
 ---
 
