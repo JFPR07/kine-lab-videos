@@ -68,6 +68,11 @@ Full engineering simulation library on YouTube: @kinelab.kinetia
 #KINElab #KINETIA #YagiUda #AntennaEngineering #RFEngineering #Electromagnetics #RadioWaves #MaxwellEquations #Beamforming #AntennaDesign #HamRadioTech #VHF #PhysicsSimulation #EngineeringVisualization #TechnicalIllustration #CADAnimation #WaveInterference #ElectricalEngineering #Telecommunications #PoyntingVector #ImpedanceMatching #ScienceCommunication #LearnEngineering #StemEducation #ArrayAntenna
 ```
 
+**Pinned comment**
+```text
+Honest debate: would you run this Yagi unmatched at 1.76:1 VSWR, or always add the ~97 nH β match for 1.00:1? 📡⚡ Drop your take 👇
+```
+
 ### Cover Text
 
 ```text
